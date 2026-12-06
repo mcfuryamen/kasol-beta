@@ -1,0 +1,9 @@
+{
+  "version": "1.4.30",
+  "cacheBust": "v91",
+  "notes": [
+    "Nama pemilik dan nomor telepon di profil usaha sekarang terisi otomatis dari akun Kasol kamu — tinggal ubah kalau memang beda.",
+    "Aplikasi yang sudah kamu pakai kini muncul juga di dashboard Akun Kasol (situs mitra), termasuk yang lisensinya belum dibeli.",
+    "Batas jumlah perangkat dihapus: satu akun boleh dipakai di berapa pun perangkat. Yang dibatasi sekarang jumlah pengguna — akun tanpa lisensi hanya untuk pemilik sendiri, akun berlisensi bisa menambah pegawai."
+  ]
+}

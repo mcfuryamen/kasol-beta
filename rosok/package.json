@@ -1,0 +1,11 @@
+{
+  "name": "kasir-rosok",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "test:dispatch": "node test-dispatch-audit.mjs"
+  },
+  "dependencies": {
+    "puppeteer-core": "^25.4.0"
+  }
+}
