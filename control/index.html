@@ -132,7 +132,7 @@
         </div>
       </section>
 
-      <!-- ============ KATALOG (Software | Hardware | Layanan | Kode Diskon) ============ -->
+      <!-- ============ KATALOG (Software | Hardware | Layanan | Kode Diskon) + kartu Katalog Ide Bisnis ============ -->
       <section class="screen" id="screen-catalog" aria-label="Katalog">
         <div class="content-tabs" id="catalogTabs" role="tablist" style="margin-bottom:10px">
           <button type="button" class="content-tab active" data-ctab="software" role="tab" aria-selected="true">Software <span class="tab-n" id="catN-sw"></span></button>
@@ -141,6 +141,28 @@
           <button type="button" class="content-tab" data-ctab="kode" role="tab" aria-selected="false">Kode Diskon <span class="tab-n" id="catN-kode"></span></button>
         </div>
         <div class="cat-statusline" id="catStatusLine"></div>
+
+        <!-- ── Kartu Katalog Ide Bisnis: SEMUA manajemen Ide Bisnis di dalam kartu ini ── -->
+        <div class="panel" id="ideCatalogCard" style="margin-bottom:14px">
+            <div class="panel-body">
+              <div class="cd-sec-t">Katalog Ide Bisnis</div>
+              <small class="field-hint">Sumber kebenaran katalog web Ide Bisnis. Keenam blueprint wajib punya entri di dalam kartu ini; blueprint tanpa entri Control tidak tampil sebagai produk jualan. Harga diisi dari sini — kosong berarti paket belum bisa dibeli. Menyimpan menulis koleksi <b>site_content.ide_bisnis_catalog</b> di Supabase Control.</small>
+              <div class="cat-statusline" id="ideSummary" style="margin-top:10px"></div>
+              <div id="ideListWrap">
+              <div class="catalog-table-wrap" style="margin-top:12px"><div class="table-scroll">
+                <table class="data-table catalog-table"><thead><tr>
+                  <th>Blueprint</th><th>Kategori</th><th>Bundle</th><th>Bab</th><th>Harga paket</th><th>Status</th><th style="text-align:right">Aksi</th>
+                </tr></thead><tbody id="ideTableBody"></tbody></table>
+              </div></div>
+              <div class="oc-list" id="ideCardList"></div>
+              <div class="empty-state" id="ideEmpty" hidden>
+                <div class="empty-ic">◧</div><div class="empty-t">Katalog Ide Bisnis belum dimuat</div>
+                <div class="empty-d">Enam entri kanonik akan muncul sebagai draft di dalam kartu ini; simpan satu entri untuk membuat koleksinya di Control.</div>
+              </div>
+              </div>
+              <div id="ideEditor" hidden></div>
+            </div>
+          </div>
 
         <!-- ── Tab Software: aplikasi (tabel products, sinkron landing) ── -->
         <div id="catViewSoftware">

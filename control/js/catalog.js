@@ -137,7 +137,7 @@ export async function initCatalog() {
   });
 
   // Hardware, layanan & kode diskon dimuat paralel (Supabase)
-  await Promise.all([loadHw(), loadSvc(), initCodesTab()]);
+  await Promise.all([loadHw(), loadSvc(), loadIde(), initCodesTab()]);
   renderTabCounts();
 
   console.log('✅ Catalog loaded from Supabase:', products.length, 'products');
@@ -392,7 +392,7 @@ function flipCatalogEdit(on) {
   const page = document.getElementById('catalogEditPage');
   const tabs = document.getElementById('catalogTabs');
   if (on) {
-    ['catViewSoftware', 'catViewHardware', 'catViewLayanan', 'catViewKode'].forEach((id) => {
+    ['catViewSoftware', 'catViewHardware', 'catViewLayanan', 'catViewKode', 'ideCatalogCard'].forEach((id) => {
       const el = document.getElementById(id);
       if (el) el.hidden = true;
     });
@@ -401,6 +401,8 @@ function flipCatalogEdit(on) {
   } else {
     if (page) page.hidden = true;
     if (tabs) tabs.hidden = false;
+    const ideCard = document.getElementById('ideCatalogCard');
+    if (ideCard) ideCard.hidden = false;
     // Restore HANYA view tab aktif — kalau ketiganya dibuka sekaligus,
     // FAB tiap tab (position:fixed) jadi bertumpuk di titik yang sama.
     switchCatalogTab(catTab);
@@ -1235,5 +1237,293 @@ window.deleteSvc = async function (idx) {
     svcItems = snapshot;
     renderSvc();
     showToast(e.message, 3000, 'error');
+  }
+};
+
+/* ==================== KARTU KATALOG IDE BISNIS (site_content.ide_bisnis_catalog) ====================
+ * SEMUA manajemen Ide Bisnis — daftar blueprint, editor, harga, status —
+ * berada di dalam satu kartu #ideCatalogCard. Tidak ada tab/panel Ide Bisnis
+ * terpisah di luar kartu itu.
+ * Manajemen katalog web Ide Bisnis dari Control.
+ * - Keenam blueprint WAJIB punya entri kanonik berkunci stabil di sini.
+ *   Blueprint tanpa entri Control tidak tampil sebagai produk jualan di web.
+ * - Harga paket diisi nobi dari Control; null = belum diisi = belum bisa dibeli.
+ *   Jangan mengarang harga di kode/seed.
+ * - Jumlah bab dinamis per blueprint (chapterCount), bukan template 10 bab.
+ * - Kontrol form custom (segmented/stepper), bukan select/checkbox/number bawaan.
+ * Kontrak baca web: docs/13-ide-bisnis-catalog.md
+ */
+const IDE_COLLECTION_KEY = 'ide_bisnis_catalog';
+const IDE_PACKAGES = [
+  { key: 'blueprint', label: 'Blueprint Saja' },
+  { key: 'blueprint_app', label: 'Blueprint + Aplikasi' },
+  { key: 'blueprint_app_template', label: 'Blueprint + Aplikasi + Template Siap Pakai' }
+];
+const IDE_BUNDLE_APPS = ['kaki5', 'laundry', 'retail', 'rosok'];
+const IDE_STATUSES = [
+  { key: 'draft', label: 'Draft — tidak tampil' },
+  { key: 'tampil', label: 'Tampil di katalog web' },
+  { key: 'arsip', label: 'Arsip — tidak tampil' }
+];
+/* Entri kanonik: kunci/slug stabil, status draft, harga kosong sampai diisi dari Control.
+   chapterCount awal mengikuti konteks bisnis dan dapat diubah nobi di editor. */
+const IDE_CANONICAL = [
+  { key: 'IB-SNACK-BOX', slug: 'snack-box-rumahan', name: 'Snack Box Rumahan', category: 'Kuliner', modalLabel: '±Rp3 jt (contoh awal)', place: 'Dari rumah', bundleApp: 'kaki5', chapterCount: 10, orderIndex: 1 },
+  { key: 'IB-DIMSUM-FROZEN', slug: 'dimsum-frozen', name: 'Dimsum Frozen', category: 'Kuliner', modalLabel: '', place: 'Dari rumah', bundleApp: 'kaki5', chapterCount: 9, orderIndex: 2 },
+  { key: 'IB-KOPI-GEROBAKAN', slug: 'kopi-gerobakan', name: 'Kopi Gerobakan', category: 'Kuliner', modalLabel: '', place: 'Gerobak / luar ruang', bundleApp: 'kaki5', chapterCount: 8, orderIndex: 3 },
+  { key: 'IB-LAUNDRY-KILOAN', slug: 'laundry-kiloan', name: 'Laundry Kiloan', category: 'Jasa', modalLabel: '', place: 'Ruko / rumah', bundleApp: 'laundry', chapterCount: 11, orderIndex: 4 },
+  { key: 'IB-TOKO-KELONTONG', slug: 'toko-kelontong-modern', name: 'Toko Kelontong Modern', category: 'Retail', modalLabel: '', place: 'Ruko / toko', bundleApp: 'retail', chapterCount: 9, orderIndex: 5 },
+  { key: 'IB-AGEN-ROSOK', slug: 'agen-rosok', name: 'Agen Rosok', category: 'Jasa', modalLabel: '', place: 'Gudang / lapangan', bundleApp: 'rosok', chapterCount: 8, orderIndex: 6 }
+];
+let ideItems = [];
+
+function ideEmptyPackages() {
+  const out = {};
+  IDE_PACKAGES.forEach((p) => { out[p.key] = { label: p.label, price: null, priceBefore: null }; });
+  return out;
+}
+function ideNormalize(raw, canon) {
+  const src = (raw && typeof raw === 'object') ? raw : {};
+  const pkgs = ideEmptyPackages();
+  IDE_PACKAGES.forEach((p) => {
+    const v = (src.packages && typeof src.packages === 'object') ? src.packages[p.key] : null;
+    if (v && typeof v === 'object') {
+      pkgs[p.key] = {
+        label: String(v.label || p.label),
+        price: (v.price === null || v.price === undefined || v.price === '') ? null : Math.max(0, parseInt(v.price, 10) || 0),
+        priceBefore: (v.priceBefore === null || v.priceBefore === undefined || v.priceBefore === '') ? null : Math.max(0, parseInt(v.priceBefore, 10) || 0)
+      };
+    }
+  });
+  const status = IDE_STATUSES.some((s) => s.key === src.status) ? src.status : 'draft';
+  return {
+    key: canon.key,
+    slug: canon.slug,
+    name: String(src.name || canon.name),
+    description: String(src.description || ''),
+    category: String(src.category || canon.category),
+    modalLabel: String(src.modalLabel ?? canon.modalLabel ?? ''),
+    place: String(src.place || canon.place),
+    bundleApp: IDE_BUNDLE_APPS.includes(src.bundleApp) ? src.bundleApp : canon.bundleApp,
+    chapterCount: Math.min(30, Math.max(1, parseInt(src.chapterCount, 10) || canon.chapterCount)),
+    packages: pkgs,
+    status,
+    visible: status === 'tampil',
+    orderIndex: Number.isFinite(Number(src.orderIndex)) ? Number(src.orderIndex) : canon.orderIndex,
+    updatedAt: src.updatedAt || null
+  };
+}
+/* Gabungkan data Control dengan enam entri kanonik: yang belum ada di Control
+   muncul sebagai draft berkunci stabil, yang asing/tanpa kunci kanonik diabaikan. */
+function ideMerge(stored) {
+  const list = Array.isArray(stored) ? stored : [];
+  return IDE_CANONICAL.map((canon) => ideNormalize(
+    list.find((x) => x && (x.key === canon.key || x.slug === canon.slug)), canon
+  )).sort((a, b) => a.orderIndex - b.orderIndex);
+}
+function ideHasPrice(item) {
+  return IDE_PACKAGES.some((p) => item.packages[p.key].price !== null && item.packages[p.key].price > 0);
+}
+function idePriceSummary(item) {
+  const parts = IDE_PACKAGES.map((p) => {
+    const v = item.packages[p.key].price;
+    return v === null ? '—' : formatRupiah(v);
+  });
+  return parts.join(' · ');
+}
+
+async function loadIde() {
+  try {
+    ideItems = ideMerge(await fetchCollection(IDE_COLLECTION_KEY));
+  } catch (e) {
+    console.error(e);
+    ideItems = ideMerge(null);
+    showToast('Katalog Ide Bisnis belum ada di Control — enam blueprint tampil sebagai draft', 3000, 'info');
+  }
+  renderIde();
+  renderTabCounts();
+}
+window.refreshIde = loadIde;
+
+function ideStatusChip(item) {
+  if (item.status === 'tampil') return '<span class="domain-chip domain-live">Tampil</span>';
+  if (item.status === 'arsip') return '<span class="domain-chip domain-none">Arsip</span>';
+  return '<span class="domain-chip domain-maint">Draft</span>';
+}
+
+function renderIde() {
+  const summary = document.getElementById('ideSummary');
+  if (summary) {
+    const tampil = ideItems.filter((x) => x.status === 'tampil').length;
+    const tanpaHarga = ideItems.filter((x) => !ideHasPrice(x)).length;
+    const chip = (n, label, cls) => n > 0 ? `<span class="cat-st"><i class="${cls}"></i>${n} ${label}</span>` : '';
+    summary.innerHTML = chip(ideItems.length, 'blueprint terhubung Control', '')
+      + chip(tampil, 'tampil', 'is-live') + chip(ideItems.length - tampil, 'draft/arsip', 'is-dev')
+      + chip(tanpaHarga, 'harga belum diisi', 'is-maint');
+  }
+  const tbody = document.getElementById('ideTableBody');
+  const grid = document.getElementById('ideCardList');
+  const empty = document.getElementById('ideEmpty');
+  if (!tbody || !grid || !empty) return;
+  if (!ideItems.length) { tbody.innerHTML = ''; grid.innerHTML = ''; empty.hidden = false; return; }
+  empty.hidden = true;
+  tbody.innerHTML = ideItems.map((s, i) => `
+    <tr data-idx="${i}">
+      <td><div class="ct-name">${escapeHtml(s.name)}</div><div class="ct-kode">${escapeHtml(s.key)} · ${escapeHtml(s.slug)}</div></td>
+      <td><span class="tag-pill">${escapeHtml(s.category)}</span></td>
+      <td>${escapeHtml(s.bundleApp)}</td>
+      <td>${s.chapterCount} bab</td>
+      <td class="ct-price">${escapeHtml(idePriceSummary(s))}</td>
+      <td>${ideStatusChip(s)}</td>
+      <td class="ct-actions"><button type="button" class="btn btn-outline btn-sm" onclick="event.stopPropagation(); openIdePage(${i})" aria-label="Edit ${escapeHtml(s.name)}" title="Edit">${icon('pencil', 14)}</button></td>
+    </tr>`).join('');
+  tbody.querySelectorAll('tr').forEach((tr) => tr.addEventListener('click', () => openIdePage(parseInt(tr.dataset.idx))));
+  grid.innerHTML = ideItems.map((s, i) => `
+    <div class="oc-row" data-idx="${i}" role="button" tabindex="0" aria-label="Edit ${escapeHtml(s.name)}">
+      <div class="oc-ava">💡</div>
+      <div class="oc-main"><div class="oc-name">${escapeHtml(s.name)}</div>
+      <div class="oc-sub">${escapeHtml(s.key)} · bundle ${escapeHtml(s.bundleApp)} · ${s.chapterCount} bab · ${escapeHtml(idePriceSummary(s))}</div></div>
+      <div class="oc-side">${ideStatusChip(s)}</div>
+    </div>`).join('');
+  grid.querySelectorAll('.oc-row').forEach((card) => card.addEventListener('click', () => openIdePage(parseInt(card.dataset.idx))));
+}
+
+/* Segmented custom pengganti select/radio bawaan browser. */
+function ideSeg(id, options, value) {
+  return `<div class="ide-seg" id="${id}" role="radiogroup">${options.map((o) => {
+    const v = typeof o === 'string' ? o : o.key;
+    const label = typeof o === 'string' ? o : o.label;
+    const on = v === value;
+    return `<button type="button" class="ide-seg-btn${on ? ' active' : ''}" role="radio" aria-checked="${on}" data-value="${escapeHtml(v)}" onclick="ideSegPick(this)">${escapeHtml(label)}</button>`;
+  }).join('')}</div>`;
+}
+window.ideSegPick = function (btn) {
+  btn.parentElement.querySelectorAll('.ide-seg-btn').forEach((b) => {
+    const on = b === btn;
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-checked', String(on));
+  });
+};
+function ideSegValue(id, fallback) {
+  return document.querySelector(`#${id} .ide-seg-btn.active`)?.dataset.value || fallback;
+}
+window.ideChapterStep = function (delta) {
+  const inp = document.getElementById('ideChapterCount');
+  if (!inp) return;
+  const n = Math.min(30, Math.max(1, (parseInt(inp.value, 10) || 1) + delta));
+  inp.value = String(n);
+};
+
+window.openIdePage = function (idx) {
+  const s = ideItems[idx];
+  const page = document.getElementById('ideEditor');
+  const list = document.getElementById('ideListWrap');
+  if (!s || !page) return;
+  page.innerHTML = `
+    <div class="cd-head cd-head-sticky"><div class="cd-title"><h3>Edit Blueprint Ide Bisnis</h3></div></div>
+    <div><div>
+      <small class="field-hint">Kunci katalog <b>${escapeHtml(s.key)}</b> · slug <b>${escapeHtml(s.slug)}</b> — stabil, tidak diubah dari editor agar web selalu terhubung ke entri ini.</small>
+      <div class="field-grid" style="margin-top:12px">
+        <div class="field field-span-2"><label class="field-label" for="ideName">Nama blueprint</label>
+          <input id="ideName" value="${escapeHtml(s.name)}"></div>
+        <div class="field field-span-2"><label class="field-label" for="ideDesc">Deskripsi katalog web</label>
+          <textarea id="ideDesc" rows="3" placeholder="Deskripsi singkat untuk katalog Ide Bisnis">${escapeHtml(s.description)}</textarea></div>
+        <div class="field"><label class="field-label" for="ideCategory">Kategori</label>
+          <input id="ideCategory" value="${escapeHtml(s.category)}" placeholder="Kuliner / Jasa / Retail"></div>
+        <div class="field"><label class="field-label" for="ideModal">Label modal</label>
+          <input id="ideModal" value="${escapeHtml(s.modalLabel)}" placeholder="mis. ±Rp3 jt — kosongkan bila belum pasti"></div>
+        <div class="field"><label class="field-label" for="idePlace">Tempat menjalankan</label>
+          <input id="idePlace" value="${escapeHtml(s.place)}" placeholder="Dari rumah / Gerobak / Ruko"></div>
+        <div class="field"><label class="field-label">Jumlah bab (dinamis per blueprint)</label>
+          <div class="ide-stepper">
+            <button type="button" class="btn btn-outline btn-sm" onclick="ideChapterStep(-1)" aria-label="Kurangi bab">−</button>
+            <input id="ideChapterCount" type="text" inputmode="numeric" value="${s.chapterCount}" aria-label="Jumlah bab">
+            <button type="button" class="btn btn-outline btn-sm" onclick="ideChapterStep(1)" aria-label="Tambah bab">+</button>
+          </div></div>
+        <div class="field field-span-2"><label class="field-label">Software bundle</label>
+          ${ideSeg('ideBundleApp', IDE_BUNDLE_APPS, s.bundleApp)}</div>
+        <div class="field field-span-2"><label class="field-label">Status tampil</label>
+          ${ideSeg('ideStatus', IDE_STATUSES, s.status)}
+          <small class="field-hint">Draft/arsip tidak tampil sebagai produk jualan. Tampil dengan harga kosong boleh dibaca, paketnya belum bisa dibeli.</small></div>
+      </div>
+      <div class="cd-sec-t" style="margin-top:16px">Harga paket — diisi dari Control</div>
+      <small class="field-hint">Kosongkan bila belum ditentukan. Angka saja, tanpa titik/koma. Harga coret opsional dan harus lebih besar dari harga.</small>
+      <div class="field-grid" style="margin-top:10px">
+        ${IDE_PACKAGES.map((p) => `
+          <div class="field"><label class="field-label" for="idePrice-${p.key}">${escapeHtml(p.label)} (Rp)</label>
+            <input id="idePrice-${p.key}" type="text" inputmode="numeric" value="${s.packages[p.key].price ?? ''}" placeholder="Belum diisi"></div>
+          <div class="field"><label class="field-label" for="idePriceBefore-${p.key}">Harga coret ${escapeHtml(p.label)} (Rp)</label>
+            <input id="idePriceBefore-${p.key}" type="text" inputmode="numeric" value="${s.packages[p.key].priceBefore ?? ''}" placeholder="Opsional"></div>`).join('')}
+      </div>
+    </div></div>
+    <div class="cd-actionbar">
+      <button type="button" class="cd-ab-close" onclick="closeIdePage()" aria-label="Kembali ke daftar">✕</button>
+      <button type="button" class="btn btn-primary cd-ab-btn" onclick="saveIde(${idx})">Simpan ke Control</button>
+    </div>`;
+  if (list) list.hidden = true;
+  page.hidden = false;
+  document.getElementById('ideCatalogCard')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  setTimeout(() => document.getElementById('ideName')?.focus(), 100);
+};
+window.closeIdePage = function () {
+  const page = document.getElementById('ideEditor');
+  const list = document.getElementById('ideListWrap');
+  if (page) { page.hidden = true; page.innerHTML = ''; }
+  if (list) list.hidden = false;
+  renderIde();
+};
+
+function ideParsePrice(id, label) {
+  const raw = (document.getElementById(id)?.value || '').replace(/[^\d]/g, '');
+  if (raw === '') return null;
+  const n = parseInt(raw, 10);
+  if (!Number.isFinite(n) || n < 0) throw new Error(`${label} harus angka Rp yang valid atau kosong`);
+  return n;
+}
+
+window.saveIde = async function (idx) {
+  const current = ideItems[idx];
+  if (!current) return;
+  const val = (id) => document.getElementById(id)?.value.trim() || '';
+  let item;
+  try {
+    const packages = {};
+    IDE_PACKAGES.forEach((p) => {
+      const price = ideParsePrice(`idePrice-${p.key}`, `Harga ${p.label}`);
+      const priceBefore = ideParsePrice(`idePriceBefore-${p.key}`, `Harga coret ${p.label}`);
+      if (priceBefore !== null && (price === null || priceBefore <= price)) {
+        throw new Error(`Harga coret ${p.label} harus lebih besar dari harganya`);
+      }
+      packages[p.key] = { label: p.label, price, priceBefore };
+    });
+    const chapterCount = parseInt(val('ideChapterCount'), 10);
+    if (!Number.isFinite(chapterCount) || chapterCount < 1 || chapterCount > 30) {
+      throw new Error('Jumlah bab harus 1–30');
+    }
+    item = ideNormalize({
+      ...current,
+      name: val('ideName'), description: val('ideDesc'), category: val('ideCategory'),
+      modalLabel: val('ideModal'), place: val('idePlace'), chapterCount, packages,
+      bundleApp: ideSegValue('ideBundleApp', current.bundleApp),
+      status: ideSegValue('ideStatus', current.status),
+      updatedAt: new Date().toISOString()
+    }, IDE_CANONICAL.find((c) => c.key === current.key));
+  } catch (e) { showToast(e.message, 3000, 'error'); return; }
+  if (!item.name) { showToast('Nama blueprint wajib diisi', 2000, 'error'); return; }
+  if (!item.category) { showToast('Kategori wajib diisi', 2000, 'error'); return; }
+
+  const snapshot = ideItems;
+  ideItems = ideItems.map((x, i) => (i === idx ? item : x));
+  renderIde(); renderTabCounts();
+  try {
+    /* Tulis keenam entri sekaligus: koleksi Control selalu lengkap terhubung. */
+    await writeCollection(IDE_COLLECTION_KEY, ideItems);
+    showToast(`"${item.name}" tersimpan di katalog Control`, 2500, 'success');
+    closeIdePage();
+  } catch (e) {
+    console.error(e);
+    ideItems = snapshot;
+    renderIde(); renderTabCounts();
+    showToast(e.message, 3500, 'error');
   }
 };
