@@ -4721,7 +4721,22 @@ function Mine({
     },
   });
   const owned = new Set(orders.map((o) => o.blueprintSlug));
-  const rec = BLUEPRINTS.find((b) => !owned.has(b.slug));
+  /* Progress preview gratis bisa ada sebelum ada pesanan (bab 1–2
+     dikerjakan tanpa membeli). Kartu belajarnya wajib tetap tampil
+     di Blueprint Saya; kalau hanya dirender dari pesanan, progress
+     yang tersimpan di Control terlihat hilang padahal datanya ada. */
+  const progressOnly = BLUEPRINTS.filter(
+    (b) =>
+      !owned.has(b.slug) &&
+      (progress.some((p) => p.blueprintSlug === b.slug && p.done) ||
+        worksheet.some(
+          (w) => w.blueprintSlug === b.slug && w.value.trim() !== "",
+        )),
+  );
+
+  const rec = BLUEPRINTS.find(
+    (b) => !owned.has(b.slug) && !progressOnly.some((p) => p.slug === b.slug),
+  );
 
   if (!account) {
     return (
@@ -4824,7 +4839,7 @@ function Mine({
             </button>
           </div>
         </div>
-      ) : orders.length === 0 ? (
+      ) : orders.length === 0 && progressOnly.length === 0 ? (
         <div className="empty" style={{ margin: "0 0 14px" }}>
           <b>Belum ada blueprint.</b>
           <br />
@@ -4915,6 +4930,60 @@ function Mine({
           );
         })
       )}
+      {progressOnly.map((b) => {
+        const pct = progressPct(b, progress, worksheet);
+        const chapter = currentChapterNumber(b, progress, worksheet);
+        const verified = checklistGate(b, progress, worksheet).verifiedCounts.reduce(
+        (n, c) => n + c,
+        0,
+        );
+        return (
+        <div key={`progress-${b.slug}`} className="dash-card">
+          <img className="thumb" src={b.img} alt={b.imgAlt} loading="lazy" draggable={false} />
+          <div className="grow">
+            <h4>{b.title}</h4>
+            <p>
+              Bab {chapter} dari {chapterCountFor(b)} · {chaptersFor(b)[chapter - 1]?.title} ·{" "}
+              <span className="bundle-tag">Preview gratis · belum dibeli</span>
+            </p>
+            <p style={{ marginTop: 4 }}>
+              {verified} checklist terverifikasi tersimpan di Akun Kasolmu.
+              Bab berbayar terbuka sesudah pembelian terverifikasi.
+            </p>
+            <div
+              className="bar"
+              role="progressbar"
+              aria-valuenow={pct}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-label={`Progress ${b.title} ${pct} persen`}
+            >
+              <i style={{ width: `${pct}%` }} />
+            </div>
+            <div className="mock-row" style={{ color: "var(--muted)", maxWidth: 340 }}>
+              <span>Progress belajar</span>
+              <span>{pct}%</span>
+            </div>
+          </div>
+          <div className="dash-actions">
+            <button
+              type="button"
+              className="btn btn-deep"
+              onClick={() => go({ name: "learn", slug: b.slug })}
+            >
+              Lanjut Preview →
+            </button>
+            <button
+              type="button"
+              className="btn btn-lime"
+              onClick={() => go({ name: "detail", slug: b.slug })}
+            >
+              Lihat Paket
+            </button>
+          </div>
+        </div>
+        );
+        })}
       {rec && (
         <div className="dash-card">
           <div className="thumb-plus" aria-hidden="true">
