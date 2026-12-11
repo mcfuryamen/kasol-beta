@@ -1,0 +1,412 @@
+// ============================================================================
+// ide-bisnis-orders — Supabase Edge Function (Deno)
+// Aliran pesanan + bukti bayar web Ide Bisnis ke Control/Akun Kasol.
+// ============================================================================
+// Kontrak:
+//   POST /functions/v1/ide-bisnis-orders
+//   headers: Authorization: Bearer <JWT sesi Akun Kasol>, apikey: <anon key>
+//   body salah satu:
+//     { action: 'create', blueprint_key, package_key, payment_method,
+//       referral_code?, note? }
+//     { action: 'list' }
+//     { action: 'upload_proof', order_id, proof_base64 }
+//     { action: 'proof_url', order_id }
+//   200/201 { ok: true, order } | { ok: true, orders } |
+//           { ok: true, proof_url, expires_in }
+//   400 invalid_body/invalid_request | 401 no_session/not_signed_in
+//   403 origin_not_allowed | 404 not_found | 409 not_available/not_uploadable
+//   413 proof_too_large | 415 invalid_proof | 500 server_error
+//
+// Keamanan:
+// - gid TIDAK pernah dipercaya dari body. JWT diverifikasi ke Supabase Auth,
+//   lalu gid/nama/WA diambil dari RPC account_my_profile memakai JWT sesi itu
+//   (current_global_identity_id: app_metadata.gid -> auth_user_id).
+// - amount/slug/bundle dibaca server dari site_content.ide_bisnis_catalog;
+//   hanya blueprint status tampil + harga paket terisi yang bisa dipesan.
+// - ide_bisnis_orders tetap RLS default deny. Service role hanya di sini.
+// - Bukti di bucket privat `bukti`, signed URL 15 menit hanya pemilik.
+// - Function ini TIDAK memverifikasi pembayaran dan TIDAK menerbitkan
+//   lisensi; keduanya tetap keputusan admin di Control.
+//
+// ENV otomatis runtime Supabase: SUPABASE_URL, SUPABASE_ANON_KEY,
+// SUPABASE_SERVICE_ROLE_KEY. Opsional IDE_BISNIS_CORS_ORIGIN (pisah koma)
+// MENAMBAH origin baseline.
+// ============================================================================
+
+const SB_URL = (Deno.env.get('SUPABASE_URL') || '').replace(/\/$/, '');
+const SB_ANON = Deno.env.get('SUPABASE_ANON_KEY') || '';
+const SB_SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
+
+const BASELINE_ORIGINS = [
+  'https://idebisnis.kasirsolo.com',
+  'http://localhost:8082',
+  'http://127.0.0.1:8082',
+];
+const ALLOWED_ORIGINS = Array.from(new Set([
+  ...BASELINE_ORIGINS,
+  ...(Deno.env.get('IDE_BISNIS_CORS_ORIGIN') || '')
+    .split(',').map((s) => s.trim()).filter(Boolean),
+]));
+
+const BLUEPRINT_KEYS = new Set([
+  'IB-SNACK-BOX', 'IB-DIMSUM-FROZEN', 'IB-KOPI-GEROBAKAN',
+  'IB-LAUNDRY-KILOAN', 'IB-TOKO-KELONTONG', 'IB-AGEN-ROSOK',
+]);
+const PACKAGE_KEYS = new Set(['blueprint', 'blueprint_app', 'blueprint_app_template']);
+const BUNDLE_APPS = new Set(['kaki5', 'laundry', 'retail', 'rosok']);
+const PAYMENT_METHODS = new Set(['qris', 'transfer_bank']);
+const MAX_PROOF_BYTES = 5 * 1024 * 1024;
+// Base64 membesar ~4/3; beri ruang untuk field JSON lain.
+const MAX_BODY_BYTES = 8 * 1024 * 1024;
+const SIGNED_URL_SECONDS = 900;
+
+type JsonRecord = Record<string, unknown>;
+
+function corsHeaders(origin: string | null): HeadersInit {
+  const allow = origin && ALLOWED_ORIGINS.includes(origin) ? origin : '';
+  const h: Record<string, string> = {
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+    'Access-Control-Max-Age': '86400',
+    'Vary': 'Origin',
+  };
+  if (allow) h['Access-Control-Allow-Origin'] = allow;
+  return h;
+}
+
+const json = (body: unknown, status = 200, origin: string | null = null) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json', ...corsHeaders(origin) },
+  });
+
+const fail = (code: string, status: number, origin: string | null) =>
+  json({ ok: false, code }, status, origin);
+
+async function fetchJson(
+  path: string,
+  init: RequestInit,
+): Promise<{ status: number; data: unknown }> {
+  const res = await fetch(`${SB_URL}${path}`, init);
+  const text = await res.text();
+  let data: unknown = null;
+  try { data = text ? JSON.parse(text) : null; } catch { data = null; }
+  return { status: res.status, data };
+}
+
+function serviceHeaders(extra: Record<string, string> = {}): Record<string, string> {
+  return {
+    apikey: SB_SERVICE,
+    Authorization: `Bearer ${SB_SERVICE}`,
+    ...extra,
+  };
+}
+
+/** Verifikasi JWT ke Auth, lalu resolusi gid lewat RPC sesi (bukan body). */
+async function sessionIdentity(
+  userJwt: string,
+): Promise<{ gid: string; nama: string; wa: string } | null> {
+  const user = await fetchJson('/auth/v1/user', {
+    headers: { apikey: SB_ANON, Authorization: `Bearer ${userJwt}` },
+  });
+  if (user.status !== 200) return null;
+
+  const profile = await fetchJson('/rest/v1/rpc/account_my_profile', {
+    method: 'POST',
+    headers: {
+      apikey: SB_ANON,
+      Authorization: `Bearer ${userJwt}`,
+      'Content-Type': 'application/json',
+    },
+    body: '{}',
+  });
+  const p = profile.data as JsonRecord | null;
+  if (profile.status !== 200 || !p || p.ok !== true || typeof p.gid !== 'string' || !p.gid) {
+    return null;
+  }
+  return {
+    gid: p.gid,
+    nama: typeof p.nama === 'string' ? p.nama : '',
+    wa: typeof p.wa === 'string' ? p.wa : '',
+  };
+}
+
+const ORDER_COLUMNS =
+  'id,created_at,updated_at,blueprint_key,blueprint_slug,package_key,' +
+  'bundle_app,amount,payment_method,referral_code,note,status,' +
+  'proof_path,proof_uploaded_at,verified_at';
+
+function publicOrder(row: JsonRecord): JsonRecord {
+  const { proof_path, ...rest } = row;
+  return { ...rest, has_proof: typeof proof_path === 'string' && proof_path.length > 0 };
+}
+
+async function serviceRest(
+  path: string,
+  init: RequestInit = {},
+): Promise<{ status: number; data: unknown }> {
+  return fetchJson(path, {
+    ...init,
+    headers: serviceHeaders({
+      'Content-Type': 'application/json',
+      ...((init.headers as Record<string, string>) || {}),
+    }),
+  });
+}
+
+async function createOrder(
+  body: JsonRecord,
+  identity: { gid: string; nama: string; wa: string },
+  origin: string | null,
+): Promise<Response> {
+  const blueprintKey = String(body.blueprint_key || '');
+  const packageKey = String(body.package_key || '');
+  const paymentMethod = String(body.payment_method || '');
+  const referral = String(body.referral_code || '').trim().slice(0, 64) || null;
+  const note = String(body.note || '').trim().slice(0, 1000) || null;
+  if (!BLUEPRINT_KEYS.has(blueprintKey) || !PACKAGE_KEYS.has(packageKey) ||
+      !PAYMENT_METHODS.has(paymentMethod)) {
+    return fail('invalid_request', 400, origin);
+  }
+
+  const catalog = await serviceRest(
+    '/rest/v1/site_content?select=value&key=eq.ide_bisnis_catalog&limit=1',
+  );
+  if (catalog.status !== 200 || !Array.isArray(catalog.data)) {
+    return fail('server_error', 500, origin);
+  }
+  const entries = (catalog.data[0] as JsonRecord | undefined)?.value;
+  const entry = Array.isArray(entries)
+    ? entries.find((e) => e && typeof e === 'object' &&
+        (e as JsonRecord).key === blueprintKey) as JsonRecord | undefined
+    : undefined;
+  const pkg = entry?.packages && typeof entry.packages === 'object'
+    ? (entry.packages as JsonRecord)[packageKey] as JsonRecord | undefined
+    : undefined;
+  const price = pkg?.price;
+  if (!entry || entry.status !== 'tampil' || entry.visible !== true ||
+      typeof price !== 'number' || !Number.isInteger(price) || price <= 0 ||
+      typeof entry.slug !== 'string' || !entry.slug) {
+    return fail('not_available', 409, origin);
+  }
+  const bundleApp = typeof entry.bundleApp === 'string' && BUNDLE_APPS.has(entry.bundleApp)
+    ? entry.bundleApp
+    : null;
+  if (packageKey !== 'blueprint' && !bundleApp) return fail('not_available', 409, origin);
+
+  const inserted = await serviceRest(
+    `/rest/v1/ide_bisnis_orders?select=${ORDER_COLUMNS}`,
+    {
+      method: 'POST',
+      headers: { Prefer: 'return=representation' },
+      body: JSON.stringify({
+        global_identity_id: identity.gid,
+        buyer_name: identity.nama,
+        buyer_wa: identity.wa,
+        blueprint_key: blueprintKey,
+        blueprint_slug: entry.slug,
+        package_key: packageKey,
+        bundle_app: packageKey === 'blueprint' ? null : bundleApp,
+        amount: price,
+        payment_method: paymentMethod,
+        referral_code: referral,
+        note,
+        status: 'menunggu_pembayaran',
+      }),
+    },
+  );
+  if (inserted.status !== 201 || !Array.isArray(inserted.data) || !inserted.data[0]) {
+    console.error(`ide-bisnis-orders create gagal: HTTP ${inserted.status}`);
+    return fail('server_error', 500, origin);
+  }
+  return json({ ok: true, order: publicOrder(inserted.data[0] as JsonRecord) }, 201, origin);
+}
+
+async function listOrders(gid: string, origin: string | null): Promise<Response> {
+  const q = new URLSearchParams({
+    select: ORDER_COLUMNS,
+    global_identity_id: `eq.${gid}`,
+    order: 'created_at.desc',
+    limit: '100',
+  });
+  const res = await serviceRest(`/rest/v1/ide_bisnis_orders?${q}`);
+  if (res.status !== 200 || !Array.isArray(res.data)) return fail('server_error', 500, origin);
+  return json({
+    ok: true,
+    orders: res.data.map((r) => publicOrder(r as JsonRecord)),
+  }, 200, origin);
+}
+
+function decodeBase64(input: string): Uint8Array | null {
+  const clean = input.replace(/^data:[^;]+;base64,/, '').replace(/\s/g, '');
+  if (!clean || clean.length % 4 === 1 || !/^[A-Za-z0-9+/=]+$/.test(clean)) return null;
+  try {
+    const bin = atob(clean);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return bytes;
+  } catch {
+    return null;
+  }
+}
+
+function proofKind(bytes: Uint8Array): { ext: string; type: string } | null {
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    return { ext: 'jpg', type: 'image/jpeg' };
+  }
+  if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 &&
+      bytes[2] === 0x4e && bytes[3] === 0x47 && bytes[4] === 0x0d &&
+      bytes[5] === 0x0a && bytes[6] === 0x1a && bytes[7] === 0x0a) {
+    return { ext: 'png', type: 'image/png' };
+  }
+  if (bytes.length >= 12 &&
+      String.fromCharCode(...bytes.slice(0, 4)) === 'RIFF' &&
+      String.fromCharCode(...bytes.slice(8, 12)) === 'WEBP') {
+    return { ext: 'webp', type: 'image/webp' };
+  }
+  return null;
+}
+
+async function ownOrder(orderId: string, gid: string): Promise<JsonRecord | null> {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(orderId)) {
+    return null;
+  }
+  const q = new URLSearchParams({
+    select: ORDER_COLUMNS,
+    id: `eq.${orderId}`,
+    global_identity_id: `eq.${gid}`,
+    limit: '1',
+  });
+  const res = await serviceRest(`/rest/v1/ide_bisnis_orders?${q}`);
+  if (res.status !== 200 || !Array.isArray(res.data)) throw new Error('order read failed');
+  return (res.data[0] as JsonRecord | undefined) || null;
+}
+
+async function uploadProof(
+  body: JsonRecord,
+  gid: string,
+  origin: string | null,
+): Promise<Response> {
+  const orderId = String(body.order_id || '');
+  const order = await ownOrder(orderId, gid);
+  if (!order) return fail('not_found', 404, origin);
+  if (!['menunggu_pembayaran', 'menunggu_verifikasi', 'ditolak'].includes(String(order.status))) {
+    return fail('not_uploadable', 409, origin);
+  }
+  if (typeof body.proof_base64 !== 'string') return fail('invalid_proof', 415, origin);
+  const bytes = decodeBase64(body.proof_base64);
+  if (!bytes) return fail('invalid_proof', 415, origin);
+  if (bytes.length > MAX_PROOF_BYTES) return fail('proof_too_large', 413, origin);
+  const kind = proofKind(bytes);
+  if (!kind) return fail('invalid_proof', 415, origin);
+
+  const random = crypto.randomUUID().replace(/-/g, '').slice(0, 16);
+  const path = `ide-bisnis/${gid}/${orderId}/${Date.now()}-${random}.${kind.ext}`;
+  const uploaded = await fetch(`${SB_URL}/storage/v1/object/bukti/${path}`, {
+    method: 'POST',
+    headers: serviceHeaders({ 'Content-Type': kind.type, 'x-upsert': 'false' }),
+    body: bytes,
+  });
+  if (!uploaded.ok) {
+    console.error(`ide-bisnis-orders upload gagal: HTTP ${uploaded.status}`);
+    return fail('server_error', 500, origin);
+  }
+
+  const q = new URLSearchParams({
+    id: `eq.${orderId}`,
+    global_identity_id: `eq.${gid}`,
+    select: ORDER_COLUMNS,
+  });
+  const updated = await serviceRest(`/rest/v1/ide_bisnis_orders?${q}`, {
+    method: 'PATCH',
+    headers: { Prefer: 'return=representation' },
+    body: JSON.stringify({
+      proof_path: path,
+      proof_uploaded_at: new Date().toISOString(),
+      status: 'menunggu_verifikasi',
+      updated_at: new Date().toISOString(),
+    }),
+  });
+  if (updated.status !== 200 || !Array.isArray(updated.data) || !updated.data[0]) {
+    // Jangan tinggalkan file yatim bila update baris gagal.
+    await fetch(`${SB_URL}/storage/v1/object/bukti/${path}`, {
+      method: 'DELETE',
+      headers: serviceHeaders(),
+    }).catch(() => undefined);
+    console.error(`ide-bisnis-orders update bukti gagal: HTTP ${updated.status}`);
+    return fail('server_error', 500, origin);
+  }
+  return json({ ok: true, order: publicOrder(updated.data[0] as JsonRecord) }, 200, origin);
+}
+
+async function proofUrl(
+  body: JsonRecord,
+  gid: string,
+  origin: string | null,
+): Promise<Response> {
+  const orderId = String(body.order_id || '');
+  const order = await ownOrder(orderId, gid);
+  const path = order?.proof_path;
+  if (!order || typeof path !== 'string' ||
+      !path.startsWith(`ide-bisnis/${gid}/${orderId}/`)) {
+    return fail('not_found', 404, origin);
+  }
+  const signed = await fetchJson(`/storage/v1/object/sign/bukti/${path}`, {
+    method: 'POST',
+    headers: serviceHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ expiresIn: SIGNED_URL_SECONDS }),
+  });
+  const signedPath = (signed.data as JsonRecord | null)?.signedURL;
+  if (signed.status !== 200 || typeof signedPath !== 'string') {
+    return fail('server_error', 500, origin);
+  }
+  return json({
+    ok: true,
+    proof_url: signedPath.startsWith('http') ? signedPath : `${SB_URL}/storage/v1${signedPath}`,
+    expires_in: SIGNED_URL_SECONDS,
+  }, 200, origin);
+}
+
+Deno.serve(async (req) => {
+  const origin = req.headers.get('origin');
+  if (req.method === 'OPTIONS') {
+    return new Response(null, { status: 204, headers: corsHeaders(origin) });
+  }
+  if (req.method !== 'POST') return fail('method_not_allowed', 405, origin);
+  // Origin asing ditolak di server, bukan hanya disembunyikan CORS.
+  // Tanpa Origin = server-ke-server website, tetap wajib JWT sesi valid.
+  if (origin && !ALLOWED_ORIGINS.includes(origin)) {
+    return fail('origin_not_allowed', 403, origin);
+  }
+  if (!SB_URL || !SB_ANON || !SB_SERVICE) return fail('server_error', 500, origin);
+
+  const auth = req.headers.get('authorization') || '';
+  const userJwt = auth.toLowerCase().startsWith('bearer ') ? auth.slice(7).trim() : '';
+  if (!userJwt) return fail('no_session', 401, origin);
+
+  const declared = Number(req.headers.get('content-length') || 0);
+  if (declared > MAX_BODY_BYTES) return fail('proof_too_large', 413, origin);
+  let body: JsonRecord;
+  try {
+    const text = await req.text();
+    if (text.length > MAX_BODY_BYTES) return fail('proof_too_large', 413, origin);
+    body = JSON.parse(text) as JsonRecord;
+  } catch {
+    return fail('invalid_body', 400, origin);
+  }
+
+  try {
+    const identity = await sessionIdentity(userJwt);
+    if (!identity) return fail('not_signed_in', 401, origin);
+    switch (body.action) {
+      case 'create': return await createOrder(body, identity, origin);
+      case 'list': return await listOrders(identity.gid, origin);
+      case 'upload_proof': return await uploadProof(body, identity.gid, origin);
+      case 'proof_url': return await proofUrl(body, identity.gid, origin);
+      default: return fail('invalid_request', 400, origin);
+    }
+  } catch (e) {
+    console.error(`ide-bisnis-orders: ${e instanceof Error ? e.message : 'error'}`);
+    return fail('server_error', 500, origin);
+  }
+});

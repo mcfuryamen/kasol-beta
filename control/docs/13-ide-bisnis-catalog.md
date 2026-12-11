@@ -174,13 +174,20 @@ ke Control KasirSolo, dikelola di dalam produk Ide Bisnis yang sama.
   `terverifikasi` | `ditolak`; `dibatalkan` untuk batal sebelum bayar.
 - Bukti bayar: file privat di bucket `bukti` yang sudah ada, path
   `ide-bisnis/<global_identity_id>/<order_id>/<epoch_ms>-<acak>.<ext>`
-  (jpg/png/webp, maks 5 MB, dicek magic bytes di server web). Yang disimpan
+  (jpg/png/webp, maks 5 MB, dicek magic bytes di Edge Function). Yang disimpan
   di tabel hanya `proof_path`, bukan URL publik.
 - Siapa boleh apa:
-  - **Server web Ide Bisnis** (service role, server-side saja): membuat
-    pesanan dan menerima upload bukti hanya untuk sesi Akun Kasol yang
-    terverifikasi dan `global_identity_id` milik sesi itu; pembeli membaca
-    pesanannya sendiri dan membuka buktinya lewat signed URL pendek.
+  - **Edge Function `ide-bisnis-orders`** (service role hanya di function):
+    server web tidak memegang service-role key. Website meneruskan JWT sesi
+    Akun Kasol pembeli ke `POST /functions/v1/ide-bisnis-orders`; function
+    memverifikasi JWT, mengambil `global_identity_id` dari sesi (tidak pernah
+    dari body), membaca amount snapshot dari katalog status `tampil`, membuat
+    pesanan, menerima upload bukti, mendaftar pesanan milik sendiri, dan
+    memberi signed URL bukti 15 menit hanya ke pemilik. Aksi JSON:
+    `create` (`blueprint_key`, `package_key`, `payment_method`,
+    `referral_code?`, `note?`), `list`, `upload_proof` (`order_id`,
+    `proof_base64`), `proof_url` (`order_id`). Function tidak memverifikasi
+    pembayaran dan tidak menerbitkan lisensi.
   - **Control** lewat proxy `/api/rest` (service role server-side, gate
     admin): membaca daftar pesanan di dalam produk Ide Bisnis, membuka
     bukti lewat signed URL sesudah proxy mencocokkan `proof_path` dengan

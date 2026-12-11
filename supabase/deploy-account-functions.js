@@ -92,6 +92,8 @@ const FUNCTIONS = [
   // Set/ganti PIN pegawai (owner-only) — JWT sesi pemilik diteruskan ke RPC
   // app_member_pin_target; Admin API (service_role) hanya di server ini.
   { slug: 'account-set-member-pin', file: path.join(__dirname, 'functions', 'account-set-member-pin', 'index.ts'), verifyJwt: false },
+  // Pesanan Ide Bisnis — JWT sesi Akun Kasol wajib; gid dari sesi, bukan body.
+  { slug: 'ide-bisnis-orders', file: path.join(__dirname, 'functions', 'ide-bisnis-orders', 'index.ts'), verifyJwt: true },
 ];
 
 /**
