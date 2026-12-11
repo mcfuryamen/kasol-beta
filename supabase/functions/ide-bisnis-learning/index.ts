@@ -1,7 +1,9 @@
 // ============================================================================
 // ide-bisnis-learning — Supabase Edge Function (Deno)
-// Progress belajar + worksheet web Ide Bisnis di Supabase Control/Akun Kasol
-// (porting penuh dari SQLite artifact, keputusan nobi 2026-12-11 tahap 1).
+// Progress belajar + worksheet + salinan edit Template SOP web Ide Bisnis
+// di Supabase Control/Akun Kasol (porting penuh dari SQLite artifact,
+// keputusan nobi 2026-12-11 tahap 1; salinan edit Template SOP mengikuti
+// akun disinkronkan 2026-12-12).
 // ============================================================================
 // Kontrak:
 //   POST /functions/v1/ide-bisnis-learning
@@ -15,9 +17,16 @@
 //     { action: 'verify_checklist', blueprint_key|blueprint_slug,
 //       item_key }  // atau chapter_index + item_index (0-based)
 //     { action: 'unverify_checklist', ...sama seperti verify... }
+//     { action: 'save_template_edit', blueprint_key|blueprint_slug,
+//       document_id, content: { title, purpose, useWhen,
+//       sections: [{ heading, items[] }] } }
+//     { action: 'reset_template_edit', blueprint_key|blueprint_slug,
+//       document_id }
 //   200 { ok: true, ... } (lihat control/docs/13-ide-bisnis-catalog.md)
+//   get_state ikut mengembalikan template_edits milik gid sesi.
 //   400 invalid_body/invalid_request | 401 no_session/not_signed_in
-//   403 origin_not_allowed/not_owned | 405 method_not_allowed
+//   403 origin_not_allowed/not_owned/template_not_owned
+//   405 method_not_allowed
 //   409 checklist_locked/worksheet_incomplete/worksheet_not_available
 //   413 body_too_large | 500 server_error
 //
@@ -38,8 +47,19 @@
 // - Worksheet interaktif saat ini hanya Snack Box (peta kolom di bawah,
 //   sinkron client/src/snack-box-worksheet.ts website); blueprint lain
 //   dijawab worksheet_not_available, progress-nya tetap jalan.
-// - Tabel ide_bisnis_progress / ide_bisnis_worksheet_entries RLS default
-//   deny. Service role hanya di function ini.
+// - Salinan edit Template SOP mengikuti akun (tabel
+//   ide_bisnis_template_edits): baca hanya salinan sendiri (get_state);
+//   save/reset hanya pemilik pesanan paket blueprint_app_template
+//   berstatus 'terverifikasi' untuk blueprint itu, dicek server dari
+//   ide_bisnis_orders — sama seperti requireTemplateEditorAccess di
+//   preview. Isi divalidasi server: judul/Tujuan/Kapan/judul bagian/
+//   setiap poin tidak kosong (poin kosong ditolak invalid_request),
+//   batas judul 200 / Tujuan-Kapan 1.000 / judul bagian 200 / poin
+//   2.000 huruf, maks 30 bagian x 60 poin. Dokumen master tidak pernah
+//   berubah; reset menghapus baris salinan pemiliknya.
+// - Tabel ide_bisnis_progress / ide_bisnis_worksheet_entries /
+//   ide_bisnis_template_edits RLS default deny. Service role hanya di
+//   function ini.
 //
 // ENV otomatis runtime Supabase: SUPABASE_URL, SUPABASE_ANON_KEY,
 // SUPABASE_SERVICE_ROLE_KEY. Opsional IDE_BISNIS_CORS_ORIGIN (pisah koma)
@@ -62,7 +82,10 @@ const ALLOWED_ORIGINS = Array.from(new Set([
 ]));
 
 const FREE_CHAPTERS = 2; // bab 1-2 preview gratis
-const MAX_BODY_BYTES = 256 * 1024;
+// 2 MiB: salinan edit Template SOP terbesar yang sah (30 bagian x 60
+// poin) tidak boleh tertolak batas body; worksheet/checklist jauh di
+// bawah ini dan tetap dibatasi validasinya masing-masing.
+const MAX_BODY_BYTES = 2 * 1024 * 1024;
 const MAX_ENTRIES = 80;
 const MAX_VALUE_CHARS = 2000;
 
@@ -75,22 +98,28 @@ interface Blueprint {
   checklistCounts: number[]; // item checklist per bab, urut bab 1..n
 }
 
-// Jumlah item per bab sinkron dengan CHECKLIST_COUNTS server website
-// (chaptersFor/blueprint-chapters/snack-box-content). Blueprint tak dikenal
+// Jumlah item per bab sinkron persis dengan checklist klien saat ini
+// (idebisnis/src/blueprint-chapters.ts + snack-box-content.ts, sama
+// dengan CHECKLIST_COUNTS server preview). Manajemen SDM masuk bab
+// materi 2026-12-11 menambah 1 item checklist di akhir bab
+// manajemen/operasional tiap blueprint (Snack Box bab 8, Dimsum bab 8,
+// Kopi bab 7, Laundry bab 9, Kelontong bab 8, Rosok bab 7) supaya
+// kunci progress item lama tidak bergeser dan progress lama yang
+// sudah tersimpan tetap sah apa adanya. Blueprint/item tak dikenal
 // ditolak; tidak ada template bab cadangan.
 const BLUEPRINTS: Blueprint[] = [
   { key: 'IB-SNACK-BOX', slug: 'snack-box-rumahan', websiteSlug: 'snack-box-rumahan',
-    checklistCounts: [4, 4, 4, 4, 4, 4, 4, 4, 4, 4] },
+    checklistCounts: [4, 4, 4, 4, 4, 4, 4, 5, 4, 4] },
   { key: 'IB-DIMSUM-FROZEN', slug: 'dimsum-frozen', websiteSlug: 'dimsum-frozen',
-    checklistCounts: [3, 3, 3, 3, 4, 3, 3, 3, 3] },
+    checklistCounts: [3, 3, 3, 3, 4, 3, 3, 4, 3] },
   { key: 'IB-KOPI-GEROBAKAN', slug: 'kopi-gerobakan', websiteSlug: 'kopi-gerobak',
-    checklistCounts: [4, 3, 3, 3, 4, 3, 3, 3] },
+    checklistCounts: [4, 3, 3, 3, 4, 3, 4, 3] },
   { key: 'IB-LAUNDRY-KILOAN', slug: 'laundry-kiloan', websiteSlug: 'laundry-kiloan',
-    checklistCounts: [3, 4, 3, 3, 4, 4, 3, 3, 3, 3, 3] },
+    checklistCounts: [3, 4, 3, 3, 4, 4, 3, 3, 4, 3, 3] },
   { key: 'IB-TOKO-KELONTONG', slug: 'toko-kelontong-modern', websiteSlug: 'toko-kelontong',
-    checklistCounts: [3, 3, 3, 3, 3, 4, 3, 3, 3] },
+    checklistCounts: [3, 3, 3, 3, 3, 4, 3, 4, 3] },
   { key: 'IB-AGEN-ROSOK', slug: 'agen-rosok', websiteSlug: 'rosok-lapak',
-    checklistCounts: [3, 3, 3, 4, 3, 3, 4, 3] },
+    checklistCounts: [3, 3, 3, 4, 3, 3, 5, 3] },
 ];
 const BY_KEY = new Map(BLUEPRINTS.map((b) => [b.key, b]));
 const BY_SLUG = new Map(BLUEPRINTS.flatMap((b) => [[b.slug, b], [b.websiteSlug, b]] as const));
@@ -285,12 +314,18 @@ const PROGRESS_COLUMNS =
   'blueprint_key,blueprint_slug,chapter_index,item_index,item_key,done,verified_at,updated_at';
 const WORKSHEET_COLUMNS =
   'blueprint_key,blueprint_slug,field_key,chapter_index,value,data,updated_at';
+const TEMPLATE_EDIT_COLUMNS =
+  'blueprint_key,blueprint_slug,document_id,content,updated_at';
 
 function publicProgress(row: JsonRecord): JsonRecord {
   const b = BY_KEY.get(String(row.blueprint_key));
   return { ...row, website_slug: b?.websiteSlug ?? row.blueprint_slug };
 }
 function publicWorksheet(row: JsonRecord): JsonRecord {
+  const b = BY_KEY.get(String(row.blueprint_key));
+  return { ...row, website_slug: b?.websiteSlug ?? row.blueprint_slug };
+}
+function publicTemplateEdit(row: JsonRecord): JsonRecord {
   const b = BY_KEY.get(String(row.blueprint_key));
   return { ...row, website_slug: b?.websiteSlug ?? row.blueprint_slug };
 }
@@ -306,7 +341,9 @@ async function ownRows(
     global_identity_id: `eq.${gid}`,
     order: table === 'ide_bisnis_progress'
       ? 'blueprint_key.asc,chapter_index.asc,item_index.asc'
-      : 'blueprint_key.asc,chapter_index.asc,field_key.asc',
+      : table === 'ide_bisnis_template_edits'
+        ? 'blueprint_key.asc,document_id.asc'
+        : 'blueprint_key.asc,chapter_index.asc,field_key.asc',
     limit: '1000',
   });
   if (blueprintKey) q.set('blueprint_key', `eq.${blueprintKey}`);
@@ -330,6 +367,75 @@ async function ownedBlueprintKeys(gid: string): Promise<Set<string>> {
     throw new Error('orders read failed');
   }
   return new Set((res.data as JsonRecord[]).map((r) => String(r.blueprint_key)));
+}
+
+/** Gerbang editor Template SOP: pesanan paket +Template terverifikasi. */
+async function templateEditorBlueprintKeys(gid: string): Promise<Set<string>> {
+  const q = new URLSearchParams({
+    select: 'blueprint_key',
+    global_identity_id: `eq.${gid}`,
+    status: 'eq.terverifikasi',
+    package_key: 'eq.blueprint_app_template',
+    limit: '100',
+  });
+  const res = await serviceRest(`/rest/v1/ide_bisnis_orders?${q}`);
+  if (res.status !== 200 || !Array.isArray(res.data)) {
+    throw new Error('orders read failed');
+  }
+  return new Set((res.data as JsonRecord[]).map((r) => String(r.blueprint_key)));
+}
+
+interface TemplateEditContent {
+  title: string;
+  purpose: string;
+  useWhen: string;
+  sections: { heading: string; items: string[] }[];
+}
+
+function trimmedText(value: unknown, max: number): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  return trimmed && trimmed.length <= max ? trimmed : null;
+}
+
+/** Validasi isi salinan persis batas editor/preview; poin kosong ditolak. */
+function parseTemplateEditContent(value: unknown): TemplateEditContent | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const row = value as JsonRecord;
+  const title = trimmedText(row.title, 200);
+  const purpose = trimmedText(row.purpose, 1000);
+  const useWhen = trimmedText(row.useWhen, 1000);
+  if (!title || !purpose || !useWhen) return null;
+  if (!Array.isArray(row.sections) || row.sections.length < 1 ||
+      row.sections.length > 30) return null;
+  const sections: TemplateEditContent['sections'] = [];
+  for (const rawSection of row.sections as unknown[]) {
+    if (!rawSection || typeof rawSection !== 'object' ||
+        Array.isArray(rawSection)) return null;
+    const section = rawSection as JsonRecord;
+    const heading = trimmedText(section.heading, 200);
+    if (!heading) return null;
+    if (!Array.isArray(section.items) || section.items.length < 1 ||
+        section.items.length > 60) return null;
+    const items: string[] = [];
+    for (const rawItem of section.items as unknown[]) {
+      const item = trimmedText(rawItem, 2000);
+      if (!item) return null;
+      items.push(item);
+    }
+    sections.push({ heading, items });
+  }
+  return { title, purpose, useWhen, sections };
+}
+
+function parseTemplateTarget(
+  body: JsonRecord,
+): { b: Blueprint; documentId: string } | null {
+  const b = resolveBlueprint(body);
+  const documentId = typeof body.document_id === 'string'
+    ? body.document_id : '';
+  if (!b || !/^[a-z0-9][a-z0-9-]{0,79}$/.test(documentId)) return null;
+  return { b, documentId };
 }
 
 interface LearningState {
@@ -386,9 +492,12 @@ async function getState(
                   body.blueprint_slug !== undefined)
     ? resolveBlueprint(body) : undefined;
   if (filter === null) return fail('invalid_request', 400, origin);
-  const [progress, worksheet, owned] = await Promise.all([
+  const [progress, worksheet, templateEdits, owned] = await Promise.all([
     ownRows('ide_bisnis_progress', PROGRESS_COLUMNS, gid, filter?.key),
     ownRows('ide_bisnis_worksheet_entries', WORKSHEET_COLUMNS, gid, filter?.key),
+    // Salinan edit Template SOP milik gid sesi saja; salinan lama tetap
+    // terbaca pemiliknya walau hak editnya sedang tidak aktif.
+    ownRows('ide_bisnis_template_edits', TEMPLATE_EDIT_COLUMNS, gid, filter?.key),
     ownedBlueprintKeys(gid),
   ]);
   const entitlements: JsonRecord = {};
@@ -406,6 +515,7 @@ async function getState(
     ok: true,
     progress: progress.map(publicProgress),
     worksheet: worksheet.map(publicWorksheet),
+    template_edits: templateEdits.map(publicTemplateEdit),
     owned_blueprint_keys: [...owned],
     entitlements,
   }, 200, origin);
@@ -619,6 +729,76 @@ async function verifyChecklist(
   return json({ ok: true, progress }, 200, origin);
 }
 
+async function saveTemplateEdit(
+  body: JsonRecord,
+  gid: string,
+  origin: string | null,
+): Promise<Response> {
+  const target = parseTemplateTarget(body);
+  if (!target) return fail('invalid_request', 400, origin);
+  const content = parseTemplateEditContent(body.content);
+  if (!content) return fail('invalid_request', 400, origin);
+  const entitled = await templateEditorBlueprintKeys(gid);
+  if (!entitled.has(target.b.key)) {
+    return fail('template_not_owned', 403, origin);
+  }
+  const now = new Date().toISOString();
+  const res = await serviceRest(
+    '/rest/v1/ide_bisnis_template_edits' +
+    '?on_conflict=global_identity_id,blueprint_key,document_id' +
+    `&select=${TEMPLATE_EDIT_COLUMNS}`,
+    {
+      method: 'POST',
+      headers: { Prefer: 'resolution=merge-duplicates,return=representation' },
+      body: JSON.stringify({
+        global_identity_id: gid,
+        blueprint_key: target.b.key,
+        blueprint_slug: target.b.slug,
+        document_id: target.documentId,
+        content,
+        updated_at: now,
+      }),
+    },
+  );
+  if ((res.status !== 200 && res.status !== 201) ||
+      !Array.isArray(res.data) || !res.data[0]) {
+    console.error(`ide-bisnis-learning save template edit gagal: HTTP ${res.status}`);
+    return fail('server_error', 500, origin);
+  }
+  return json({
+    ok: true,
+    template_edit: publicTemplateEdit(res.data[0] as JsonRecord),
+  }, 200, origin);
+}
+
+async function resetTemplateEdit(
+  body: JsonRecord,
+  gid: string,
+  origin: string | null,
+): Promise<Response> {
+  const target = parseTemplateTarget(body);
+  if (!target) return fail('invalid_request', 400, origin);
+  const entitled = await templateEditorBlueprintKeys(gid);
+  if (!entitled.has(target.b.key)) {
+    return fail('template_not_owned', 403, origin);
+  }
+  const q = new URLSearchParams({
+    global_identity_id: `eq.${gid}`,
+    blueprint_key: `eq.${target.b.key}`,
+    document_id: `eq.${target.documentId}`,
+    select: 'document_id',
+  });
+  const res = await serviceRest(`/rest/v1/ide_bisnis_template_edits?${q}`, {
+    method: 'DELETE',
+    headers: { Prefer: 'return=representation' },
+  });
+  if (res.status !== 200 || !Array.isArray(res.data)) {
+    console.error(`ide-bisnis-learning reset template edit gagal: HTTP ${res.status}`);
+    return fail('server_error', 500, origin);
+  }
+  return json({ ok: true, deleted: res.data.length }, 200, origin);
+}
+
 Deno.serve(async (req) => {
   const origin = req.headers.get('origin');
   if (req.method === 'OPTIONS') {
@@ -655,6 +835,8 @@ Deno.serve(async (req) => {
       case 'save_worksheet': return await saveWorksheet(body, gid, origin);
       case 'verify_checklist': return await verifyChecklist(body, gid, origin, true);
       case 'unverify_checklist': return await verifyChecklist(body, gid, origin, false);
+      case 'save_template_edit': return await saveTemplateEdit(body, gid, origin);
+      case 'reset_template_edit': return await resetTemplateEdit(body, gid, origin);
       default: return fail('invalid_request', 400, origin);
     }
   } catch (e) {

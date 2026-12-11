@@ -312,7 +312,9 @@ sesi belajar dipindah dari SQLite artifact website ke Supabase mcfury
     website_slug, chapter_index, item_index, item_key, done,
     verified_at, updated_at}], worksheet: [{blueprint_key,
     blueprint_slug, website_slug, field_key, chapter_index, value, data,
-    updated_at}], owned_blueprint_keys: [...], entitlements:
+    updated_at}], template_edits: [{blueprint_key, blueprint_slug,
+    website_slug, document_id, content, updated_at}],
+    owned_blueprint_keys: [...], entitlements:
     { <blueprint_key>: {blueprint_slug, website_slug, owned,
     free_chapters: 2, chapter_count, checklist_counts} } }` — hanya milik
     gid sesi.
@@ -332,6 +334,16 @@ sesi belajar dipindah dari SQLite artifact website ke Supabase mcfury
     tombol akhir modal detail checklist.
   - `unverify_checklist` (parameter sama) → `{ ok, progress: {...} }`,
     tanpa gerbang; isian worksheet tetap tersimpan.
+  - `save_template_edit` (`blueprint_key|blueprint_slug`, `document_id`,
+    `content: {title, purpose, useWhen, sections: [{heading, items[]}]}`)
+    → `{ ok, template_edit: {...} }`. Salinan edit Template SOP mengikuti
+    akun antarperangkat di tabel `public.ide_bisnis_template_edits`
+    (migrasi [`ide-bisnis-template-edits.migration.sql`](./ide-bisnis-template-edits.migration.sql)
+    diterapkan 2026-12-12, RLS default deny, 0 policy/grant
+    anon-authenticated, unik per gid + blueprint + dokumen).
+  - `reset_template_edit` (`blueprint_key|blueprint_slug`, `document_id`)
+    → `{ ok, deleted }`, menghapus salinan pemiliknya (dokumen kembali
+    ke master).
 - Gerbang server:
   - Bab 1–2 (`chapter_index` 0–1) preview gratis: materi terbuka,
     checklist bisa diverifikasi dan worksheet diisi tanpa membeli.
@@ -345,16 +357,33 @@ sesi belajar dipindah dari SQLite artifact website ke Supabase mcfury
   - Bab berbayar (`chapter_index >= 2`): verify/save hanya bila ada
     pesanan `ide_bisnis_orders` berstatus `terverifikasi` untuk gid +
     `blueprint_key` itu; selain itu `not_owned` 403.
+  - Salinan edit Template SOP: baca hanya salinan sendiri lewat
+    `get_state`; `save_template_edit`/`reset_template_edit` hanya
+    pemilik pesanan paket `blueprint_app_template` berstatus
+    `terverifikasi` untuk gid + blueprint itu, dicek server dari
+    `ide_bisnis_orders`; selain itu `template_not_owned` 403. Isi
+    divalidasi server (judul/Tujuan/Kapan/judul bagian/setiap poin
+    tidak kosong — poin kosong ditolak `invalid_request` 400; batas
+    judul 200, Tujuan/Kapan 1.000, judul bagian 200, poin 2.000 huruf,
+    maks 30 bagian × 60 poin). Klien beta memigrasikan salinan lokal
+    lama (localStorage per akun) sekali saat login bila server kosong
+    untuk dokumen itu; gagal migrasi tidak menghapus salinan lokal
+    diam-diam (tetap tampil berlabel perangkat ini).
   - Error lain: `invalid_body`/`invalid_request` 400,
     `no_session`/`not_signed_in` 401, `origin_not_allowed` 403 (origin
     sama dengan `ide-bisnis-orders`), `method_not_allowed` 405,
-    `body_too_large` 413 (maks 256 KB), `server_error` 500. Semua error
+    `body_too_large` 413 (maks 2 MiB, menampung salinan dokumen
+    terbesar yang sah), `server_error` 500. Semua error
     berbentuk `{ ok: false, code, ... }`.
 - Jumlah item checklist per bab ditegakkan server mengikuti outline
-  website saat ini (Snack Box 10×4; Dimsum 3,3,3,3,4,3,3,3,3; Kopi
-  4,3,3,3,4,3,3,3; Laundry 3,4,3,3,4,4,3,3,3,3,3; Kelontong
-  3,3,3,3,3,4,3,3,3; Rosok 3,3,3,4,3,3,4,3) dan wajib diperbarui
-  bersamaan bila outline bab website berubah.
+  website saat ini, tersinkron 2026-12-12 sesudah manajemen SDM masuk
+  bab materi (1 item SDM baru di akhir bab manajemen/operasional tiap
+  blueprint, kunci progress item lama tidak bergeser): Snack Box
+  4,4,4,4,4,4,4,5,4,4; Dimsum 3,3,3,3,4,3,3,4,3; Kopi
+  4,3,3,3,4,3,4,3; Laundry 3,4,3,3,4,4,3,3,4,3,3; Kelontong
+  3,3,3,3,3,4,3,4,3; Rosok 3,3,3,4,3,3,5,3. Item di luar hitungan itu
+  ditolak `invalid_request`. Wajib diperbarui bersamaan bila outline
+  bab website berubah.
 - Batas tahap ini: data progress/worksheet lama di SQLite artifact
   **tidak** disalin/diimpor (tidak ada data pengguna produksi yang
   dipindah); website beralih membaca/menulis lewat function ini pada

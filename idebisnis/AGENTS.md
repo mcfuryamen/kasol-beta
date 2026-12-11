@@ -15,11 +15,14 @@ ini. Port dev tetap **13133**.
   Jumlah item checklist per bab sinkron dengan Edge Function
   learning bila outline bab berubah.
 - Editor dokumen Template SOP termasuk paket +Template: simpan/
-  reset salinan hanya untuk pesanan paket itu terverifikasi di
-  Control; salinan tersimpan di perangkat ini per Akun Kasol
-  (localStorage) sampai Edge Function menyediakan penyimpanannya,
-  label UI harus menyebut apa adanya. Dokumen master di
-  `src/blueprint-templates.ts` tidak pernah ditimpa salinan.
+  reset salinan hanya untuk pesanan paket itu terverifikasi,
+  ditegakkan server Edge Function `ide-bisnis-learning`; salinan
+  tersimpan di server mengikuti Akun Kasol antarperangkat
+  (`ide_bisnis_template_edits`). Salinan lokal lama dimigrasikan
+  sekali saat login bila server kosong, tidak dihapus diam-diam
+  bila gagal, label UI menyebut sumbernya apa adanya. Dokumen
+  master di `src/blueprint-templates.ts` tidak pernah ditimpa
+  salinan.
 - Semua objek bawaan browser (select, checkbox, radio, date/time,
   file upload, dialog/alert/confirm, kontrol native lain) wajib
   komponen custom, termasuk fitur baru.

@@ -2292,3 +2292,63 @@ button.chapter:hover { border-color: var(--accent); }
   .summary-row b { max-width: 52%; }
   .result .row.big b { font-size: 32px; }
 }
+
+/* Halaman legal (Syarat & Ketentuan / Refund / Privasi): lebar teks
+   terbatas supaya nyaman dibaca di HP maupun desktop, judul bagian
+   jelas, warna mengikuti token tema N2 terang+gelap. Tombol kembali
+   memakai .back-link pink yang sama dengan halaman lain. */
+.legal-page { max-width: 760px; margin: 0 auto; }
+.legal-eyebrow {
+  margin: 18px 0 6px; color: var(--accent-ink); font-size: 12.5px;
+  font-weight: 800; letter-spacing: .08em; text-transform: uppercase;
+}
+.legal-title {
+  margin: 0; color: var(--ink); font-size: clamp(28px, 5vw, 40px);
+  line-height: 1.15; letter-spacing: -.01em;
+}
+.legal-effective { margin: 8px 0 0; color: var(--muted); font-size: 14px; font-weight: 600; }
+.legal-intro { margin: 18px 0 0; color: var(--muted); font-size: 16px; line-height: 1.75; }
+.legal-section { margin-top: 30px; }
+.legal-section h3 {
+  margin: 0 0 10px; color: var(--ink); font-size: 19px; line-height: 1.35;
+}
+.legal-section p {
+  margin: 0 0 12px; color: var(--muted); font-size: 15.5px; line-height: 1.8;
+}
+.legal-section ul {
+  margin: 0 0 12px; padding-left: 22px; color: var(--muted);
+  font-size: 15.5px; line-height: 1.8;
+}
+.legal-section li { margin-bottom: 8px; }
+.legal-section li::marker { color: var(--accent-ink); }
+.legal-section a { color: var(--accent-ink); font-weight: 700; }
+.legal-contact {
+  margin-top: 36px; padding: 18px 20px 6px; border: 1px solid var(--line);
+  border-radius: var(--radius); background: var(--surface);
+}
+.legal-nav {
+  display: flex; flex-wrap: wrap; gap: 10px; margin-top: 28px;
+}
+.legal-nav button {
+  border: 1px solid var(--control-border); background: var(--surface);
+  color: var(--accent-ink); font-weight: 700; font-size: 14px;
+  padding: 9px 16px; border-radius: 999px; cursor: pointer;
+  font-family: inherit;
+}
+.legal-nav button:hover, .legal-nav button:focus-visible {
+  border-color: var(--accent-ink); background: var(--soft);
+}
+.foot-legal { flex-basis: 100%; }
+.checkout-legal {
+  color: var(--muted); font-size: 13px; line-height: 1.65; margin: 12px 0 0;
+}
+.checkout-legal button {
+  border: 0; background: none; padding: 0; color: var(--accent-ink);
+  font-weight: 700; font-size: 13px; cursor: pointer; font-family: inherit;
+  text-decoration: underline; text-underline-offset: 2px;
+}
+@media (max-width: 560px) {
+  .legal-section h3 { font-size: 17.5px; }
+  .legal-section p, .legal-section ul { font-size: 15px; }
+  .legal-contact { padding: 16px 16px 4px; }
+}

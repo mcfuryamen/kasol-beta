@@ -12,6 +12,7 @@ import {
 } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type ApiResponse } from "./api";
+import { LEGAL_PAGES, LegalPage, type LegalPageId } from "./legal";
 import {
 BLUEPRINTS,
 PACKAGES,
@@ -88,7 +89,8 @@ type View =
   | { name: "learn"; slug: string; chapter?: number }
   | { name: "templates"; slug: string; doc?: string }
   | { name: "checkout"; slug: string; pkg: PackageId }
-  | { name: "mine" };
+  | { name: "mine" }
+  | { name: "legal"; page: LegalPageId };
 
 const bySlug = (slug: string): Blueprint =>
   BLUEPRINTS.find((b) => b.slug === slug) ?? (BLUEPRINTS[0] as Blueprint);
@@ -218,6 +220,8 @@ function viewToHash(v: View): string {
       return `#checkout/${v.slug}/${v.pkg}`;
     case "mine":
       return "#blueprint-saya";
+    case "legal":
+      return `#${v.page}`;
   }
 }
 
@@ -254,6 +258,10 @@ function hashToView(hash: string): View {
         slug: arg && BLUEPRINTS.some((b) => b.slug === arg) ? arg : (BLUEPRINTS[0] as Blueprint).slug,
         pkg: isPackageId(arg2) ? arg2 : "blueprint_app",
       };
+    case "syarat":
+    case "refund":
+    case "privasi":
+      return { name: "legal", page: head };
     case "blueprint-saya":
     case "verifikasi":
       // Verifikasi pembayaran sekarang di Control; hash lama mendarat
@@ -646,6 +654,18 @@ export function App() {
                 token={token}
                 onAuth={setToken}
               />
+            ) : view.name === "legal" ? (
+              <LegalPage
+                page={view.page}
+                onBack={() => {
+                  // Kembali ke halaman sebelumnya (mis. checkout atau
+                  // footer halaman asal) lewat riwayat hash; tanpa
+                  // riwayat, mendarat di beranda.
+                  if (window.history.length > 1) window.history.back();
+                  else go({ name: "home" });
+                }}
+                onNavigate={(page) => go({ name: "legal", page })}
+              />
             ) : view.name === "mine" ? (
               <Mine
                 go={go}
@@ -669,6 +689,19 @@ export function App() {
               <button type="button" aria-haspopup="dialog" onClick={() => openCalc()}>Kalkulator</button> ·{" "}
               <button type="button" onClick={() => go({ name: "home", anchor: "faq" })}>FAQ</button> ·{" "}
               <button type="button" onClick={() => go({ name: "mine" })}>Akun Kasol</button>
+            </span>
+            <span className="foot-legal">
+              {LEGAL_PAGES.map((item, i) => (
+                <span key={item.id}>
+                  {i > 0 && " · "}
+                  <button
+                    type="button"
+                    onClick={() => go({ name: "legal", page: item.id })}
+                  >
+                    {item.label}
+                  </button>
+                </span>
+              ))}
             </span>
           </footer>
           <CalculatorModal open={calcOpen} presetSlug={calcPreset} onClose={closeCalc} go={go} />
@@ -1748,7 +1781,7 @@ function Home({
               kerjanya. Dokumennya dibuka di web sesudah pesanan paket itu terverifikasi, dan
               fitur editnya termasuk paket ini: isinya bisa kamu sesuaikan sendiri — tambah
               poin yang belum ada, hapus yang tidak perlu — sebagai salinan versi sendiri yang
-              tersimpan di perangkat ini tanpa mengubah dokumen aslinya, lalu disalin atau diunduh
+              tersimpan di akunmu tanpa mengubah dokumen aslinya, lalu disalin atau diunduh
               sebagai PDF versi editmu per dokumen. Satu dokumen pertama tiap blueprint
               terbuka sebagai contoh untuk dibaca, dipersonalisasi, disalin, dan diunduh;
               edit isinya terbuka sesudah paket +Template terverifikasi. Data produk atau menu
@@ -4588,10 +4621,11 @@ async function proofPayload(file: File) {
 
    Sesuaikan isi dokumen (permintaan pemilik 2026-12-11): yang
    diedit adalah SALINAN milik pengguna per akun+blueprint+dokumen
-   (di aplikasi mandiri ini salinan akun tersimpan di perangkat
-   ini per Akun Kasol lewat api.saveTemplateEdit/
-   resetTemplateEdit, gerbang paket +Template terverifikasi
-   tetap dicek dari pesanan Control) —
+   (salinan akun tersimpan di server mengikuti Akun Kasol lewat
+   api.saveTemplateEdit/resetTemplateEdit ke Edge Function
+   ide-bisnis-learning, gerbang paket +Template terverifikasi
+   ditegakkan server dari pesanan Control; salinan lokal lama
+   dimigrasikan sekali saat login bila server kosong) —
    dokumen master tidak pernah berubah untuk pengguna lain dan
    selalu bisa dikembalikan ke asli. Fitur edit ini DIKUTKAN paket
    +Template (keputusan pemilik 2026-12-11, harga paket naik di
@@ -4730,7 +4764,9 @@ function mergedTemplateEdits(
     out[edit.documentId] = {
       content: edit.content,
       updatedAt: edit.updatedAt,
-      source: "account",
+      // Salinan lokal lama yang belum termigrasi tetap berlabel
+      // perangkat ini; salinan server mengikuti akun.
+      source: edit.source ?? "account",
     };
   }
   return out;
@@ -5056,7 +5092,7 @@ function TemplateLibrary({
       removeLocalEdit(vars.documentId);
       await queryClient.invalidateQueries({ queryKey: ["state"] });
       closeEditor();
-      setCopyStatus("Versi kamu tersimpan di perangkat ini ✓");
+      setCopyStatus("Versi kamu tersimpan di akunmu ✓");
     },
     onError: (error) => {
       setEditError(
@@ -5296,7 +5332,7 @@ function TemplateLibrary({
           </b>
           <span>
             {templateActive
-              ? `Semua ${templateSet.documents.length} dokumen ${b.title} bisa dibaca, disesuaikan isinya, disalin, dan diunduh sebagai PDF per dokumen dari halaman ini — fitur edit dokumennya termasuk paket +Template-mu. Salinan hasil editmu tersimpan di perangkat ini, dokumen aslinya tidak berubah.`
+              ? `Semua ${templateSet.documents.length} dokumen ${b.title} bisa dibaca, disesuaikan isinya, disalin, dan diunduh sebagai PDF per dokumen dari halaman ini — fitur edit dokumennya termasuk paket +Template-mu. Salinan hasil editmu tersimpan di akunmu, dokumen aslinya tidak berubah.`
               : pendingTemplate
                 ? "Sesudah admin memverifikasi pembayaranmu, seluruh dokumen di halaman ini terbuka untuk akunmu, termasuk fitur edit dokumennya. Dokumen contoh pertama sudah bisa kamu baca, personalisasi, salin, dan unduh."
                 : `Set lengkap ${templateSet.documents.length} dokumen termasuk paket Blueprint + Aplikasi + Template SOP dan terbuka sesudah pesanan terverifikasi admin — termasuk fitur edit dokumennya untuk menyimpan versi sendiri. Dokumen contoh pertama bisa kamu baca, personalisasi, salin, dan unduh.`}
@@ -5710,7 +5746,7 @@ function TemplateLibrary({
                     Disesuaikan {formatTemplateEditDate(selectedEdit.updatedAt)}{" "}
                     ·{" "}
                     {selectedEdit.source === "account"
-                      ? "tersimpan di perangkat ini"
+                      ? "tersimpan di akunmu"
                       : "tersimpan di perangkat ini"}
                     . Dokumen asli tidak berubah.
                     {!templateActive &&
@@ -6568,6 +6604,30 @@ function Checkout({
             {pkg === "blueprint"
               ? "Paket ini tidak termasuk lisensi aplikasi. Total di atas adalah harga yang tercatat untuk pesananmu."
               : `Total di atas adalah harga yang tercatat untuk pesananmu. Lisensi dan aktivasi ${b.appName} mengikuti ketentuan aplikasi tersebut.${pkg === "blueprint_app_template" ? ` Template SOP ${b.title} dibuka di web sesudah terverifikasi, termasuk fitur edit dokumennya — tambah/hapus poin, simpan versi sendiri di akunmu, unduh PDF versi editmu; data produk/menu di ${b.appName} tetap kamu isi sendiri di aplikasinya.` : ""}`}
+          </p>
+          <p className="checkout-legal">
+            Dengan membuat pesanan, kamu menyetujui{" "}
+            <button
+              type="button"
+              onClick={() => go({ name: "legal", page: "syarat" })}
+            >
+              Syarat &amp; Ketentuan
+            </button>{" "}
+            dan{" "}
+            <button
+              type="button"
+              onClick={() => go({ name: "legal", page: "refund" })}
+            >
+              Kebijakan Refund
+            </button>
+            , serta memahami{" "}
+            <button
+              type="button"
+              onClick={() => go({ name: "legal", page: "privasi" })}
+            >
+              Kebijakan Privasi
+            </button>
+            .
           </p>
         </div>
       </form>

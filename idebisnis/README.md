@@ -30,14 +30,18 @@ kasol-beta, port dev **13133** (registry `../CONTEXT.md`).
 - Pesanan / bukti bayar / kode promo: Edge Function
   `ide-bisnis-orders` (`validate_promo`, `create`, `list`,
   `upload_proof`, `proof_url`).
-- Progress belajar + worksheet: Edge Function
-  `ide-bisnis-learning` (`get_state`, `save_worksheet`,
-  `verify_checklist`, `unverify_checklist`). Menyimpan worksheet
-  tidak pernah menandai checklist selesai — hanya tombol akhir
-  modal detail checklist (`verify_checklist`). Gerbang server:
-  bab 1–2 preview gratis berurutan, bab berbayar hanya untuk
-  pesanan `terverifikasi`. Kontrak lengkap:
-  `../control/docs/13-ide-bisnis-catalog.md`.
+- Progress belajar + worksheet + salinan edit Template SOP: Edge
+  Function `ide-bisnis-learning` (`get_state`, `save_worksheet`,
+  `verify_checklist`, `unverify_checklist`, `save_template_edit`,
+  `reset_template_edit`). Menyimpan worksheet tidak pernah menandai
+  checklist selesai — hanya tombol akhir modal detail checklist
+  (`verify_checklist`). Gerbang server: bab 1–2 preview gratis
+  berurutan, bab berbayar hanya untuk pesanan `terverifikasi`,
+  simpan/reset salinan template hanya pemilik paket +Template
+  terverifikasi. Salinan edit mengikuti Akun Kasol antarperangkat
+  (tabel `ide_bisnis_template_edits`, RLS default-deny); salinan
+  lokal lama dimigrasikan sekali saat login bila server kosong.
+  Kontrak lengkap: `../control/docs/13-ide-bisnis-catalog.md`.
 - Service-role key tidak pernah ada di website ini; anon key hanya
   kunci publik RLS.
 
@@ -45,14 +49,18 @@ Konten bab/checklist/worksheet ada di `src/data.ts`,
 `src/blueprint-chapters.ts`, `src/snack-box-content.ts`,
 `src/snack-box-worksheet.ts`; dokumen Template SOP di
 `src/blueprint-templates.ts` (+ unduh PDF `src/template-pdf.ts`).
-Salinan hasil edit dokumen tersimpan di perangkat ini per Akun
-Kasol (localStorage, label UI apa adanya) karena Edge Function
-Control belum menyediakan penyimpanannya; gerbang simpan/reset
-tetap dicek dari pesanan paket +Template terverifikasi di Control.
-Jumlah item checklist per bab wajib sinkron dengan Edge Function
-`ide-bisnis-learning` bila outline berubah — outline 2026-12-12
-menambah 1 item checklist SDM per blueprint, jadi Edge Function
-perlu disinkronkan sebelum item itu bisa diverifikasi server. Semua kontrol native browser diganti komponen custom
+Salinan hasil edit dokumen tersimpan di server mengikuti Akun
+Kasol antarperangkat (Edge Function `ide-bisnis-learning`, gerbang
+simpan/reset paket +Template terverifikasi ditegakkan server);
+salinan lokal lama di perangkat dimigrasikan sekali saat login bila
+server kosong untuk dokumen itu dan tidak dihapus diam-diam bila
+gagal. Jumlah item checklist per bab wajib sinkron dengan Edge
+Function `ide-bisnis-learning` bila outline berubah — hitungan
+termasuk item checklist SDM tersinkron 2026-12-12.
+Halaman legal Syarat & Ketentuan (`#syarat`), Kebijakan Refund
+(`#refund`), dan Kebijakan Privasi (`#privasi`) tertaut dari footer
+dan persetujuan ringkas checkout; kontak WhatsApp admin di halaman
+itu dibaca dari pengaturan yang sama dengan tombol konfirmasi. Semua kontrol native browser diganti komponen custom
 (keputusan pemilik 2026-12-11), termasuk fitur baru.
 
 ## Jalankan lokal

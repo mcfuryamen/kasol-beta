@@ -12,13 +12,19 @@
      (supabase-js) dan JWT-nya dipakai ke Edge Functions.
    - Pesanan / bukti / promo: Edge Function ide-bisnis-orders
      (validate_promo, create, list, upload_proof, proof_url).
-   - Progress belajar + worksheet: Edge Function
-     ide-bisnis-learning (get_state, save_worksheet,
-     verify_checklist, unverify_checklist). Menyimpan worksheet
-     tidak pernah menandai checklist selesai; hanya
-     verify_checklist (tombol akhir modal detail checklist) yang
-     menandai selesai. Gerbang server: bab 1-2 preview gratis
-     berurutan, bab berbayar hanya pesanan terverifikasi.
+   - Progress belajar + worksheet + salinan edit Template SOP:
+     Edge Function ide-bisnis-learning (get_state, save_worksheet,
+     verify_checklist, unverify_checklist, save_template_edit,
+     reset_template_edit). Menyimpan worksheet tidak pernah
+     menandai checklist selesai; hanya verify_checklist (tombol
+     akhir modal detail checklist) yang menandai selesai. Gerbang
+     server: bab 1-2 preview gratis berurutan, bab berbayar hanya
+     pesanan terverifikasi, simpan/reset salinan template hanya
+     pemilik paket +Template terverifikasi. Salinan edit mengikuti
+     Akun Kasol antarperangkat (tabel ide_bisnis_template_edits,
+     RLS default-deny); salinan lokal lama di perangkat ini
+     dimigrasikan/diunggah sekali saat login bila server kosong
+     untuk dokumen itu, dan tidak dihapus diam-diam bila gagal.
    Website tidak memegang service-role key dan tidak punya database
    lokal: harga snapshot, pemilik pesanan/progress, potongan promo,
    dan status ditentukan server dari JWT + Katalog Control. */
@@ -84,10 +90,11 @@ export interface PublicAccount {
 
 /* Salinan dokumen Template SOP yang disesuaikan pengguna (fitur edit
    termasuk paket +Template). Dokumen master tidak berubah; salinan
-   hanya menimpa tampilan pemiliknya. Di aplikasi mandiri ini salinan
-   akun tersimpan di perangkat ini per Akun Kasol (localStorage),
-   karena Edge Function Control belum menyediakan penyimpanannya —
-   label di UI menyebut apa adanya. */
+   hanya menimpa tampilan pemiliknya. Salinan tersimpan di server
+   Control mengikuti Akun Kasol (Edge Function ide-bisnis-learning),
+   jadi ikut antarperangkat. source "device" hanya untuk salinan
+   lokal lama yang belum berhasil dimigrasikan ke server — label UI
+   menyebut sumbernya apa adanya. */
 export interface TemplateEditContent {
   title: string;
   purpose: string;
@@ -100,6 +107,7 @@ export interface TemplateEdit {
   documentId: string;
   content: TemplateEditContent;
   updatedAt: string;
+  source?: "account" | "device";
 }
 
 export interface AppState {
@@ -113,10 +121,12 @@ export interface AppState {
   learningError: string | null;
   progress: { blueprintSlug: string; itemKey: string; done: boolean }[];
   worksheet: { blueprintSlug: string; fieldKey: string; value: string }[];
-  /* Salinan dokumen Template SOP akun ini di perangkat ini; tanpa
-     login daftar ini kosong. Menyimpan salinan baru hanya untuk
-     pemilik paket +Template terverifikasi (dicek dari pesanan
-     Control); salinan lama tetap dikirim supaya tetap bisa dilihat. */
+  /* Salinan dokumen Template SOP akun ini dari server Control;
+     tanpa login daftar ini kosong. Menyimpan salinan baru hanya
+     untuk pemilik paket +Template terverifikasi (dicek server dari
+     pesanan Control); salinan lama tetap dikirim supaya tetap bisa
+     dilihat. Salinan lokal lama yang belum termigrasi ikut tampil
+     berlabel source "device". */
   templateEdits: TemplateEdit[];
 }
 
@@ -613,6 +623,8 @@ function learningErrorMessage(
       return ORIGIN_NOT_ALLOWED;
     case "not_owned":
       return "Bab ini bagian blueprint berbayar. Aksesnya terbuka sesudah pembayaranmu terverifikasi admin di Control ya.";
+    case "template_not_owned":
+      return "Edit/sesuaikan dokumen termasuk paket Blueprint + Aplikasi + Template SOP. Pesanan paket itu untuk blueprint ini belum terverifikasi di akunmu, jadi versi sendiri belum bisa disimpan.";
     case "checklist_locked": {
       const prereq =
         typeof data.prerequisite_chapter === "number"
@@ -984,12 +996,22 @@ function normalizePromoCode(value: string): string {
   return value.trim().toUpperCase().slice(0, 32);
 }
 
-/* --- Salinan edit dokumen Template SOP (perangkat ini, per akun) ---
-   Kunci localStorage per gid Akun Kasol supaya salinan akun satu
-   tidak tampil untuk akun lain di perangkat yang sama. Isi divalidasi
-   batas yang sama dengan editor (judul/bagian maks 200, Tujuan/Kapan
-   maks 1.000, poin maks 2.000 huruf, maks 30 bagian x 60 poin, tidak
-   ada yang kosong); baris rusak dilewati diam-diam. */
+/* --- Salinan edit dokumen Template SOP (server, mengikuti akun) ---
+   Sumber kebenaran: tabel ide_bisnis_template_edits di Supabase
+   Control lewat Edge Function ide-bisnis-learning (get_state /
+   save_template_edit / reset_template_edit, JWT Akun Kasol, gerbang
+   paket +Template terverifikasi dicek server). Isi divalidasi batas
+   yang sama dengan editor + server (judul/bagian maks 200,
+   Tujuan/Kapan maks 1.000, poin maks 2.000 huruf, maks 30 bagian x
+   60 poin, tidak ada yang kosong); baris rusak dilewati diam-diam.
+
+   Salinan lokal lama (localStorage per gid, masa sebelum penyimpanan
+   server ada) dimigrasikan sekali saat login: bila server belum
+   punya salinan dokumen itu, salinan lokal diunggah lewat
+   save_template_edit yang sama; berhasil -> salinan lokal dokumen
+   itu dibuang karena sudah pindah ke akun, gagal/ditolak gerbang ->
+   salinan lokal TIDAK dihapus diam-diam, tetap tampil berlabel
+   source "device" dan dicoba lagi pada sesi login berikutnya. */
 function templateEditsKey(gid: string): string {
   return `idebisnis-template-edits-akun-${gid}`;
 }
@@ -1024,7 +1046,9 @@ function parseTemplateEditContent(value: unknown): TemplateEditContent | null {
   return { title, purpose, useWhen, sections };
 }
 
-function readTemplateEdits(gid: string): TemplateEdit[] {
+/* Salinan lokal lama per gid (hanya untuk migrasi; bukan lagi tempat
+   menyimpan salinan baru). */
+function readLocalTemplateEdits(gid: string): TemplateEdit[] {
   try {
     const raw = window.localStorage.getItem(templateEditsKey(gid));
     if (!raw) return [];
@@ -1040,7 +1064,7 @@ function readTemplateEdits(gid: string): TemplateEdit[] {
       if (!blueprintSlug || !BLUEPRINT_CONTROL[blueprintSlug]) continue;
       if (!documentId || !/^[a-z0-9][a-z0-9-]{0,79}$/.test(documentId)) continue;
       if (!content || !updatedAt) continue;
-      edits.push({ blueprintSlug, documentId, content, updatedAt });
+      edits.push({ blueprintSlug, documentId, content, updatedAt, source: "device" });
     }
     return edits;
   } catch {
@@ -1048,14 +1072,135 @@ function readTemplateEdits(gid: string): TemplateEdit[] {
   }
 }
 
-function writeTemplateEdits(gid: string, edits: TemplateEdit[]): void {
+/* Buang satu salinan lokal lama sesudah salinannya pasti ada di
+   server (migrasi berhasil / simpan eksplisit) atau sesudah pengguna
+   eksplisit mengembalikan dokumen ke asli. Best-effort: gagal buang
+   tidak menggagalkan aksi server yang sudah berhasil. */
+function pruneLocalTemplateEdit(
+  gid: string,
+  blueprintSlug: string,
+  documentId: string,
+): void {
   try {
-    window.localStorage.setItem(templateEditsKey(gid), JSON.stringify(edits));
-  } catch {
-    throw new Error(
-      "Salinan dokumen gagal disimpan di perangkat ini (penyimpanan penuh/diblokir). Coba lagi ya.",
+    const rest = readLocalTemplateEdits(gid).filter(
+      (edit) =>
+        !(edit.blueprintSlug === blueprintSlug && edit.documentId === documentId),
     );
+    if (rest.length === 0) {
+      window.localStorage.removeItem(templateEditsKey(gid));
+    } else {
+      window.localStorage.setItem(templateEditsKey(gid), JSON.stringify(rest));
+    }
+  } catch {
+    /* salinan lokal lama bersifat best-effort */
   }
+}
+
+function parseServerTemplateEdit(value: unknown): TemplateEdit | null {
+  const row = asRecord(value);
+  const blueprintSlug =
+    nullText(row.website_slug) ??
+    WEBSITE_SLUG_BY_KEY[nullText(row.blueprint_key) ?? ""] ??
+    nullText(row.blueprint_slug) ??
+    "";
+  const documentId = nullText(row.document_id) ?? "";
+  const content = parseTemplateEditContent(row.content);
+  const updatedAt = nullText(row.updated_at) ?? "";
+  if (!BLUEPRINT_CONTROL[blueprintSlug]) return null;
+  if (!/^[a-z0-9][a-z0-9-]{0,79}$/.test(documentId)) return null;
+  if (!content || !updatedAt) return null;
+  return { blueprintSlug, documentId, content, updatedAt, source: "account" };
+}
+
+const TEMPLATE_EDIT_INVALID =
+  "Isi dokumen belum valid: judul, Tujuan, Kapan dipakai, judul bagian, dan setiap poin wajib terisi dalam batas hurufnya.";
+
+function templateEditErrorMessage(code: string, data: Record<string, unknown>, fallback: string): string {
+  if (code === "invalid_request" || code === "invalid_body") {
+    return TEMPLATE_EDIT_INVALID;
+  }
+  return learningErrorMessage(code, data, fallback);
+}
+
+/* Simpan salinan ke server; gerbang paket +Template terverifikasi
+   ditegakkan Edge Function dari pesanan Control atas nama sesi ini,
+   bukan dari klaim browser. */
+async function saveTemplateEditToServer(
+  blueprintSlug: string,
+  documentId: string,
+  content: TemplateEditContent,
+): Promise<TemplateEdit> {
+  const control = BLUEPRINT_CONTROL[blueprintSlug];
+  if (!control) throw new Error("Blueprint tidak dikenal.");
+  const data = await callEdgeFunction(
+    "ide-bisnis-learning",
+    {
+      action: "save_template_edit",
+      blueprint_key: control.key,
+      document_id: documentId,
+      content,
+    },
+    (code, errData) =>
+      templateEditErrorMessage(
+        code,
+        errData,
+        "Salinan dokumen gagal disimpan ke akunmu. Coba lagi sebentar ya.",
+      ),
+  );
+  const saved = parseServerTemplateEdit(data.template_edit);
+  return (
+    saved ?? {
+      blueprintSlug,
+      documentId,
+      content,
+      updatedAt: new Date().toISOString(),
+      source: "account" as const,
+    }
+  );
+}
+
+/* Migrasi salinan lokal lama dicoba sekali per dokumen per sesi
+   halaman (getState dipolling berkala, jangan unggah berulang);
+   sesi login berikutnya mencoba lagi yang belum berhasil. */
+const templateMigrationAttempted = new Set<string>();
+
+async function migrateLocalTemplateEdits(
+  gid: string,
+  serverEdits: TemplateEdit[],
+): Promise<TemplateEdit[]> {
+  const local = readLocalTemplateEdits(gid);
+  if (local.length === 0) return serverEdits;
+  const merged = [...serverEdits];
+  const serverKeys = new Set(
+    serverEdits.map((edit) => `${edit.blueprintSlug}/${edit.documentId}`),
+  );
+  for (const edit of local) {
+    const key = `${edit.blueprintSlug}/${edit.documentId}`;
+    // Server sudah punya salinan dokumen itu: salinan server yang
+    // tampil; salinan lokal lama dibiarkan apa adanya, tidak dihapus
+    // diam-diam dan tidak menimpa server.
+    if (serverKeys.has(key)) continue;
+    const attemptKey = `${gid}/${key}/${edit.updatedAt}`;
+    if (templateMigrationAttempted.has(attemptKey)) {
+      merged.push(edit);
+      continue;
+    }
+    templateMigrationAttempted.add(attemptKey);
+    try {
+      const saved = await saveTemplateEditToServer(
+        edit.blueprintSlug,
+        edit.documentId,
+        edit.content,
+      );
+      pruneLocalTemplateEdit(gid, edit.blueprintSlug, edit.documentId);
+      merged.push(saved);
+    } catch {
+      // Gagal/ditolak gerbang: salinan lokal tetap ada dan tetap
+      // tampil berlabel perangkat ini, tidak hilang diam-diam.
+      merged.push(edit);
+    }
+  }
+  return merged;
 }
 
 function assertTemplateTarget(blueprintSlug: string, documentId: string): void {
@@ -1065,52 +1210,6 @@ function assertTemplateTarget(blueprintSlug: string, documentId: string): void {
   if (!/^[a-z0-9][a-z0-9-]{0,79}$/.test(documentId)) {
     throw new Error("Dokumen template tidak dikenal.");
   }
-}
-
-/* Gerbang editor: fitur edit/sesuaikan dokumen termasuk paket
-   Blueprint + Aplikasi + Template SOP — hanya pemilik pesanan paket
-   itu berstatus terverifikasi untuk blueprint ini di Control yang
-   boleh menyimpan/mengembalikan salinan (termasuk pembeli lama
-   sebelum harga naik). Dicek dari daftar pesanan Control atas nama
-   sesi ini, bukan dari klaim browser. */
-async function requireTemplateEditorAccess(
-  blueprintSlug: string,
-): Promise<KasolProfile> {
-  const profile = await currentProfile().catch(() => null);
-  if (!profile) {
-    throw new Error("Masuk dulu dengan Akun Kasol untuk menyesuaikan dokumen.");
-  }
-  const control = BLUEPRINT_CONTROL[blueprintSlug];
-  if (!control) throw new Error("Blueprint tidak dikenal.");
-  const data = await callEdgeFunction(
-    "ide-bisnis-orders",
-    { action: "list" },
-    (code) =>
-      ordersErrorMessage(
-        code,
-        "Pesananmu lagi nggak bisa dibaca dari Control. Coba lagi sebentar ya.",
-      ),
-  );
-  const rows = Array.isArray(data.orders)
-    ? data.orders
-    : Array.isArray(data.data)
-      ? data.data
-      : [];
-  const allowed = rows
-    .map((row) => parseEdgeOrder(row, profile))
-    .some(
-      (order) =>
-        order !== null &&
-        order.blueprintSlug === blueprintSlug &&
-        order.package === "blueprint_app_template" &&
-        order.status === "terverifikasi",
-    );
-  if (!allowed) {
-    throw new Error(
-      "Edit/sesuaikan dokumen termasuk paket Blueprint + Aplikasi + Template SOP. Pesanan paket itu untuk blueprint ini belum terverifikasi di akunmu, jadi versi sendiri belum bisa disimpan.",
-    );
-  }
-  return profile;
 }
 
 export const api = {
@@ -1144,6 +1243,7 @@ export const api = {
     let ordersError: string | null = null;
     let progress: AppState["progress"] = [];
     let worksheet: AppState["worksheet"] = [];
+    let templateEdits: TemplateEdit[] = [];
     let learningError: string | null = null;
 
     const [ordersResult, learningResult] = await Promise.allSettled([
@@ -1231,6 +1331,15 @@ export const api = {
         .filter(
           (row): row is AppState["worksheet"][number] => row !== null,
         );
+      const templateRows = Array.isArray(data.template_edits)
+        ? data.template_edits
+        : [];
+      templateEdits = templateRows
+        .map(parseServerTemplateEdit)
+        .filter((edit): edit is TemplateEdit => edit !== null);
+      // Salinan lokal lama dimigrasikan sekali saat login bila server
+      // kosong untuk dokumen itu (lihat migrateLocalTemplateEdits).
+      templateEdits = await migrateLocalTemplateEdits(profile.gid, templateEdits);
     } else {
       learningError =
         learningResult.reason instanceof Error
@@ -1245,7 +1354,12 @@ export const api = {
       learningError,
       progress,
       worksheet,
-      templateEdits: readTemplateEdits(profile.gid),
+      // Server gagal dibaca: salinan lokal lama tetap tampil berlabel
+      // perangkat ini, bukan hilang diam-diam.
+      templateEdits:
+        learningResult.status === "fulfilled"
+          ? templateEdits
+          : readLocalTemplateEdits(profile.gid),
     };
   },
 
@@ -1662,9 +1776,10 @@ export const api = {
 
   /* Simpan salinan dokumen Template SOP yang disesuaikan pengguna
      (judul, Tujuan, Kapan dipakai, judul bagian, poin-poin) per
-     blueprint+dokumen di perangkat ini mengikuti akunnya; hanya
-     pemilik paket +Template terverifikasi blueprint itu di Control.
-     Dokumen master tidak berubah. */
+     blueprint+dokumen ke server mengikuti Akun Kasol, jadi ikut
+     antarperangkat. Hanya pemilik paket +Template terverifikasi
+     blueprint itu — gerbangnya ditegakkan server Edge Function dari
+     pesanan Control. Dokumen master tidak berubah. */
   async saveTemplateEdit(args: {
     sessionToken?: string;
     blueprintSlug: string;
@@ -1674,48 +1789,52 @@ export const api = {
     assertTemplateTarget(args.blueprintSlug, args.documentId);
     const content = parseTemplateEditContent(args.content);
     if (!content) {
-      throw new Error(
-        "Isi dokumen belum valid: judul, Tujuan, Kapan dipakai, judul bagian, dan setiap poin wajib terisi dalam batas hurufnya.",
-      );
+      throw new Error(TEMPLATE_EDIT_INVALID);
     }
-    const profile = await requireTemplateEditorAccess(args.blueprintSlug);
-    const now = new Date().toISOString();
-    const edits = readTemplateEdits(profile.gid).filter(
-      (edit) =>
-        !(
-          edit.blueprintSlug === args.blueprintSlug &&
-          edit.documentId === args.documentId
-        ),
-    );
-    edits.push({
-      blueprintSlug: args.blueprintSlug,
-      documentId: args.documentId,
+    const profile = await currentProfile().catch(() => null);
+    if (!profile) {
+      throw new Error("Masuk dulu dengan Akun Kasol untuk menyesuaikan dokumen.");
+    }
+    const saved = await saveTemplateEditToServer(
+      args.blueprintSlug,
+      args.documentId,
       content,
-      updatedAt: now,
-    });
-    writeTemplateEdits(profile.gid, edits);
-    return { ok: true, updatedAt: now };
+    );
+    // Salinan lokal lama dokumen ini sudah tergantikan salinan server
+    // hasil simpan eksplisit ini.
+    pruneLocalTemplateEdit(profile.gid, args.blueprintSlug, args.documentId);
+    return { ok: true, updatedAt: saved.updatedAt };
   },
 
   /* Kembalikan dokumen ke versi asli: hapus salinan akun ini untuk
-     dokumen itu di perangkat ini. Gerbang paket yang sama. */
+     dokumen itu di server. Gerbang paket yang sama di server. */
   async resetTemplateEdit(args: {
     sessionToken?: string;
     blueprintSlug: string;
     documentId: string;
   }): Promise<{ ok: boolean }> {
     assertTemplateTarget(args.blueprintSlug, args.documentId);
-    const profile = await requireTemplateEditorAccess(args.blueprintSlug);
-    writeTemplateEdits(
-      profile.gid,
-      readTemplateEdits(profile.gid).filter(
-        (edit) =>
-          !(
-            edit.blueprintSlug === args.blueprintSlug &&
-            edit.documentId === args.documentId
-          ),
-      ),
+    const profile = await currentProfile().catch(() => null);
+    if (!profile) {
+      throw new Error("Masuk dulu dengan Akun Kasol untuk menyesuaikan dokumen.");
+    }
+    const control = BLUEPRINT_CONTROL[args.blueprintSlug];
+    if (!control) throw new Error("Blueprint tidak dikenal.");
+    await callEdgeFunction(
+      "ide-bisnis-learning",
+      {
+        action: "reset_template_edit",
+        blueprint_key: control.key,
+        document_id: args.documentId,
+      },
+      (code, data) =>
+        templateEditErrorMessage(
+          code,
+          data,
+          "Dokumen gagal dikembalikan ke versi asli. Coba lagi sebentar ya.",
+        ),
     );
+    pruneLocalTemplateEdit(profile.gid, args.blueprintSlug, args.documentId);
     return { ok: true };
   },
 };
