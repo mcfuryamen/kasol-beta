@@ -23,6 +23,8 @@ interface LegalSection {
   heading: string;
   paragraphs?: string[];
   bullets?: string[];
+  /* true bila daftar poin dibaca sebelum paragraf penutupnya. */
+  bulletsFirst?: boolean;
 }
 
 const LEGAL_EFFECTIVE_DATE = "12 Desember 2026";
@@ -121,6 +123,7 @@ const LEGAL_CONTENT: Record<
           "Pesanan sudah terverifikasi tetapi aksesnya gagal dibuka, dan masalahnya tidak teratasi sesudah kamu melaporkannya ke admin.",
           "Kesalahan penagihan dari pihak kami, misalnya nominal yang tercatat tidak sesuai harga paket yang kamu pilih saat checkout.",
         ],
+        bulletsFirst: true,
         paragraphs: [
           "Di luar pengecualian di atas, perubahan pikiran sesudah akses terbuka bukan alasan pengembalian dana.",
         ],
@@ -165,6 +168,7 @@ const LEGAL_CONTENT: Record<
           "Menghubungi kamu terkait pesanan atau akunmu, misalnya lewat WhatsApp bila kamu mengonfirmasi pembayaran atau mengajukan pertanyaan.",
           "Menjaga keamanan layanan dan menyelesaikan perselisihan terkait pesanan.",
         ],
+        bulletsFirst: true,
         paragraphs: ["Data pribadimu tidak dijual kepada pihak lain."],
       },
       {
@@ -248,16 +252,21 @@ export function LegalPage({
       {content.sections.map((section) => (
         <section key={section.heading} className="legal-section">
           <h3>{section.heading}</h3>
-          {(section.paragraphs ?? []).map((paragraph) => (
-            <p key={paragraph.slice(0, 48)}>{paragraph}</p>
-          ))}
-          {section.bullets && (
-            <ul>
-              {section.bullets.map((bullet) => (
-                <li key={bullet.slice(0, 48)}>{bullet}</li>
-              ))}
-            </ul>
-          )}
+          {(() => {
+            const paragraphs = (section.paragraphs ?? []).map((paragraph) => (
+              <p key={paragraph.slice(0, 48)}>{paragraph}</p>
+            ));
+            const bullets = section.bullets ? (
+              <ul key="bullets">
+                {section.bullets.map((bullet) => (
+                  <li key={bullet.slice(0, 48)}>{bullet}</li>
+                ))}
+              </ul>
+            ) : null;
+            return section.bulletsFirst
+              ? [bullets, ...paragraphs]
+              : [...paragraphs, bullets];
+          })()}
         </section>
       ))}
 
