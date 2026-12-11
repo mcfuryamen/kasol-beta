@@ -1512,3 +1512,113 @@ button.chapter:hover { border-color: var(--accent); }
   .summary-row b { max-width: 52%; }
   .result .row.big b { font-size: 32px; }
 }
+
+/* Native-app mobile (keputusan pemilik 2026-12-11): bottom navigation
+   berikon, header ringkas sticky, safe-area, modal bottom sheet,
+   target sentuh >=44px, dan aksi utama dalam jangkauan ibu jari.
+   Desktop tidak berubah kecuali ikon nav yang disembunyikan. */
+.nav-icon { display: none; }
+.rec-thumb { object-fit: cover; }
+@media (max-width: 900px) {
+  html { scroll-padding-top: 84px; }
+  body { overscroll-behavior-y: none; }
+  .wrap {
+    padding-left: max(16px, env(safe-area-inset-left));
+    padding-right: max(16px, env(safe-area-inset-right));
+    padding-bottom: calc(116px + env(safe-area-inset-bottom));
+  }
+  .nav { top: calc(8px + env(safe-area-inset-top)); }
+  .nav nav {
+    left: max(10px, env(safe-area-inset-left));
+    right: max(10px, env(safe-area-inset-right));
+    bottom: calc(10px + env(safe-area-inset-bottom));
+  }
+  .nav-icon { display: grid; place-items: center; width: 22px; height: 22px; }
+  .nav-icon svg { width: 21px; height: 21px; }
+  .nav nav button:active { transform: scale(.96); }
+  .nav nav button.on .nav-icon { color: var(--accent-ink); }
+  /* Daftar bab mode belajar jadi rel chip geser horizontal. */
+  .side-nav {
+    display: flex; gap: 8px; overflow-x: auto; padding: 2px 2px 8px;
+    scroll-snap-type: x proximity; scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+  .side-nav::-webkit-scrollbar { display: none; }
+  .side-nav button {
+    flex: 0 0 auto; max-width: 78vw; min-height: 48px;
+    border: 1px solid var(--line); border-radius: 999px;
+    padding: 8px 14px 8px 8px; scroll-snap-align: start;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  /* Opsi filter katalog digeser horizontal, tidak menumpuk. */
+  .filter-accordion-panel {
+    flex-wrap: nowrap; overflow-x: auto; scroll-snap-type: x proximity;
+    scrollbar-width: none; -webkit-overflow-scrolling: touch;
+  }
+  .filter-accordion-panel::-webkit-scrollbar { display: none; }
+  .filter-accordion-panel .chip { flex: 0 0 auto; scroll-snap-align: start; }
+  .chips { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; scrollbar-width: none; }
+  .chips::-webkit-scrollbar { display: none; }
+  .chips .chip { flex: 0 0 auto; }
+  /* Aksi checkout menempel di atas bottom nav, satu tangan. */
+  .checkout-submit {
+    position: sticky; bottom: calc(92px + env(safe-area-inset-bottom));
+    z-index: 20; min-height: 56px; font-size: 16px;
+    box-shadow: 0 14px 32px rgba(255, 122, 26, .42);
+  }
+  .btn, .chip, .task, .chapter, .pkg, .pay-tab { -webkit-tap-highlight-color: transparent; }
+  .btn:active, .chip:active, .task:active, button.chapter:active { transform: scale(.985); }
+  .foot button { min-height: 44px; padding: 8px 6px; }
+  .pay-copy, .pay-retry { min-height: 44px; }
+  .custom-search-clear { width: 44px; height: 44px; min-height: 44px; }
+  .custom-password-toggle { width: 44px; height: 44px; min-height: 44px; }
+  .ws-review-edit, .reco-jump { min-height: 44px; }
+  .ws-wizard-dot { width: 44px; height: 44px; min-height: 44px; }
+  .rec-card .btn { min-height: 48px; }
+}
+@media (max-width: 640px) {
+  /* Modal jadi bottom sheet penuh lebar ala native app. */
+  .ws-modal-backdrop, .calc-modal-backdrop {
+    place-items: end stretch; padding: 0;
+  }
+  .ws-modal, .calc-modal {
+    width: 100%; max-height: calc(100dvh - env(safe-area-inset-top) - 12px);
+    margin: 0; border-radius: 26px 26px 0 0; border-bottom: 0;
+    padding-bottom: calc(20px + env(safe-area-inset-bottom));
+  }
+  .ws-modal-head { border-radius: 26px 26px 0 0; }
+  .ws-modal-head::before, .calc-modal .ws-modal-head::before {
+    content: ""; position: absolute; top: 8px; left: 50%;
+    transform: translateX(-50%); width: 44px; height: 5px;
+    border-radius: 999px; background: var(--control-border); opacity: .55;
+  }
+  .ws-modal-foot {
+    padding-bottom: calc(14px + env(safe-area-inset-bottom));
+  }
+  .ws-modal-foot .btn { min-height: 52px; }
+  .ws-modal-foot .btn.ws-modal-prev-btn { min-height: 44px; height: 44px; }
+  .promo-row { flex-wrap: wrap; }
+  .promo-row .promo-input { flex: 1 1 150px; min-height: 52px; }
+  .promo-row .promo-apply { min-height: 52px; }
+  .pay-tab { min-height: 48px; }
+  .input { min-height: 52px; }
+}
+@media (max-width: 380px) {
+  .wrap {
+    padding-left: max(10px, env(safe-area-inset-left));
+    padding-right: max(10px, env(safe-area-inset-right));
+    padding-bottom: calc(108px + env(safe-area-inset-bottom));
+  }
+  .nav nav {
+    left: max(6px, env(safe-area-inset-left));
+    right: max(6px, env(safe-area-inset-right));
+    bottom: calc(6px + env(safe-area-inset-bottom));
+  }
+  .theme-toggle { width: 44px; height: 44px; }
+  .ws-wizard-dot { width: 44px; height: 44px; min-height: 44px; }
+  .rec-card { align-items: flex-start; }
+  .rec-card .rec-thumb { width: 76px; height: 76px; border-radius: 16px; }
+  .rec-card .btn { flex: 1 1 100%; width: 100%; }
+  .dash-card .grow, .account-bar .grow { min-width: 0; }
+  h2.big, h3.sec, .lesson h3, .dash-card h4 { overflow-wrap: anywhere; }
+}

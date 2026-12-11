@@ -510,11 +510,11 @@ function Header({
   /* Kalkulator Untung sengaja tidak ada di navigasi header (keputusan
      pemilik 2026-12-11); modalnya tetap bisa dipanggil dari CTA
      beranda, detail blueprint, dan footer. */
-  const items: { label: string; short: string; view: View; match: string[] }[] = [
-    { label: "Beranda", short: "Awal", view: { name: "home" }, match: ["home"] },
-    { label: "Katalog Ide", short: "Katalog", view: { name: "catalog" }, match: ["catalog", "detail"] },
-    { label: "Cara Kerja", short: "Cara", view: { name: "home", anchor: "cara-kerja" }, match: [] },
-    { label: "Blueprint Saya", short: "Saya", view: { name: "mine" }, match: ["mine", "learn", "checkout"] },
+  const items: { label: string; short: string; icon: ReactNode; view: View; match: string[] }[] = [
+    { label: "Beranda", short: "Awal", icon: (<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v9h13v-9"/></svg>), view: { name: "home" }, match: ["home"] },
+    { label: "Katalog Ide", short: "Katalog", icon: (<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/></svg>), view: { name: "catalog" }, match: ["catalog", "detail"] },
+    { label: "Cara Kerja", short: "Cara", icon: (<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 8v4l3 2"/></svg>), view: { name: "home", anchor: "cara-kerja" }, match: [] },
+    { label: "Blueprint Saya", short: "Saya", icon: (<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 4h13a1 1 0 0 1 1 1v15H6a1 1 0 0 1-1-1Z"/><path d="M5 16a1 1 0 0 1 1-1h13"/></svg>), view: { name: "mine" }, match: ["mine", "learn", "checkout"] },
   ];
   return (
     <header className="nav">
@@ -531,6 +531,7 @@ function Header({
             aria-current={it.match.includes(view.name) ? "page" : undefined}
             className={it.match.includes(view.name) ? "on" : undefined}
           >
+            <span className="nav-icon" aria-hidden="true">{it.icon}</span>
             <span className="nav-label-full" aria-hidden="true">{it.label}</span>
             <span className="nav-label-short" aria-hidden="true">{it.short}</span>
           </button>
@@ -1708,11 +1709,26 @@ function catalogPriceLabel(
   return rupiah(price);
 }
 
+/* Ketentuan lisensi bundle per aplikasi (koreksi pemilik 2026-12-11):
+   jangan disamaratakan. Hanya kaki5 yang terverifikasi sekali bayar
+   selamanya dari kode/katalognya; aplikasi lain netral mengikuti
+   ketentuan aplikasi itu sampai terverifikasi dari katalog/kodenya. */
+function bundleLicenseShort(appName: string): string {
+  return appName === "kaki5"
+    ? "sekali bayar selamanya"
+    : "mengikuti ketentuan aplikasi";
+}
+function bundleLicenseText(appName: string): string {
+  return appName === "kaki5"
+    ? `Lisensi ${appName} sekali bayar selamanya, menempel ke Akun Kasol — perangkat tidak dibatasi, pengguna mengikuti katalog. Sesudah terverifikasi cukup login ${appName} dengan Akun Kasol yang sama, tanpa serial manual.`
+    : `Lisensi ${appName} mengikuti ketentuan aplikasi ${appName} di katalog KasirSolo dan menempel ke Akun Kasolmu. Sesudah terverifikasi cukup login ${appName} dengan Akun Kasol yang sama.`;
+}
+
 function packageDesc(id: PackageId, b: Blueprint): string {
   if (id === "blueprint")
     return `${chapterCountFor(b)} bab${b.slug === "snack-box-rumahan" ? " lengkap" : ""} + checklist + template di web.`;
   if (id === "blueprint_app")
-    return `Ditambah lisensi ${b.appName} sekali bayar selamanya, menempel ke Akun Kasol — perangkat tidak dibatasi, pengguna mengikuti katalog. Sesudah terverifikasi cukup login ${b.appName} dengan Akun Kasol yang sama, tanpa serial manual.`;
+    return `Ditambah ${bundleLicenseText(b.appName)}`;
   return "Semua di atas plus paket template promosi & operasional siap pakai.";
 }
 
@@ -2254,9 +2270,7 @@ function Learn({
           <div className="grow">
             <b>Bundle {b.appName} · akses belajar {active ? "terbuka" : "sesudah terverifikasi"}</b>
             <span>
-              {b.appDesc} Lisensinya sekali bayar selamanya, menempel ke Akun Kasol,
-              perangkat tidak dibatasi, pengguna mengikuti katalog — sesudah terverifikasi
-              cukup login {b.appName} dengan Akun Kasol yang sama.
+              {b.appDesc} {bundleLicenseText(b.appName)}
             </span>
           </div>
         </div>
@@ -4312,7 +4326,7 @@ function Checkout({
           )}
           <button
             type="submit"
-            className="btn btn-lime"
+            className="btn btn-lime checkout-submit"
             style={{ width: "100%", marginTop: 18 }}
             disabled={create.isPending || !selectedAvailable || !canCheckout}
           >
@@ -4329,7 +4343,7 @@ function Checkout({
           <p style={{ color: "var(--muted)", fontSize: 13, lineHeight: 1.65, margin: "12px 0 0" }}>
             {pkg === "blueprint"
               ? "Paket ini tidak termasuk lisensi aplikasi. Total di atas tersimpan sebagai snapshot harga pesananmu."
-              : `Total di atas tersimpan sebagai snapshot harga pesananmu. Lisensi ${b.appName} sekali bayar selamanya, menempel ke Akun Kasolmu, perangkat tidak dibatasi (pengguna mengikuti katalog) — sesudah terverifikasi cukup login ${b.appName} dengan Akun Kasol yang sama, tanpa serial manual.`}
+              : `Total di atas tersimpan sebagai snapshot harga pesananmu. ${bundleLicenseText(b.appName)}`}
           </p>
         </div>
       </form>
@@ -4508,7 +4522,7 @@ function PaymentConfirmModal({
         {order.bundleApp && (
           <div className="summary-row">
             <span>Bundle aplikasi</span>
-            <b>{order.bundleApp} · sekali bayar selamanya, login Akun Kasol yang sama sesudah terverifikasi</b>
+            <b>{order.bundleApp} · {bundleLicenseShort(order.bundleApp)}, login Akun Kasol yang sama sesudah terverifikasi</b>
           </div>
         )}
         <div className="summary-row">
@@ -4762,7 +4776,7 @@ function Mine({
             </div>
             <div className="step">
               <h4>Bundle mengikuti akun</h4>
-              <p>Lisensi bundle sekali bayar selamanya, menempel ke Akun Kasolmu, perangkat tidak dibatasi. Sesudah terverifikasi cukup login aplikasi bundle dengan akun yang sama, tanpa serial manual.</p>
+              <p>Lisensi bundle mengikuti ketentuan masing-masing aplikasi dan menempel ke Akun Kasolmu. Sesudah terverifikasi cukup login aplikasi bundle dengan akun yang sama.</p>
             </div>
           </div>
         </div>
@@ -4985,10 +4999,8 @@ function Mine({
         );
         })}
       {rec && (
-        <div className="dash-card">
-          <div className="thumb-plus" aria-hidden="true">
-            +
-          </div>
+        <div className="dash-card rec-card">
+          <img className="thumb rec-thumb" src={rec.img} alt={rec.imgAlt} loading="lazy" draggable={false} />
           <div className="grow">
             <h4>Rekomendasi ide pendamping</h4>
             <p>

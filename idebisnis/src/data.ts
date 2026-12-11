@@ -249,7 +249,7 @@ export const PACKAGES = [
   {
     id: "blueprint_app" as const,
     name: "Blueprint + Aplikasi",
-    desc: "Blueprint plus lisensi aplikasi Kasol pendukung yang sesuai jenis usahanya — sekali bayar selamanya, menempel ke Akun Kasol, perangkat tidak dibatasi.",
+    desc: "Blueprint plus lisensi aplikasi Kasol pendukung yang sesuai jenis usahanya — ketentuan lisensi mengikuti masing-masing aplikasi, menempel ke Akun Kasol.",
   },
   {
     id: "blueprint_app_template" as const,
