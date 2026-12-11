@@ -1,9 +1,9 @@
-import snackImg from "./assets/snack.jpg";
-import dimsumImg from "./assets/dimsum.webp";
-import kopiImg from "./assets/kopi.jpg";
-import laundryImg from "./assets/laundry.jpg";
-import kelontongImg from "./assets/kelontong.webp";
-import rosokImg from "./assets/rosok.jpg";
+import snackImg from "./assets/snack";
+import dimsumImg from "./assets/dimsum";
+import kopiImg from "./assets/kopi";
+import laundryImg from "./assets/laundry";
+import kelontongImg from "./assets/kelontong";
+import rosokImg from "./assets/rosok";
 import { SNACK_BOX_CHAPTERS } from "./snack-box-content";
 import {
   CHAPTER_OUTLINES,
