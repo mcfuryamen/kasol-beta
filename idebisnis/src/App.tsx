@@ -2020,6 +2020,9 @@ function Learn({
      detailnya dalam modal wizard langkah demi langkah untuk mengisi
      data item itu, tombol tandai selesai di langkah akhir wizard. */
   const [openItem, setOpenItem] = useState<number | null>(null);
+  /* Mobile native app: daftar bab/progress jadi FAB tepi layar yang
+     membuka bottom sheet; desktop tetap kartu samping. */
+  const [chaptersOpen, setChaptersOpen] = useState(false);
   const [wizardStep, setWizardStep] = useState(0);
   const [modalError, setModalError] = useState("");
   const [itemMsg, setItemMsg] = useState("");
@@ -2181,6 +2184,7 @@ function Learn({
      halaman sendiri); Escape menutup modal dan scroll halaman
      dikunci selama modal terbuka. */
   useEffect(() => {
+    setChaptersOpen(false);
     setOpenItem(null);
     setWizardStep(0);
     setItemMsg("");
@@ -2188,9 +2192,9 @@ function Learn({
     window.requestAnimationFrame(scrollPageTop);
   }, [chapter]);
   useEffect(() => {
-    if (openItem === null) return;
+    if (openItem === null && !chaptersOpen) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpenItem(null);
+      if (e.key === "Escape") { setOpenItem(null); setChaptersOpen(false); }
     };
     document.addEventListener("keydown", onKey);
     const prevOverflow = document.body.style.overflow;
@@ -2199,7 +2203,7 @@ function Learn({
       document.removeEventListener("keydown", onKey);
       document.body.style.overflow = prevOverflow;
     };
-  }, [openItem]);
+  }, [openItem, chaptersOpen]);
 
   /* Lanjut bab TIDAK menandai apa pun. Ke bab gratis berikutnya selalu
      bisa (materinya preview gratis terbuka); ke bab berbayar tombol
@@ -2212,7 +2216,10 @@ function Learn({
 
   return (
     <div className="learn">
-      <aside className="side">
+      {chaptersOpen && (
+        <button type="button" className="chapters-backdrop" aria-label="Tutup daftar bab" onClick={() => setChaptersOpen(false)} />
+      )}
+      <aside className={`side${chaptersOpen ? " open" : ""}`} aria-label="Daftar bab dan progress">
         <button type="button" className="back-link" onClick={() => go({ name: "detail", slug: b.slug })}>
           ← Detail blueprint
         </button>
@@ -2254,7 +2261,7 @@ function Learn({
                 className={`${i === chapter ? "on" : ""}${chapterDone(i) ? " done" : ""}${locked ? " locked" : ""}`}
                 aria-current={i === chapter ? "page" : undefined}
                 aria-label={`Bab ${i + 1}: ${c.title}${locked ? " (terkunci)" : ""}`}
-                onClick={() => setChapter(i)}
+                onClick={() => { setChapter(i); setChaptersOpen(false); }}
               >
                 <span className="st">{chapterDone(i) ? "✓" : i + 1}</span>
                 {c.title}
@@ -2276,6 +2283,17 @@ function Learn({
           </div>
         </div>
       </aside>
+      <button
+        type="button"
+        className="chapters-fab"
+        aria-haspopup="dialog"
+        aria-expanded={chaptersOpen}
+        aria-label={`Daftar bab, progress ${pct} persen, bab ${chapter + 1} dari ${chapters.length}`}
+        onClick={() => setChaptersOpen(true)}
+      >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13"/><path d="M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg>
+        <span>Bab {chapter + 1}/{chapters.length} · {pct}%</span>
+      </button>
       <article className="lesson">
         <div className="watermark" aria-hidden="true">
           {account ? `${account.name} · idebisnis` : "akun-kasol-kamu · idebisnis"}
