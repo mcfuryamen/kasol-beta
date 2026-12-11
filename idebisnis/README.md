@@ -1,15 +1,21 @@
 # Ide Bisnis KasirSolo (`idebisnis/`)
 
 Website Ide Bisnis (idebisnis.kasirsolo.com): katalog blueprint
-bisnis siap implementasi, preview gratis bab 1–2, belajar +
-checklist wizard + worksheet, kalkulator modal/HPP, checkout
-QRIS/transfer + kode promo + upload bukti, dan Blueprint Saya —
-satu Akun Kasol (WA + PIN) yang sama dengan kaki5/mitra.
+bisnis siap implementasi + perbandingan blueprint, preview gratis
+bab 1–2, belajar + checklist wizard + worksheet, perpustakaan
+Template SOP per blueprint (dokumen pertama contoh terbuka, set
+lengkap untuk paket +Template terverifikasi, editor salinan dokumen
+termasuk paket itu), kalkulator modal/HPP, checkout QRIS/transfer +
+kode promo, dan Blueprint Saya (upload bukti + konfirmasi
+WhatsApp admin dari kontak Control) — satu Akun Kasol (WA + PIN)
+yang sama dengan kaki5/mitra. Tema N2 neon cyan-magenta, gelap
+default; branding logo PT Mesin Kasir Solo (header, favicon,
+apple-touch-icon, manifest PWA + ikon di `public/`).
 
 Porting penuh dari website artifact `ide-bisnis-kasirsolo`
-(2026-12-11). Aplikasi web mandiri Vite + React + TypeScript,
-workspace root kasol-beta, port dev **13133** (registry
-`../CONTEXT.md`).
+(2026-12-11, disinkronkan ulang ke keadaan preview 2026-12-12).
+Aplikasi web mandiri Vite + React + TypeScript, workspace root
+kasol-beta, port dev **13133** (registry `../CONTEXT.md`).
 
 ## Data: semua di Supabase Control, tanpa database lokal
 
@@ -37,9 +43,16 @@ workspace root kasol-beta, port dev **13133** (registry
 
 Konten bab/checklist/worksheet ada di `src/data.ts`,
 `src/blueprint-chapters.ts`, `src/snack-box-content.ts`,
-`src/snack-box-worksheet.ts`. Jumlah item checklist per bab wajib
-sinkron dengan Edge Function `ide-bisnis-learning` bila outline
-berubah. Semua kontrol native browser diganti komponen custom
+`src/snack-box-worksheet.ts`; dokumen Template SOP di
+`src/blueprint-templates.ts` (+ unduh PDF `src/template-pdf.ts`).
+Salinan hasil edit dokumen tersimpan di perangkat ini per Akun
+Kasol (localStorage, label UI apa adanya) karena Edge Function
+Control belum menyediakan penyimpanannya; gerbang simpan/reset
+tetap dicek dari pesanan paket +Template terverifikasi di Control.
+Jumlah item checklist per bab wajib sinkron dengan Edge Function
+`ide-bisnis-learning` bila outline berubah — outline 2026-12-12
+menambah 1 item checklist SDM per blueprint, jadi Edge Function
+perlu disinkronkan sebelum item itu bisa diverifikasi server. Semua kontrol native browser diganti komponen custom
 (keputusan pemilik 2026-12-11), termasuk fitur baru.
 
 ## Jalankan lokal

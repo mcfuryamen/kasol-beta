@@ -1,8 +1,9 @@
-/* Tema tersimpan diterapkan sebelum paint pertama (tanpa kedip). */
+/* Tema diterapkan sebelum paint pertama (tanpa kedip): gelap neon N2
+   adalah default, hanya pilihan terang yang tersimpan mengalahkannya. */
 try {
-  if (localStorage.getItem("idebisnis-theme") === "dark") {
+  if (localStorage.getItem("idebisnis-theme") !== "light") {
     document.documentElement.dataset.theme = "dark";
   }
 } catch (e) {
-  /* penyimpanan tema best-effort */
+  document.documentElement.dataset.theme = "dark";
 }

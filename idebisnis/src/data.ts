@@ -73,7 +73,7 @@ export const BLUEPRINTS: Blueprint[] = [
     tempat: "Dari rumah",
     waktuMulai: "1–2 minggu",
     appName: "kaki5",
-    appDesc: "Menu paket, harga jual & modal per box, dan catatan pesanan masuk template Kaki5.",
+    appDesc: "Menu paket, harga jual & modal per box, dan catatan pesanan kamu catat sendiri di kaki5.",
     featured: true,
     pelanggan: "kantor, sekolah, masjid, dan panitia acara di sekitar rumah",
     produkInti: "paket snack box 3–5 item dengan 3 tingkat harga",
@@ -244,19 +244,31 @@ export const PACKAGES = [
   {
     id: "blueprint" as const,
     name: "Blueprint Saja",
-    desc: "Akses belajar semua bab blueprint pilihanmu di web, checklist, dan template isian.",
+    desc: "Akses belajar semua bab blueprint pilihanmu di web beserta checklist-nya.",
   },
   {
     id: "blueprint_app" as const,
     name: "Blueprint + Aplikasi",
-    desc: "Blueprint plus lisensi aplikasi Kasol pendukung yang sesuai jenis usahanya — ketentuan lisensi mengikuti masing-masing aplikasi, menempel ke Akun Kasol.",
+    desc: "Semua isi Blueprint Saja, ditambah aplikasi Kasol pendukung yang sesuai jenis usahanya.",
   },
   {
     id: "blueprint_app_template" as const,
-    name: "Blueprint + Aplikasi + Template Siap Pakai",
-    desc: "Semua di paket aplikasi, plus template produk/menu siap pakai di aplikasi.",
+    /* Konsep template disetujui pemilik 2026-12-11: template SOP &
+       dokumen operasional di luar aplikasi bundle, disesuaikan dengan
+       konteks tiap blueprint (client/src/blueprint-templates.ts) —
+       bukan satu template umum dan bukan pengisian data produk/menu
+       otomatis di aplikasi; data di aplikasi tetap diisi sendiri
+       pembeli. Dokumen dibuka di web sesudah pesanan paket ini
+       terverifikasi di Control. */
+    name: "Blueprint + Aplikasi + Template SOP",
+    desc: "Semua isi Blueprint + Aplikasi, ditambah template SOP, dokumen operasional & SDM khusus jenis usaha ini di web — termasuk fitur edit dokumennya: tambah/hapus poin, simpan versi sendiri, unduh PDF versi edit.",
   },
 ];
+
+/* Ketiga paket ditawarkan untuk dibeli di website; harga/status
+   tiap paket tetap dari Katalog Control, paket yang harganya belum
+   diisi admin tampil belum bisa dibeli. */
+export const SELLABLE_PACKAGES = PACKAGES;
 
 export function rupiah(n: number): string {
   return "Rp" + Math.round(n).toLocaleString("id-ID");

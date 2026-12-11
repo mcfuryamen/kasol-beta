@@ -15,6 +15,11 @@ export interface FullChapter {
   subtitle: string;
   summary: string;
   sections: ChapterSection[];
+  /* Id dokumen Template SOP yang dirujuk bab ini (blueprint-
+     templates.ts); kosong bila bab ini tidak butuh dokumen. Inti
+     proyeknya sistem panduan menjalankan bisnis: materi bab
+     menjelaskan urutan dan alasannya, dokumennya alat kerjanya. */
+  documents: string[];
   checklist: string[];
 }
 
@@ -69,6 +74,7 @@ export const SNACK_BOX_CHAPTERS: FullChapter[] = [
         note: "Tanda lanjut yang sehat: ada minimal 2–3 calon pembeli yang menyebut acara konkret berikutnya, atau satu pesanan uji berbayar. Kalau semua jawaban masih 'nanti ya', perbaiki paket/harga dulu sebelum beli alat.",
       },
     ],
+    documents: ["script-wa-snack-box"],
     checklist: [
       "Daftar 5 pesaing terdekat beserta isi paket & harganya",
       "Petakan 10 calon pembeli dalam radius 5 km",
@@ -119,6 +125,7 @@ export const SNACK_BOX_CHAPTERS: FullChapter[] = [
         ],
       },
     ],
+    documents: ["sop-terima-pesanan-dp"],
     checklist: [
       "Susun 3 tingkat paket beserta isi contohnya",
       "Tetapkan minimal order, DP, dan aturan ongkir",
@@ -173,6 +180,7 @@ export const SNACK_BOX_CHAPTERS: FullChapter[] = [
         ],
       },
     ],
+    documents: ["daftar-belanja-per-pesanan", "kartu-stok-snack-box"],
     checklist: [
       "Buat daftar belanja alat wajib vs menyusul",
       "Uji kapasitas: produksi 50 box dan catat waktunya",
@@ -224,6 +232,7 @@ export const SNACK_BOX_CHAPTERS: FullChapter[] = [
         ],
       },
     ],
+    documents: ["daftar-belanja-per-pesanan", "kartu-stok-snack-box"],
     checklist: [
       "Kunci menu 4–6 item yang bahannya saling berbagi",
       "Bandingkan harga 2–3 supplier bahan & kemasan",
@@ -277,6 +286,7 @@ export const SNACK_BOX_CHAPTERS: FullChapter[] = [
         ],
       },
     ],
+    documents: ["sop-produksi-batch-snack-box", "sop-keamanan-pangan-dapur"],
     checklist: [
       "Tulis resep standar dalam gram + hasil jadinya",
       "Susun garis waktu produksi H-1 sampai antar",
@@ -293,7 +303,7 @@ export const SNACK_BOX_CHAPTERS: FullChapter[] = [
       {
         heading: "Form pesanan: jangan terima pesanan setengah",
         paragraphs: [
-          "Setiap pesanan wajib lengkap sebelum masuk jadwal. Minta pemesan mengisi format ini lewat WhatsApp:",
+          "Setiap pesanan wajib lengkap sebelum masuk jadwal. Minta pemesan mengisi format ini lewat WhatsApp — format lengkapnya ada di dokumen Formulir Pesanan Snack Box yang dirujuk bab ini, dan urutan terima order sampai DP-nya mengikuti SOP Terima Pesanan & DP Snack Box di Bab 2:",
         ],
         bullets: [
           "Nama & nomor WA pemesan",
@@ -328,9 +338,10 @@ export const SNACK_BOX_CHAPTERS: FullChapter[] = [
         ],
       },
     ],
+    documents: ["formulir-pesanan-snack-box", "sop-pengemasan-pengantaran", "catatan-komplain-snack-box"],
     checklist: [
       "Siapkan format form pesanan WhatsApp",
-      "Aktifkan aplikasi kaki5 & isi template paket",
+      "Aktifkan aplikasi kaki5 & isi menu paketmu sendiri",
       "Tulis batas kapasitas produksi harian",
       "Biasakan rekap kas tiap selesai antar",
     ],
@@ -380,6 +391,7 @@ SNACK_BOX_CHAPTERS.push(
         ],
       },
     ],
+    documents: ["script-wa-snack-box"],
     checklist: [
       "Siapkan katalog WhatsApp + foto tiap paket",
       "Tawarkan ke 20 kontak pertama dengan script",
@@ -388,10 +400,10 @@ SNACK_BOX_CHAPTERS.push(
     ],
   },
   {
-    title: "Sistem Manajemen",
-    subtitle: "Keuangan, stok, pelanggan, dan KPI mingguan",
+    title: "Sistem Manajemen & SDM",
+    subtitle: "Keuangan, stok, pelanggan, KPI mingguan, dan mengelola helper",
     summary:
-      "Usaha rumahan bocor bukan karena tidak laku, tapi karena uang usaha dan uang dapur tercampur. Bab ini memasang sistem sederhana: pisah uang, catat di kaki5, dan review angka tiap minggu.",
+      "Usaha rumahan bocor bukan karena tidak laku, tapi karena uang usaha dan uang dapur tercampur — dan berantakan bukan karena resepnya, tapi karena orangnya tidak diatur. Bab ini memasang sistem sederhana: pisah uang, catat di kaki5, review angka tiap minggu, lalu manajemen SDM skala dapur rumahan: kapan mulai memakai helper, pembagian tugasnya, upahnya, pelatihannya, sampai serah terima bila helper berhenti. Tiga dokumen SDM yang dirujuk bab ini — Uraian Tugas & Pembagian Peran, Jadwal Kerja, Upah & Bonus, dan Checklist Pelatihan, Penilaian & Serah Terima Snack Box Rumahan — adalah alat kerjanya.",
     sections: [
       {
         heading: "Pisahkan uang sejak hari pertama",
@@ -424,14 +436,40 @@ SNACK_BOX_CHAPTERS.push(
         heading: "Kapan menambah helper atau alat",
         paragraphs: [
           "Tambah helper harian dulu (dibayar per pesanan besar) sebelum helper tetap. Tambah alat saat antrean produksi, bukan gengsi, yang membatasi. Setiap penambahan biaya tetap harus diuji: berapa box tambahan per bulan yang harus terjual untuk menutupnya? Kalau jawabannya di atas kapasitas realistismu, tunda.",
+          "Sinyal waktunya memakai helper: kamu mulai menolak pesanan karena kapasitas, produksi pagi membuatmu kelelahan berhari-hari, atau kualitas mulai turun saat pesanan besar. Sinyal belum waktunya: pesanan masih sporadis dan margin per box belum menutup upah helper — perbaiki harga/paket dulu di Bab 2–3.",
         ],
       },
+      {
+        heading: "Manajemen SDM: dari kerja sendiri ke helper",
+        paragraphs: [
+          "Skala snack box rumahan tidak butuh struktur karyawan rumit. Yang dibutuhkan pembagian peran yang tertulis supaya pesanan besar tidak bergantung pada ingatan dan tenaga satu orang. Pakai dokumen Uraian Tugas & Pembagian Peran Snack Box Rumahan untuk menulisnya:",
+        ],
+        bullets: [
+          "Pemilik/dapur utama memegang pesanan dan DP, belanja, resep, cek kualitas terakhir, dan kas — bagian yang menentukan reputasi tidak didelegasikan dulu.",
+          "Helper produksi harian membantu persiapan dan produksi mengikuti resep gram; dipanggil pada hari pesanan besar, bukan digaji tetap sejak awal.",
+          "Helper packing & antar menyusun isi box, menghitung dua kali, dan mengantar — tahap yang paling sering salah justru di sini.",
+          "Aturan kerja ditulis sebelum mulai: jam masuk dihitung mundur dari jam box tiba, cara izin, larangan memakai bahan/alat usaha untuk pribadi, dan kewajiban melapor bila ada box salah atau komplain.",
+        ],
+      },
+      {
+        heading: "Upah, pelatihan, penilaian & serah terima helper",
+        bullets: [
+          "Upah helper ditetapkan tertulis di dokumen Jadwal Kerja, Upah & Bonus Snack Box Rumahan: per hari produksi, per 50 box, atau per jam — dan masuk hitungan HPP per box, bukan diambil dari sisa yang tidak jelas.",
+          "Bonus hanya untuk ukuran yang bisa dicek: box tepat waktu, isi tidak salah/kurang, dan tidak ada komplain pada pesanan yang dikerjakannya.",
+          "Helper baru dilatih dari SOP tertulis memakai Checklist Pelatihan, Penilaian & Serah Terima: resep gram, keamanan pangan dapur, urutan batch, packing, dan sikap saat mengantar. Selama pelatihan, hasil kerjanya dicek sebelum sampai ke pelanggan.",
+          "Penilaian sederhana tiap periode: box per jam, ketepatan antar, kesalahan isi/komplain per 100 box, kebersihan dapur, dan ketepatan jam masuk. Dibicarakan langsung, bukan disimpan sendiri.",
+          "Bila helper berhenti, serah terima tertulis: resep dan daftar paket, pesanan berjalan, daftar pelanggan rutin tetap milik usaha, stok dihitung bersama, dan upah terakhir dicatat tanda terimanya. Ilmu dapur tidak boleh ikut hilang bersama orangnya.",
+        ],
+        note: "Dokumen yang dipakai di bagian ini: Uraian Tugas & Pembagian Peran Snack Box Rumahan, Jadwal Kerja, Upah & Bonus Snack Box Rumahan, dan Checklist Pelatihan, Penilaian & Serah Terima Snack Box Rumahan — ketiganya dirujuk di panel dokumen bab ini.",
+      },
     ],
+    documents: ["uraian-tugas-snack-box", "jadwal-upah-snack-box", "pelatihan-penilaian-serah-terima-snack-box"],
     checklist: [
       "Pisahkan dompet/rekening usaha dari pribadi",
       "Isi menu, harga, & modal per box di kaki5",
       "Tetapkan stok minimum bahan utama",
       "Review KPI tiap akhir minggu",
+      "Susun pembagian peran, jadwal & upah helper memakai dokumen SDM bab ini",
     ],
   },
   {
@@ -466,6 +504,7 @@ SNACK_BOX_CHAPTERS.push(
         ],
       },
     ],
+    documents: ["catatan-komplain-snack-box"],
     checklist: [
       "Tulis target box & pelanggan 30/60/90 hari",
       "Siapkan pencegahan risiko utama",
@@ -474,10 +513,10 @@ SNACK_BOX_CHAPTERS.push(
     ],
   },
   {
-    title: "Checklist 30 Hari & Template",
-    subtitle: "Template siap isi langsung di web",
+    title: "Checklist 30 Hari & Format Dasar",
+    subtitle: "Eksekusi sebulan pertama + format dasar siap salin",
     summary:
-      "Rangkuman eksekusi sebulan pertama minggu demi minggu, plus template yang tinggal kamu salin: form pesanan, tabel HPP, daftar supplier, dan rekap mingguan.",
+      "Rangkuman eksekusi sebulan pertama minggu demi minggu, plus format dasar yang tinggal kamu salin: form pesanan, tabel HPP, daftar supplier, dan rekap mingguan.",
     sections: [
       {
         heading: "Minggu 1 — Riset & uji resep",
@@ -516,16 +555,17 @@ SNACK_BOX_CHAPTERS.push(
         ],
       },
       {
-        heading: "Template siap salin",
+        heading: "Format dasar siap salin",
         bullets: [
           "Form pesanan: Nama / Paket & jumlah / Tanggal & jam tiba / Alamat & patokan / Catatan khusus / DP & sisa.",
           "Tabel HPP per paket: Bahan / Kemasan / Lain-lain / Total HPP / Harga jual / Sisa margin.",
           "Daftar supplier: Bahan / Supplier utama & harga / Supplier cadangan & harga / Tanggal cek terakhir.",
           "Rekap mingguan: Box terjual / Pesanan / Repeat order / Rata-rata margin / Komplain / Pesanan ditolak.",
         ],
-        note: "Salin template ini ke catatan atau spreadsheet-mu, dan isi menu serta pesanan hariannya di aplikasi kaki5 supaya angka penjualan dan margin terbaca otomatis.",
+        note: "Salin format dasar ini ke catatan atau spreadsheet-mu. Perpustakaan SOP & dokumen operasional lengkap khusus Snack Box ada di paket Template SOP. Menu dan pesanan harian di aplikasi kaki5 kamu isi sendiri — tidak terisi otomatis dari blueprint ini.",
       },
     ],
+    documents: ["formulir-pesanan-snack-box", "daftar-belanja-per-pesanan", "script-wa-snack-box"],
     checklist: [
       "Jalankan checklist minggu 1 (riset & uji resep)",
       "Jalankan checklist minggu 2 (penawaran pertama)",

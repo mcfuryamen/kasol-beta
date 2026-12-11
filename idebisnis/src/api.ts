@@ -82,6 +82,26 @@ export interface PublicAccount {
   referralCode: string;
 }
 
+/* Salinan dokumen Template SOP yang disesuaikan pengguna (fitur edit
+   termasuk paket +Template). Dokumen master tidak berubah; salinan
+   hanya menimpa tampilan pemiliknya. Di aplikasi mandiri ini salinan
+   akun tersimpan di perangkat ini per Akun Kasol (localStorage),
+   karena Edge Function Control belum menyediakan penyimpanannya —
+   label di UI menyebut apa adanya. */
+export interface TemplateEditContent {
+  title: string;
+  purpose: string;
+  useWhen: string;
+  sections: { heading: string; items: string[] }[];
+}
+
+export interface TemplateEdit {
+  blueprintSlug: string;
+  documentId: string;
+  content: TemplateEditContent;
+  updatedAt: string;
+}
+
 export interface AppState {
   account: PublicAccount | null;
   orders: PublicOrder[];
@@ -93,10 +113,19 @@ export interface AppState {
   learningError: string | null;
   progress: { blueprintSlug: string; itemKey: string; done: boolean }[];
   worksheet: { blueprintSlug: string; fieldKey: string; value: string }[];
+  /* Salinan dokumen Template SOP akun ini di perangkat ini; tanpa
+     login daftar ini kosong. Menyimpan salinan baru hanya untuk
+     pemilik paket +Template terverifikasi (dicek dari pesanan
+     Control); salinan lama tetap dikirim supaya tetap bisa dilihat. */
+  templateEdits: TemplateEdit[];
 }
 
 export interface PaymentConfig {
   reachable: boolean;
+  /* Nomor WhatsApp admin untuk konfirmasi pembayaran, dari kontak
+     situs Control yang sudah ada (site_content.site.whatsapp) —
+     tidak hardcode; kosong dilaporkan null apa adanya. */
+  adminWhatsapp: string | null;
   qris: {
     available: boolean;
     imageUrl: string | null;
@@ -333,6 +362,7 @@ async function fetchCatalog(): Promise<CatalogConfig> {
 function emptyPayment(reachable: boolean): PaymentConfig {
   return {
     reachable,
+    adminWhatsapp: null,
     qris: { available: false, imageUrl: null, text: null, receiverName: null },
     bankTransfer: {
       available: false,
@@ -354,11 +384,29 @@ function settingValue(value: unknown): Record<string, unknown> {
   return asRecord(value);
 }
 
+/* Nomor WhatsApp admin dari kontak situs Control yang sudah ada
+   (site_content.site.whatsapp), dibaca anon SELECT seperti katalog —
+   tidak hardcode. Kosong/tidak valid -> null, tombol konfirmasi
+   WhatsApp tidak ditampilkan. */
+async function fetchAdminWhatsapp(): Promise<string | null> {
+  const rows = await supabaseGetRows(
+    "/rest/v1/site_content?select=value&key=eq.site",
+  );
+  if (!rows || rows.length === 0) return null;
+  const site = settingValue(asRecord(rows[0]).value);
+  const raw =
+    typeof site.whatsapp === "number"
+      ? String(site.whatsapp)
+      : nullText(site.whatsapp);
+  return normWa(raw ?? "");
+}
+
 async function fetchPaymentConfig(): Promise<PaymentConfig> {
+  const adminWhatsappPromise = fetchAdminWhatsapp();
   const rows = await supabaseGetRows(
     "/rest/v1/settings?key=in.(qris_url,bank_info)&select=key,value",
   );
-  if (!rows) return emptyPayment(false);
+  if (!rows) return { ...emptyPayment(false), adminWhatsapp: await adminWhatsappPromise };
   const byKey = new Map<string, Record<string, unknown>>();
   for (const row of rows) {
     const record = asRecord(row);
@@ -378,6 +426,7 @@ async function fetchPaymentConfig(): Promise<PaymentConfig> {
   const bankAvailable = !!bankName && !!accountNumber && !!accountName;
   return {
     reachable: true,
+    adminWhatsapp: await adminWhatsappPromise,
     // Data sebagian (belum lengkap) tidak ditampilkan sama sekali.
     // Nama penerima QRIS tidak ada di settings, jadi tidak dikarang.
     qris: imageUrl
@@ -935,6 +984,135 @@ function normalizePromoCode(value: string): string {
   return value.trim().toUpperCase().slice(0, 32);
 }
 
+/* --- Salinan edit dokumen Template SOP (perangkat ini, per akun) ---
+   Kunci localStorage per gid Akun Kasol supaya salinan akun satu
+   tidak tampil untuk akun lain di perangkat yang sama. Isi divalidasi
+   batas yang sama dengan editor (judul/bagian maks 200, Tujuan/Kapan
+   maks 1.000, poin maks 2.000 huruf, maks 30 bagian x 60 poin, tidak
+   ada yang kosong); baris rusak dilewati diam-diam. */
+function templateEditsKey(gid: string): string {
+  return `idebisnis-template-edits-akun-${gid}`;
+}
+
+function parseTemplateEditContent(value: unknown): TemplateEditContent | null {
+  const row = asRecord(value);
+  const title = nullText(row.title);
+  const purpose = nullText(row.purpose);
+  const useWhen = nullText(row.useWhen);
+  if (!title || title.length > 200) return null;
+  if (!purpose || purpose.length > 1000) return null;
+  if (!useWhen || useWhen.length > 1000) return null;
+  if (!Array.isArray(row.sections) || row.sections.length < 1 || row.sections.length > 30) {
+    return null;
+  }
+  const sections: TemplateEditContent["sections"] = [];
+  for (const rawSection of row.sections) {
+    const section = asRecord(rawSection);
+    const heading = nullText(section.heading);
+    if (!heading || heading.length > 200) return null;
+    if (!Array.isArray(section.items) || section.items.length < 1 || section.items.length > 60) {
+      return null;
+    }
+    const items: string[] = [];
+    for (const rawItem of section.items) {
+      const item = nullText(rawItem);
+      if (!item || item.length > 2000) return null;
+      items.push(item);
+    }
+    sections.push({ heading, items });
+  }
+  return { title, purpose, useWhen, sections };
+}
+
+function readTemplateEdits(gid: string): TemplateEdit[] {
+  try {
+    const raw = window.localStorage.getItem(templateEditsKey(gid));
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    const edits: TemplateEdit[] = [];
+    for (const value of parsed) {
+      const row = asRecord(value);
+      const blueprintSlug = nullText(row.blueprintSlug);
+      const documentId = nullText(row.documentId);
+      const updatedAt = nullText(row.updatedAt);
+      const content = parseTemplateEditContent(row.content);
+      if (!blueprintSlug || !BLUEPRINT_CONTROL[blueprintSlug]) continue;
+      if (!documentId || !/^[a-z0-9][a-z0-9-]{0,79}$/.test(documentId)) continue;
+      if (!content || !updatedAt) continue;
+      edits.push({ blueprintSlug, documentId, content, updatedAt });
+    }
+    return edits;
+  } catch {
+    return [];
+  }
+}
+
+function writeTemplateEdits(gid: string, edits: TemplateEdit[]): void {
+  try {
+    window.localStorage.setItem(templateEditsKey(gid), JSON.stringify(edits));
+  } catch {
+    throw new Error(
+      "Salinan dokumen gagal disimpan di perangkat ini (penyimpanan penuh/diblokir). Coba lagi ya.",
+    );
+  }
+}
+
+function assertTemplateTarget(blueprintSlug: string, documentId: string): void {
+  if (!BLUEPRINT_CONTROL[blueprintSlug]) {
+    throw new Error("Blueprint tidak dikenal.");
+  }
+  if (!/^[a-z0-9][a-z0-9-]{0,79}$/.test(documentId)) {
+    throw new Error("Dokumen template tidak dikenal.");
+  }
+}
+
+/* Gerbang editor: fitur edit/sesuaikan dokumen termasuk paket
+   Blueprint + Aplikasi + Template SOP — hanya pemilik pesanan paket
+   itu berstatus terverifikasi untuk blueprint ini di Control yang
+   boleh menyimpan/mengembalikan salinan (termasuk pembeli lama
+   sebelum harga naik). Dicek dari daftar pesanan Control atas nama
+   sesi ini, bukan dari klaim browser. */
+async function requireTemplateEditorAccess(
+  blueprintSlug: string,
+): Promise<KasolProfile> {
+  const profile = await currentProfile().catch(() => null);
+  if (!profile) {
+    throw new Error("Masuk dulu dengan Akun Kasol untuk menyesuaikan dokumen.");
+  }
+  const control = BLUEPRINT_CONTROL[blueprintSlug];
+  if (!control) throw new Error("Blueprint tidak dikenal.");
+  const data = await callEdgeFunction(
+    "ide-bisnis-orders",
+    { action: "list" },
+    (code) =>
+      ordersErrorMessage(
+        code,
+        "Pesananmu lagi nggak bisa dibaca dari Control. Coba lagi sebentar ya.",
+      ),
+  );
+  const rows = Array.isArray(data.orders)
+    ? data.orders
+    : Array.isArray(data.data)
+      ? data.data
+      : [];
+  const allowed = rows
+    .map((row) => parseEdgeOrder(row, profile))
+    .some(
+      (order) =>
+        order !== null &&
+        order.blueprintSlug === blueprintSlug &&
+        order.package === "blueprint_app_template" &&
+        order.status === "terverifikasi",
+    );
+  if (!allowed) {
+    throw new Error(
+      "Edit/sesuaikan dokumen termasuk paket Blueprint + Aplikasi + Template SOP. Pesanan paket itu untuk blueprint ini belum terverifikasi di akunmu, jadi versi sendiri belum bisa disimpan.",
+    );
+  }
+  return profile;
+}
+
 export const api = {
   /* Akun yang sedang masuk (sesi Supabase Auth browser) + pesanan
      miliknya dari ide-bisnis-orders + progress/worksheet dari
@@ -949,6 +1127,7 @@ export const api = {
       learningError: null,
       progress: [],
       worksheet: [],
+      templateEdits: [],
     };
     if (!supabaseConfigured) return empty;
     let profile: KasolProfile | null;
@@ -1066,6 +1245,7 @@ export const api = {
       learningError,
       progress,
       worksheet,
+      templateEdits: readTemplateEdits(profile.gid),
     };
   },
 
@@ -1478,6 +1658,65 @@ export const api = {
       ok: true,
       saved: typeof data.saved === "number" ? data.saved : 0,
     };
+  },
+
+  /* Simpan salinan dokumen Template SOP yang disesuaikan pengguna
+     (judul, Tujuan, Kapan dipakai, judul bagian, poin-poin) per
+     blueprint+dokumen di perangkat ini mengikuti akunnya; hanya
+     pemilik paket +Template terverifikasi blueprint itu di Control.
+     Dokumen master tidak berubah. */
+  async saveTemplateEdit(args: {
+    sessionToken?: string;
+    blueprintSlug: string;
+    documentId: string;
+    content: TemplateEditContent;
+  }): Promise<{ ok: boolean; updatedAt: string }> {
+    assertTemplateTarget(args.blueprintSlug, args.documentId);
+    const content = parseTemplateEditContent(args.content);
+    if (!content) {
+      throw new Error(
+        "Isi dokumen belum valid: judul, Tujuan, Kapan dipakai, judul bagian, dan setiap poin wajib terisi dalam batas hurufnya.",
+      );
+    }
+    const profile = await requireTemplateEditorAccess(args.blueprintSlug);
+    const now = new Date().toISOString();
+    const edits = readTemplateEdits(profile.gid).filter(
+      (edit) =>
+        !(
+          edit.blueprintSlug === args.blueprintSlug &&
+          edit.documentId === args.documentId
+        ),
+    );
+    edits.push({
+      blueprintSlug: args.blueprintSlug,
+      documentId: args.documentId,
+      content,
+      updatedAt: now,
+    });
+    writeTemplateEdits(profile.gid, edits);
+    return { ok: true, updatedAt: now };
+  },
+
+  /* Kembalikan dokumen ke versi asli: hapus salinan akun ini untuk
+     dokumen itu di perangkat ini. Gerbang paket yang sama. */
+  async resetTemplateEdit(args: {
+    sessionToken?: string;
+    blueprintSlug: string;
+    documentId: string;
+  }): Promise<{ ok: boolean }> {
+    assertTemplateTarget(args.blueprintSlug, args.documentId);
+    const profile = await requireTemplateEditorAccess(args.blueprintSlug);
+    writeTemplateEdits(
+      profile.gid,
+      readTemplateEdits(profile.gid).filter(
+        (edit) =>
+          !(
+            edit.blueprintSlug === args.blueprintSlug &&
+            edit.documentId === args.documentId
+          ),
+      ),
+    );
+    return { ok: true };
   },
 };
 
