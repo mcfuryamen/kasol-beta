@@ -1388,9 +1388,10 @@ function Home({
             <div className="no">03</div>
             <h4>Jualan pakai app Kasol</h4>
             <p>
-              Ambil paket bundle: blueprint plus lisensi aplikasi Kasol pendukungnya, sekali
-              bayar selamanya dan menempel ke Akun Kasolmu. Sesudah pembayaran terverifikasi,
-              cukup login aplikasi bundle dengan akun yang sama.
+              Ambil paket bundle: blueprint plus lisensi aplikasi Kasol pendukungnya,
+              ketentuan lisensinya mengikuti masing-masing aplikasi dan menempel ke Akun
+              Kasolmu. Sesudah pembayaran terverifikasi, cukup login aplikasi bundle
+              dengan akun yang sama.
             </p>
           </div>
         </div>
@@ -1468,11 +1469,11 @@ function Home({
           </FaqItem>
           <FaqItem id="faq-bundle" question="Apa itu paket bundle?">
             <p>
-              Blueprint plus lisensi aplikasi Kasol yang cocok (mis. kaki5 untuk kuliner):
-              sekali bayar, berlaku selamanya, menempel ke Akun Kasolmu. Jumlah perangkat
-              tidak dibatasi — yang mengikuti katalog adalah jumlah penggunanya. Sesudah
-              pembayaran terverifikasi, aktivasinya cukup login aplikasi bundle dengan Akun
-              Kasol yang sama, tanpa serial manual.
+              Blueprint plus lisensi aplikasi Kasol yang cocok (mis. kaki5 untuk kuliner).
+              Ketentuan lisensi mengikuti masing-masing aplikasi — kaki5 sekali bayar
+              selamanya, aplikasi lain sesuai ketentuan aplikasinya — dan menempel ke Akun
+              Kasolmu. Sesudah pembayaran terverifikasi, aktivasinya cukup login aplikasi
+              bundle dengan Akun Kasol yang sama.
             </p>
           </FaqItem>
         </div>
@@ -4316,7 +4317,7 @@ function Checkout({
           {pkg !== "blueprint" && (
             <div className="summary-row">
               <span>Lisensi bundle {b.appName}</span>
-              <b>Sekali bayar selamanya · login Akun Kasol yang sama</b>
+              <b>{bundleLicenseShort(b.appName)} · login Akun Kasol yang sama</b>
             </div>
           )}
           {error && (
