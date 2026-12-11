@@ -6225,6 +6225,14 @@ function Checkout({
               Sesudah masuk, kamu langsung lanjut ke pembayaran di
               halaman ini.
             </p>
+            <p className="checkout-legal" style={{ marginTop: 12 }}>
+              Dengan membuat pesanan, kamu menyetujui{" "}
+              <button type="button" className="legal-link" onClick={() => go({ name: "legal", page: "syarat" })}>Syarat &amp; Ketentuan</button>{" "}
+              dan{" "}
+              <button type="button" className="legal-link" onClick={() => go({ name: "legal", page: "refund" })}>Kebijakan Refund</button>,
+              serta memahami{" "}
+              <button type="button" className="legal-link" onClick={() => go({ name: "legal", page: "privasi" })}>Kebijakan Privasi</button>.
+            </p>
           </div>
         </div>
       </div>
