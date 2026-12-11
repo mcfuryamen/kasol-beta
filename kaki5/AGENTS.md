@@ -54,8 +54,8 @@ dokumen ini bawahan. Untuk detail teknis mendalam: [`docs/DEVELOPER.md`](docs/DE
 |------|-------|-------|
 | **Folder** | `kaki5/` | — |
 | **Port dev server (RESMI, jangan diubah)** | **8086** (bind `127.0.0.1` saja) | `../CONTEXT.md:53`, `server.cjs:9,46` |
-| **`APP_VERSION`** | `1.0.150` | `js/version.js:7` |
-| **`CACHE_BUST` / SW** | `v226` | `js/version.js:18`, `sw.js:237` |
+| **`APP_VERSION`** | `1.0.151` | `js/version.js:7` |
+| **`CACHE_BUST` / SW** | `v227` | `js/version.js:18`, `sw.js:237` |
 | **Prefix produk** | `KK5` | `js/license.sync.js:31` |
 | **Salt** | `KASIRSOLO-KAKI5-HMAC-V2` — **satu-sumber efektif** sejak hardening 2026-09-14: kolom cloud `products.salt` tidak lagi terbaca anon (revoke per-kolom; `../rosok/docs/supabase-hardening-2026-09-14.sql`). ⚠️ Rotasi = dua langkah sadar: update klien+server DULU baru ganti kolom | `js/license.logic.js:329-330` |
 | **`APP_TYPE`** (cloud) | `kaki5` | `js/sync.js:31` |

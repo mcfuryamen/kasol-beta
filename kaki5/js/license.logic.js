@@ -22,7 +22,7 @@ const B32_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 // ===== KUOTA TRANSAKSI (ganti trial waktu — keputusan pemilik 2026-08-29) =====
 // Tier gratis = kuota transaksi selesai per bulan kalender, TANPA batas waktu.
 // Angka global diatur admin (products.tx_quota utk app ini; di-cache lokal ke
-// settings.trialConfig agar tetap jalan offline). Kuota efektif per perangkat =
+// settings.trialConfig agar tetap jalan offline). Kuota efektif tier gratis =
 // kuota global + lic.txAdjust (adjust +/− dari admin; cloud = sumber kebenaran).
 // No hardcoded quota fallback: products.tx_quota is managed by Control.
 export const DEFAULT_TX_QUOTA = 0;

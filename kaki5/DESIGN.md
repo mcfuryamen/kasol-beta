@@ -219,7 +219,7 @@ Nilai `status` yang benar-benar ada di kode (`getLicenseStatus()`, `license.logi
 | Objek | Kolom/field | Keterangan |
 |-------|-------------|------------|
 | `products` | `kode_produk` (`'KK5'`), `salt`, `tx_quota`, `store_url`, `vercel_url` | kuota **bersumber dari cloud**; `salt` TIDAK lagi terbaca anon (revoke per-kolom 2026-09-14 — klien selalu pakai konstanta fallback; lihat §Identitas) |
-| `clients` | `tx_month`, `tx_used`, `tx_adjust`, `tx_updated_at`, `device_code`, `unit_id`, `license_status` | kuota per perangkat + status lisensi |
+| `clients` | `tx_month`, `tx_used`, `tx_adjust`, `tx_updated_at`, `device_code`, `unit_id`, `license_status` | jalur lama: kuota tier gratis + status lisensi per unit; lisensi akun sumbernya `licenses` |
 | `settings` (cloud) | `qris_url`, `bank_info`, `app_links` | data pembelian & tautan |
 | RPC `device_known` | — | verifikasi perangkat |
 | RPC `device_assign` | — | reassign serial (Opsi 3) |

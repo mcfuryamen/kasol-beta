@@ -102,6 +102,15 @@ function getCategoryFromAppType(appType) {
  * `null` (kolom `products.max_users` kosong) = tanpa batas — akun berlisensi
  * boleh menambah pegawai sebanyak apa pun.
  */
+/* Penanda eksplisit model lisensi kaki5. Diturunkan di UI dari app_type agar
+ * tidak perlu migrasi/field baru dan tidak mengubah baris products produksi.
+ * Harga tetap dibaca dari katalog apa adanya. */
+function oncePayLifetimeBadge(app) {
+  return app && app.appType === 'kaki5'
+    ? '<br><span class="badge gray" title="Lisensi berbayar kaki5 sekali bayar, berlaku seumur hidup, menempel ke Akun Kasol. Perangkat tidak dibatasi; jumlah pengguna mengikuti katalog.">Sekali bayar · seumur hidup</span>'
+    : '';
+}
+
 function maxUsersLabel(n) {
   const v = (n === null || n === undefined || n === '') ? null : Number(n);
   if (v === null || !Number.isFinite(v)) return 'pengguna tanpa batas';
@@ -179,7 +188,7 @@ export function renderCatalog() {
           <div class="ct-kode">${escapeHtml(app.kodeProduk || app.appType || '—')}</div>
         </td>
         <td><span class="tag-pill">${getCategoryLabel(app.category)}</span></td>
-        <td class="ct-price">${app.priceBefore > app.price ? `<s>${formatRupiah(app.priceBefore)}</s>` : ''}${formatRupiah(app.price || 0)}</td>
+        <td class="ct-price">${app.priceBefore > app.price ? `<s>${formatRupiah(app.priceBefore)}</s>` : ''}${formatRupiah(app.price || 0)}${oncePayLifetimeBadge(app)}</td>
         <td class="ct-quota">${app.txQuota ? `${icon('gift', 12)} ${escapeHtml(String(app.txQuota))}/bln` : '—'}<br><span class="badge gray" title="Batas jumlah pengguna per akun — berlaku untuk semua akun aplikasi ini">👥 ${escapeHtml(maxUsersLabel(app.maxUsers))}</span></td>
         <td>${statusChip(app)}</td>
         <td>${domainCell(app)}</td>
@@ -200,7 +209,7 @@ export function renderCatalog() {
       <div class="oc-ava">${appIcon(app.appType, 18)}</div>
       <div class="oc-main">
         <div class="oc-name">${escapeHtml(app.name || 'Aplikasi Baru')}${app.hot ? ' <span class="hot-badge hot-badge-sm">HOT</span>' : ''}</div>
-        <div class="oc-sub"><span class="mono">${escapeHtml(app.kodeProduk || app.appType || '—')}</span> · ${formatRupiah(app.price || 0)}${app.txQuota ? ` · ${escapeHtml(String(app.txQuota))}/bln` : ''} · 👥 ${escapeHtml(maxUsersLabel(app.maxUsers))}</div>
+        <div class="oc-sub"><span class="mono">${escapeHtml(app.kodeProduk || app.appType || '—')}</span> · ${formatRupiah(app.price || 0)}${app.appType === 'kaki5' ? ' · sekali bayar · seumur hidup' : ''}${app.txQuota ? ` · ${escapeHtml(String(app.txQuota))}/bln` : ''} · 👥 ${escapeHtml(maxUsersLabel(app.maxUsers))}</div>
       </div>
       <div class="oc-side">
         ${statusChip(app)}
@@ -473,6 +482,7 @@ window.openCatalogPage = function(idx = null) {
 
     <div class="cd-sec">
       <div class="cd-sec-t">Harga &amp; Kuota</div>
+      ${app.appType === 'kaki5' ? '<small class="field-hint"><b>Sekali bayar · seumur hidup.</b> Lisensi berbayar kaki5 menempel ke Akun Kasol, bukan per perangkat. Perangkat tidak dibatasi; jumlah pengguna mengikuti batas di bawah. Tier gratis adalah kuota transaksi per bulan kalender.</small>' : ''}
       <div class="field-grid">
         <div class="field">
           <label class="field-label">Harga</label>
@@ -490,7 +500,7 @@ window.openCatalogPage = function(idx = null) {
         <div class="field field-span-2">
           <label class="field-label">👥 Maksimal Pengguna per Akun — <b>berlaku untuk SEMUA akun</b></label>
           <input type="number" id="catMaxUsers" value="${app.maxUsers === null || app.maxUsers === undefined ? '' : escapeHtml(String(app.maxUsers))}" min="1" max="999" step="1" placeholder="Kosong = tanpa batas">
-          <small class="field-hint">Berapa orang yang boleh memakai SATU akun aplikasi ini (pemilik + pegawai). <b>Kosongkan = tanpa batas.</b> Akun yang lisensinya belum aktif otomatis hanya untuk pemilik saja, berapa pun angka di sini. Kuota perangkat sudah tidak dipakai — satu akun boleh dipasang di perangkat mana saja. <b>Mengubah angka ini akan dimintai konfirmasi saat Simpan.</b></small>
+          <small class="field-hint">Berapa orang yang boleh memakai SATU akun aplikasi ini (pemilik + pegawai). <b>Kosongkan = tanpa batas.</b> Akun yang lisensinya belum aktif otomatis hanya untuk pemilik saja, berapa pun angka di sini. Kuota perangkat sudah tidak dipakai (<code>max_devices</code> hanya kolom warisan/legacy dan diabaikan sebagai batas aktif) — satu akun boleh dipasang di perangkat mana saja. <b>Mengubah angka ini akan dimintai konfirmasi saat Simpan.</b></small>
         </div>
         <div class="field">
           <label class="field-label">
@@ -1305,6 +1315,9 @@ function ideNormalize(raw, canon) {
     modalLabel: String(src.modalLabel ?? canon.modalLabel ?? ''),
     place: String(src.place || canon.place),
     bundleApp: IDE_BUNDLE_APPS.includes(src.bundleApp) ? src.bundleApp : canon.bundleApp,
+    // Turunan tetap kontrak bundle, bukan field harga: lisensi aplikasi bundle
+    // sekali bayar seumur hidup. Entri lama tanpa field ini tetap dibaca sama.
+    bundleLicense: 'once_pay_lifetime',
     chapterCount: Math.min(30, Math.max(1, parseInt(src.chapterCount, 10) || canon.chapterCount)),
     packages: pkgs,
     status,
@@ -1372,7 +1385,7 @@ function renderIde() {
     <tr data-idx="${i}">
       <td><div class="ct-name">${escapeHtml(s.name)}</div><div class="ct-kode">${escapeHtml(s.key)} · ${escapeHtml(s.slug)}</div></td>
       <td><span class="tag-pill">${escapeHtml(s.category)}</span></td>
-      <td>${escapeHtml(s.bundleApp)}</td>
+      <td>${escapeHtml(s.bundleApp)}<br><span class="badge gray" title="Paket bundle: lisensi aplikasi sekali bayar seumur hidup, menempel ke Akun Kasol. Perangkat tidak dibatasi; pengguna mengikuti katalog aplikasi.">Sekali bayar · seumur hidup</span></td>
       <td>${s.chapterCount} bab</td>
       <td class="ct-price">${escapeHtml(idePriceSummary(s))}</td>
       <td>${ideStatusChip(s)}</td>
@@ -1383,7 +1396,7 @@ function renderIde() {
     <div class="oc-row" data-idx="${i}" role="button" tabindex="0" aria-label="Edit ${escapeHtml(s.name)}">
       <div class="oc-ava">💡</div>
       <div class="oc-main"><div class="oc-name">${escapeHtml(s.name)}</div>
-      <div class="oc-sub">${escapeHtml(s.key)} · bundle ${escapeHtml(s.bundleApp)} · ${s.chapterCount} bab · ${escapeHtml(idePriceSummary(s))}</div></div>
+      <div class="oc-sub">${escapeHtml(s.key)} · bundle ${escapeHtml(s.bundleApp)} sekali bayar seumur hidup · ${s.chapterCount} bab · ${escapeHtml(idePriceSummary(s))}</div></div>
       <div class="oc-side">${ideStatusChip(s)}</div>
     </div>`).join('');
   grid.querySelectorAll('.oc-row').forEach((card) => card.addEventListener('click', () => openIdePage(parseInt(card.dataset.idx))));
@@ -1442,7 +1455,8 @@ window.openIdePage = function (idx) {
             <button type="button" class="btn btn-outline btn-sm" onclick="ideChapterStep(1)" aria-label="Tambah bab">+</button>
           </div></div>
         <div class="field field-span-2"><label class="field-label">Software bundle</label>
-          ${ideSeg('ideBundleApp', IDE_BUNDLE_APPS, s.bundleApp)}</div>
+          ${ideSeg('ideBundleApp', IDE_BUNDLE_APPS, s.bundleApp)}
+          <small class="field-hint">Paket <b>Blueprint + Aplikasi</b> dan <b>+ Template</b>: lisensi aplikasi bundle <b>sekali bayar berlaku seumur hidup</b>, menempel ke Akun Kasol pembeli sesudah pembayaran terverifikasi. Perangkat tidak dibatasi; jumlah pengguna mengikuti katalog aplikasi. Aktivasi cukup login aplikasi bundle dengan akun yang sama, tanpa serial manual.</small></div>
         <div class="field field-span-2"><label class="field-label">Status tampil</label>
           ${ideSeg('ideStatus', IDE_STATUSES, s.status)}
           <small class="field-hint">Draft/arsip tidak tampil sebagai produk jualan. Tampil dengan harga kosong boleh dibaca, paketnya belum bisa dibeli.</small></div>
@@ -1532,15 +1546,17 @@ window.saveIde = async function (idx) {
 
 /* ==================== PESANAN IDE BISNIS (ide_bisnis_orders) ====================
  * Aliran data checkout web Ide Bisnis ke Control, tetap di dalam kartu
- * Katalog Ide Bisnis. Sumber: tabel ide_bisnis_orders (usulan migrasi di
- * docs/ide-bisnis-orders.migration.sql — BELUM diterapkan ke produksi).
- * Selama tabel/aliran produksi belum aktif, bagian ini tampil kosong jujur,
- * tidak ada data contoh. Bukti bayar privat di bucket `bukti` dengan path
+ * Katalog Ide Bisnis. Sumber: tabel ide_bisnis_orders (migrasi diterapkan
+ * 2026-12-11 atas persetujuan nobi). Bila data belum terbaca, bagian ini
+ * tampil kosong jujur, tidak ada data contoh. Bukti bayar privat di bucket
+ * `bukti` dengan path
  * ide-bisnis/<gid>/<orderId>/... dibuka lewat signed URL berumur pendek
  * sesudah proxy memverifikasi proof_path milik pesanan itu.
  */
 let ideOrders = [];
 let ideOrdersState = 'belum-dimuat'; // belum-dimuat | siap | belum-aktif
+let ideOrderLicenses = new Map();
+let ideOrderLicensesState = 'belum-dimuat'; // belum-dimuat | siap | gagal
 
 const IDE_ORDER_STATUSES = {
   menunggu_pembayaran: 'Menunggu pembayaran',
@@ -1549,18 +1565,101 @@ const IDE_ORDER_STATUSES = {
   ditolak: 'Ditolak',
   dibatalkan: 'Dibatalkan'
 };
+const IDE_BUNDLE_PACKAGES = new Set(['blueprint_app', 'blueprint_app_template']);
+
+function ideOrderBundleApp(o) {
+  const fromOrder = String((o && o.bundle_app) || '').trim();
+  if (IDE_BUNDLE_APPS.includes(fromOrder)) return fromOrder;
+  const item = ideItems.find((x) => x.key === (o && o.blueprint_key));
+  return item && IDE_BUNDLE_APPS.includes(item.bundleApp) ? item.bundleApp : '';
+}
+function ideOrderIsBundle(o) {
+  return !!o && IDE_BUNDLE_PACKAGES.has(o.package_key) && !!ideOrderBundleApp(o);
+}
+function ideLicenseMapKey(gid, appType) {
+  return String(gid || '') + '|' + String(appType || '');
+}
+function ideOrderLicense(o) {
+  if (!ideOrderIsBundle(o)) return null;
+  return ideOrderLicenses.get(ideLicenseMapKey(o.global_identity_id, ideOrderBundleApp(o))) || null;
+}
+function ideLicenseIsLifetimeActive(lic) {
+  return !!lic && lic.status === 'active' && !lic.expires_at;
+}
+function ideOrderLicenseLabel(o) {
+  if (!ideOrderIsBundle(o)) return '';
+  const app = ideOrderBundleApp(o);
+  const lic = ideOrderLicense(o);
+  if (ideLicenseIsLifetimeActive(lic)) {
+    return `Lisensi bundle ${app}: aktif sekali bayar seumur hidup (Akun Kasol)`;
+  }
+  if (o.status === 'terverifikasi') {
+    return ideOrderLicensesState === 'gagal'
+      ? `Lisensi bundle ${app}: status belum terbaca — muat ulang sebelum menerbitkan`
+      : `Lisensi bundle ${app}: belum diterbitkan`;
+  }
+  if (o.status === 'ditolak' || o.status === 'dibatalkan') {
+    return `Lisensi bundle ${app}: tidak diterbitkan (${IDE_ORDER_STATUSES[o.status].toLowerCase()})`;
+  }
+  return `Lisensi bundle ${app}: diterbitkan sesudah verifikasi`;
+}
+
+async function loadIdeOrderLicenses() {
+  const bundleOrders = ideOrders.filter(ideOrderIsBundle);
+  ideOrderLicenses = new Map();
+  if (!bundleOrders.length) {
+    ideOrderLicensesState = 'siap';
+    return;
+  }
+  const gids = [...new Set(bundleOrders.map((o) => String(o.global_identity_id || '')).filter(Boolean))];
+  const apps = [...new Set(bundleOrders.map(ideOrderBundleApp).filter(Boolean))];
+  if (!gids.length || !apps.length) {
+    ideOrderLicensesState = 'gagal';
+    return;
+  }
+  const quoted = (values) => values.map((v) => '"' + String(v).replace(/"/g, '') + '"').join(',');
+  const res = await supabaseFetch(
+    '/rest/v1/licenses?select=id,global_identity_id,product_id,app_type,outlet_ref,status,expires_at,created_at'
+    + `&global_identity_id=in.(${quoted(gids)})`
+    + `&app_type=in.(${quoted(apps)})`
+    + '&order=created_at.asc&limit=500'
+  ).catch(() => null);
+  if (!res || !res.ok || !Array.isArray(res.data)) {
+    ideOrderLicensesState = 'gagal';
+    return;
+  }
+  // Satu status per akun+aplikasi: utamakan lisensi aktif seumur hidup, lalu
+  // outlet kosong (jalur bundle Ide Bisnis), lalu baris tertua.
+  const rank = (lic) => [
+    ideLicenseIsLifetimeActive(lic) ? 0 : 1,
+    lic.status === 'active' ? 0 : 1,
+    lic.outlet_ref ? 1 : 0,
+    String(lic.created_at || '')
+  ];
+  res.data.forEach((lic) => {
+    const key = ideLicenseMapKey(lic.global_identity_id, lic.app_type);
+    const prev = ideOrderLicenses.get(key);
+    if (!prev || JSON.stringify(rank(lic)) < JSON.stringify(rank(prev))) {
+      ideOrderLicenses.set(key, lic);
+    }
+  });
+  ideOrderLicensesState = 'siap';
+}
 
 async function loadIdeOrders() {
   const res = await supabaseFetch(
-    '/rest/v1/ide_bisnis_orders?select=id,created_at,global_identity_id,buyer_name,buyer_wa,blueprint_key,blueprint_slug,package_key,amount,payment_method,status,proof_path,proof_uploaded_at,referral_code,verified_at'
+    '/rest/v1/ide_bisnis_orders?select=id,created_at,global_identity_id,buyer_name,buyer_wa,blueprint_key,blueprint_slug,package_key,bundle_app,amount,payment_method,status,proof_path,proof_uploaded_at,referral_code,verified_at'
     + '&order=created_at.desc&limit=100'
   ).catch(() => null);
   if (!res || !res.ok || !Array.isArray(res.data)) {
     ideOrders = [];
     ideOrdersState = 'belum-aktif';
+    ideOrderLicenses = new Map();
+    ideOrderLicensesState = 'belum-dimuat';
   } else {
     ideOrders = res.data;
     ideOrdersState = 'siap';
+    await loadIdeOrderLicenses();
   }
   renderIdeOrders();
 }
@@ -1591,8 +1690,8 @@ function renderIdeOrders() {
     const t = document.getElementById('ideOrderEmptyTitle');
     const d = document.getElementById('ideOrderEmptyDesc');
     if (ideOrdersState === 'belum-aktif') {
-      if (t) t.textContent = 'Aliran pesanan belum diaktifkan';
-      if (d) d.textContent = 'Tabel pesanan Ide Bisnis belum ada di Supabase Control, jadi belum ada pesanan yang bisa ditampilkan. Aktifkan lewat migrasi usulan di docs/ide-bisnis-orders.migration.sql sesudah disetujui pemilik.';
+      if (t) t.textContent = 'Aliran pesanan belum terbaca';
+      if (d) d.textContent = 'Pesanan Ide Bisnis belum bisa dibaca dari Supabase Control. Periksa koneksi/proxy Control, lalu muat ulang kartu ini.';
     } else {
       if (t) t.textContent = 'Belum ada pesanan masuk';
       if (d) d.textContent = 'Pesanan dari checkout web Ide Bisnis akan muncul di dalam kartu ini beserta bukti bayarnya.';
@@ -1602,22 +1701,29 @@ function renderIdeOrders() {
   empty.hidden = true;
   const pkgLabel = (k) => (IDE_PACKAGES.find((p) => p.key === k) || {}).label || k || '—';
   const bpName = (o) => (ideItems.find((x) => x.key === o.blueprint_key) || {}).name || o.blueprint_key || o.blueprint_slug || '—';
-  list.innerHTML = ideOrders.map((o, i) => `
+  list.innerHTML = ideOrders.map((o, i) => {
+    const bundle = ideOrderIsBundle(o);
+    const lic = ideOrderLicense(o);
+    const canIssue = bundle && o.status === 'terverifikasi' && !ideLicenseIsLifetimeActive(lic);
+    return `
     <div class="oc-row" style="cursor:default">
       <div class="oc-ava">🧾</div>
       <div class="oc-main">
         <div class="oc-name">${escapeHtml(bpName(o))} · ${escapeHtml(pkgLabel(o.package_key))}</div>
         <div class="oc-sub">${escapeHtml(o.buyer_name || 'Pembeli')} · ${escapeHtml(o.buyer_wa || '')} · ${o.amount === null || o.amount === undefined ? 'harga belum terkonfirmasi' : escapeHtml(formatRupiah(o.amount))} · ${escapeHtml(o.payment_method || '—')}${o.referral_code ? ' · referral ' + escapeHtml(o.referral_code) : ''}</div>
         <div class="oc-sub">${o.proof_path ? 'Bukti bayar terupload' : 'Bukti bayar belum ada'} · ${escapeHtml(String(o.created_at || '').slice(0, 16).replace('T', ' '))}</div>
+        ${bundle ? `<div class="oc-sub">${escapeHtml(ideOrderLicenseLabel(o))}</div>` : ''}
       </div>
       <div class="oc-side" style="display:flex;flex-direction:column;gap:6px;align-items:flex-end">
         ${ideOrderStatusChip(o.status)}
         <span style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">
           ${o.proof_path ? `<button type="button" class="btn btn-outline btn-sm" onclick="ideOrderProof(${i}, this)">Lihat bukti</button>` : ''}
+          ${canIssue ? `<button type="button" class="btn btn-outline btn-sm" onclick="ideOrderIssueLicense(${i}, this)">Terbitkan lisensi bundle</button>` : ''}
           ${o.status === 'menunggu_verifikasi' ? `<button type="button" class="btn btn-primary btn-sm" onclick="ideOrderVerify(${i}, 'terverifikasi', this)">Verifikasi</button><button type="button" class="btn btn-outline btn-sm" onclick="ideOrderVerify(${i}, 'ditolak', this)">Tolak</button>` : ''}
         </span>
       </div>
-    </div>`).join('');
+    </div>`;
+  }).join('');
 }
 
 window.ideOrderProof = async function (idx, btn) {
@@ -1636,6 +1742,118 @@ window.ideOrderProof = async function (idx, btn) {
   }
 };
 
+/* Terbitkan/aktifkan lisensi bundle Ide Bisnis secara idempoten.
+ * - Hanya dipanggil untuk pesanan bundle yang sedang diverifikasi atau sudah
+ *   terverifikasi; pesanan ditolak/dibatalkan tidak pernah masuk jalur ini.
+ * - Lisensi menempel ke global_identity_id pembeli, expires_at=null berarti
+ *   sekali bayar seumur hidup. plan/max_devices sengaja tidak dikirim: keduanya
+ *   kolom warisan/mirror DB, dan data lama products.max_devices=1 tidak boleh
+ *   dibaca sebagai batas perangkat aktif.
+ * - Bila akun sudah punya lisensi aplikasi yang sama, baris itu diaktifkan
+ *   menjadi seumur hidup, bukan membuat baris dobel. Konflik unik saat insert
+ *   bersamaan ditangani dengan membaca ulang lalu mengaktifkan baris pemenang. */
+async function ideFetchBundleProduct(appType) {
+  const cached = (STATE.catalog || []).find((p) => p.appType === appType && p.id);
+  if (cached) return cached;
+  const res = await supabaseFetch(
+    `/rest/v1/products?select=id,app_type,kode_produk&app_type=eq.${encodeURIComponent(appType)}&limit=1`
+  ).catch(() => null);
+  const row = res && res.ok && Array.isArray(res.data) ? res.data[0] : null;
+  return row ? { id: row.id, appType: row.app_type, kodeProduk: row.kode_produk } : null;
+}
+
+async function ideFetchExistingBundleLicenses(gid, appType) {
+  const res = await supabaseFetch(
+    '/rest/v1/licenses?select=id,global_identity_id,product_id,app_type,outlet_ref,status,expires_at,created_at'
+    + `&global_identity_id=eq.${encodeURIComponent(gid)}`
+    + `&app_type=eq.${encodeURIComponent(appType)}`
+    + '&order=created_at.asc&limit=50'
+  ).catch(() => null);
+  if (!res || !res.ok || !Array.isArray(res.data)) {
+    throw new Error('Lisensi bundle belum bisa diperiksa');
+  }
+  return res.data;
+}
+
+function idePickBundleLicense(rows) {
+  const rank = (lic) => [
+    ideLicenseIsLifetimeActive(lic) ? 0 : 1,
+    lic.status === 'active' ? 0 : 1,
+    lic.outlet_ref ? 1 : 0,
+    String(lic.created_at || '')
+  ];
+  return [...rows].sort((a, b) => JSON.stringify(rank(a)).localeCompare(JSON.stringify(rank(b))))[0] || null;
+}
+
+async function ideActivateBundleLicenseRow(lic) {
+  if (ideLicenseIsLifetimeActive(lic)) return lic;
+  const res = await supabaseFetch(`/rest/v1/licenses?id=eq.${encodeURIComponent(lic.id)}`, {
+    method: 'PATCH',
+    data: { status: 'active', expires_at: null, updated_at: new Date().toISOString() },
+    headers: { Prefer: 'return=representation' }
+  }).catch(() => null);
+  const row = res && res.ok && Array.isArray(res.data) ? res.data[0] : null;
+  if (!row || !ideLicenseIsLifetimeActive(row)) {
+    throw new Error('Lisensi bundle gagal diaktifkan seumur hidup');
+  }
+  return row;
+}
+
+async function ensureIdeBundleLicense(o) {
+  if (!ideOrderIsBundle(o)) return null;
+  const gid = String(o.global_identity_id || '').trim();
+  const appType = ideOrderBundleApp(o);
+  if (!gid || !appType) throw new Error('Akun pembeli/aplikasi bundle pesanan tidak lengkap');
+
+  const product = await ideFetchBundleProduct(appType);
+  if (!product || !product.id) throw new Error(`Produk bundle ${appType} tidak ditemukan di katalog Control`);
+
+  const existing = idePickBundleLicense(await ideFetchExistingBundleLicenses(gid, appType));
+  if (existing) return ideActivateBundleLicenseRow(existing);
+
+  const res = await supabaseFetch('/rest/v1/licenses', {
+    method: 'POST',
+    data: {
+      global_identity_id: gid,
+      product_id: product.id,
+      app_type: appType,
+      outlet_ref: null,
+      status: 'active',
+      expires_at: null,
+      tx_used: 0,
+      tx_adjust: 0
+    },
+    headers: { Prefer: 'return=representation' }
+  }).catch(() => null);
+  const row = res && res.ok && Array.isArray(res.data) ? res.data[0] : null;
+  if (row) {
+    if (!ideLicenseIsLifetimeActive(row)) throw new Error('Lisensi bundle baru belum aktif seumur hidup');
+    return row;
+  }
+  // Insert bersamaan untuk akun+aplikasi yang sama: baca ulang pemenangnya
+  // lalu aktifkan baris yang sama, jangan membuat lisensi kedua.
+  if (res && res.status === 409) {
+    const winner = idePickBundleLicense(await ideFetchExistingBundleLicenses(gid, appType));
+    if (winner) return ideActivateBundleLicenseRow(winner);
+  }
+  throw new Error('Lisensi bundle gagal diterbitkan');
+}
+
+window.ideOrderIssueLicense = async function (idx, btn) {
+  const o = ideOrders[idx];
+  if (!o || o.status !== 'terverifikasi' || !ideOrderIsBundle(o)) return;
+  const label = btn.textContent;
+  btn.disabled = true; btn.textContent = 'Menerbitkan…';
+  try {
+    await ensureIdeBundleLicense(o);
+    showToast(`Lisensi bundle ${ideOrderBundleApp(o)} aktif seumur hidup untuk Akun Kasol pembeli`, 3000, 'success');
+    await loadIdeOrders();
+  } catch (e) {
+    showToast(e.message || 'Lisensi bundle gagal diterbitkan', 3500, 'error');
+    btn.disabled = false; btn.textContent = label;
+  }
+};
+
 /* Konfirmasi dua langkah custom, bukan dialog bawaan browser. */
 window.ideOrderVerify = async function (idx, status, btn) {
   const o = ideOrders[idx];
@@ -1647,16 +1865,31 @@ window.ideOrderVerify = async function (idx, status, btn) {
     return;
   }
   btn.disabled = true;
-  const res = await supabaseFetch(`/rest/v1/ide_bisnis_orders?id=eq.${encodeURIComponent(o.id)}&status=eq.menunggu_verifikasi`, {
-    method: 'PATCH',
-    data: { status, verified_at: new Date().toISOString() },
-    headers: { Prefer: 'return=representation' }
-  }).catch(() => null);
-  if (!res || !res.ok || !(res.data || []).length) {
-    showToast('Gagal memperbarui status pesanan', 3000, 'error');
+  try {
+    // Bundle diterbitkan dulu: bila lisensi gagal, pesanan tetap menunggu
+    // verifikasi dan admin bisa mencoba lagi tanpa status setengah jadi.
+    // Jalur ini idempoten, jadi pengulangan sesudah lisensi terbit aman.
+    if (status === 'terverifikasi' && ideOrderIsBundle(o)) {
+      await ensureIdeBundleLicense(o);
+    }
+    const res = await supabaseFetch(`/rest/v1/ide_bisnis_orders?id=eq.${encodeURIComponent(o.id)}&status=eq.menunggu_verifikasi`, {
+      method: 'PATCH',
+      data: { status, verified_at: new Date().toISOString() },
+      headers: { Prefer: 'return=representation' }
+    }).catch(() => null);
+    if (!res || !res.ok || !(res.data || []).length) {
+      throw new Error('Gagal memperbarui status pesanan');
+    }
+    showToast(status === 'terverifikasi'
+      ? (ideOrderIsBundle(o)
+        ? `Pesanan terverifikasi — lisensi bundle ${ideOrderBundleApp(o)} aktif seumur hidup`
+        : 'Pesanan terverifikasi')
+      : 'Pesanan ditolak', 3000, 'success');
+    await loadIdeOrders();
+  } catch (e) {
+    showToast(e.message || 'Gagal memperbarui status pesanan', 3500, 'error');
     btn.disabled = false;
-    return;
+    btn.dataset.armed = '';
+    renderIdeOrders();
   }
-  showToast(status === 'terverifikasi' ? 'Pesanan terverifikasi' : 'Pesanan ditolak', 2500, 'success');
-  loadIdeOrders();
 };

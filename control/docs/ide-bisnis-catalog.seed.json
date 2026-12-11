@@ -8,6 +8,7 @@
     "modalLabel": "±Rp3 jt (contoh awal)",
     "place": "Dari rumah",
     "bundleApp": "kaki5",
+    "bundleLicense": "once_pay_lifetime",
     "chapterCount": 10,
     "packages": {
       "blueprint": {
@@ -40,6 +41,7 @@
     "modalLabel": "",
     "place": "Dari rumah",
     "bundleApp": "kaki5",
+    "bundleLicense": "once_pay_lifetime",
     "chapterCount": 9,
     "packages": {
       "blueprint": {
@@ -72,6 +74,7 @@
     "modalLabel": "",
     "place": "Gerobak / luar ruang",
     "bundleApp": "kaki5",
+    "bundleLicense": "once_pay_lifetime",
     "chapterCount": 8,
     "packages": {
       "blueprint": {
@@ -104,6 +107,7 @@
     "modalLabel": "",
     "place": "Ruko / rumah",
     "bundleApp": "laundry",
+    "bundleLicense": "once_pay_lifetime",
     "chapterCount": 11,
     "packages": {
       "blueprint": {
@@ -136,6 +140,7 @@
     "modalLabel": "",
     "place": "Ruko / toko",
     "bundleApp": "retail",
+    "bundleLicense": "once_pay_lifetime",
     "chapterCount": 9,
     "packages": {
       "blueprint": {
@@ -168,6 +173,7 @@
     "modalLabel": "",
     "place": "Gudang / lapangan",
     "bundleApp": "rosok",
+    "bundleLicense": "once_pay_lifetime",
     "chapterCount": 8,
     "packages": {
       "blueprint": {

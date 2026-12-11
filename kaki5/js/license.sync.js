@@ -753,9 +753,11 @@ export async function redeemHubActivationCode(code, label = 'Kaki5') {
 // ============================================================================
 // Sumber kebenaran saat ada sesi Akun Kasol = `licenses.global_identity_id`
 // lewat RPC `app_my_license`. Perangkat ini cuma didaftarkan ke
-// `license_devices` dan dibatasi `products.max_devices`: SATU angka per aplikasi
-// yang DIATUR DI CONTROL > KATALOG dan berlaku untuk SEMUA akun (trigger DB
-// menyinkronkannya ke `licenses.max_devices` secara otomatis).
+// `license_devices` hanya sebagai catatan perangkat yang memakai akun —
+// jumlah perangkat TIDAK dibatasi (aturan pemilik 2026-12-05). Yang dibatasi
+// adalah jumlah PENGGUNA lewat `products.max_users` di Control > Katalog
+// (null = tanpa batas); `products.max_devices` tinggal kolom warisan DB dan
+// tidak boleh dijelaskan/dipakai sebagai batas aktif.
 // Jalur lama (clients/unit_id) tetap dipakai bila TIDAK ada sesi akun, supaya
 // perangkat pra-akun / "Lanjut tanpa akun" tidak mati mendadak.
 

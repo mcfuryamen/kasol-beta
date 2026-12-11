@@ -1,6 +1,7 @@
--- USULAN MIGRASI — BELUM DITERAPKAN. Menunggu persetujuan eksplisit nobi.
--- Target eksplisit: Supabase mcfury hhywrvedlwljawgxzpkq (Control/Akun Kasol).
--- Jangan jalankan dari beta/dev tanpa perintah pemilik; backend-nya produksi.
+-- MIGRASI DITERAPKAN 2026-12-11 atas persetujuan nobi ("Setujui migrasi dan
+-- aliran produksi"). Target eksplisit: Supabase mcfury hhywrvedlwljawgxzpkq
+-- (Control/Akun Kasol). Penyesuaian saat apply: global_identity_id text
+-- mengikuti global_identities.id produksi, grant anon/authenticated dicabut.
 --
 -- Aliran data pesanan + bukti bayar Ide Bisnis ke Control.
 -- Kenapa tabel baru, bukan menumpang yang sudah ada:
@@ -21,7 +22,8 @@ create table if not exists public.ide_bisnis_orders (
   updated_at timestamptz not null default now(),
 
   -- Identitas Akun Kasol pembeli (satu akun untuk semua aplikasi).
-  global_identity_id uuid not null references public.global_identities(id),
+  -- Tipe text mengikuti public.global_identities.id yang ada di produksi.
+  global_identity_id text not null references public.global_identities(id),
   buyer_name text not null default '',
   buyer_wa text not null default '',
 
@@ -71,6 +73,8 @@ create index if not exists ide_bisnis_orders_blueprint_idx
 --     Katalog Ide Bisnis dan mengubah status verifikasi.
 alter table public.ide_bisnis_orders enable row level security;
 -- (sengaja tanpa policy publik: default deny untuk anon/authenticated)
+-- Cabut juga grant bawaan Supabase agar tidak ada jalur tulis/baca langsung.
+revoke all on table public.ide_bisnis_orders from public, anon, authenticated;
 
 -- Bucket `bukti` sudah ada dan privat. Policy storage untuk prefix
 -- ide-bisnis/ mengikuti pola yang sama: upload hanya lewat server web

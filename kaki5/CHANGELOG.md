@@ -4,6 +4,15 @@ Semua perubahan dicatat per tanggal, versi terbaru di atas.
 Format judul entri: `## <YYYY-MM-DD> (vNNN / 1.0.NN: judul)` — dua nomor wajib ada,
 supaya bisa di-diff terhadap `js/version.json` saat audit rilis.
 
+## 2026-12-11 (v227 / 1.0.151: sinkronisasi lisensi akun sekali bayar seumur hidup)
+- Sisa teks lama yang menyebut lisensi per perangkat/terikat perangkat ini
+  diselaraskan: lisensi berbayar **sekali bayar berlaku seumur hidup** dan
+  menempel ke **Akun Kasol**; perangkat tidak dibatasi, jumlah pengguna
+  mengikuti `products.max_users` katalog, tier gratis tetap kuota transaksi
+  per bulan kalender. Perilaku lisensi tidak diubah.
+- **Bump rilis**: `js/version.js` (1.0.151 / `CACHE_BUST` v227),
+  `js/version.json`, `sw.js` `CACHE_NAME` v227, `index.html` `?v=227`.
+
 ## 2026-12-06 (v226 / 1.0.150: profil terisi dari akun Kasol, ikatan app lewat sesi, batas pengguna)
 - **Profil terisi otomatis dari akun Kasol** (`js/settings.ui.js` → `prefillProfilDariAkun()`,
   dipanggil tiap `loadSettings()`): kolom **Nama Pemilik** dan **Nomor WhatsApp** diisi dari

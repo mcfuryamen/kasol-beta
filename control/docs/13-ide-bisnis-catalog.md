@@ -54,6 +54,7 @@ mengikuti `chapterCount` dari entri, bukan angka hardcode.
   "modalLabel": "±Rp3 jt (contoh awal)",
   "place": "Dari rumah",
   "bundleApp": "kaki5",
+  "bundleLicense": "once_pay_lifetime",
   "chapterCount": 10,
   "packages": {
     "blueprint":                { "label": "Blueprint Saja", "price": null, "priceBefore": null },
@@ -73,6 +74,15 @@ mengikuti `chapterCount` dari entri, bukan angka hardcode.
 - `status`: `draft` | `tampil` | `arsip`. `visible` turunan (`status === 'tampil'`).
 - `bundleApp`: `kaki5` | `laundry` | `retail` | `rosok` — software bundle
   yang menyertai paket `blueprint_app*`.
+- `bundleLicense`: selalu `"once_pay_lifetime"` untuk paket bundle. Lisensi
+  aplikasi bundle **sekali bayar berlaku seumur hidup**, menempel ke Akun
+  Kasol pembeli, bukan per perangkat dan bukan langganan/trial berbatas waktu.
+  Jumlah perangkat tidak dibatasi; jumlah pengguna mengikuti
+  `products.max_users` katalog aplikasi bundle (kosong = tanpa batas).
+  `products.max_devices` adalah kolom warisan/legacy dan tidak boleh
+  ditampilkan atau dipakai sebagai batas aktif, termasuk bila data lama
+  masih bernilai `1`. Entri katalog lama tanpa field ini tetap dibaca dengan
+  makna yang sama.
 
 ## Metode pembayaran checkout — sumber yang sudah ada
 
@@ -138,12 +148,12 @@ ke Control KasirSolo, dikelola di dalam kartu Katalog Ide Bisnis yang sama.
 | `global_identities` | **dipakai ulang** sebagai identitas pembeli Akun Kasol | — |
 | `licenses` | hak pakai aplikasi bundle sesudah terverifikasi | diterbitkan sesudah verifikasi, bukan catatan pesanan |
 
-### Rancangan aliran (usulan, belum aktif di produksi)
+### Aliran pesanan
 
-- Tabel baru `public.ide_bisnis_orders` — usulan migrasi lengkap di
-  [`ide-bisnis-orders.migration.sql`](./ide-bisnis-orders.migration.sql),
-  **belum diterapkan** dan tidak boleh dijalankan tanpa persetujuan nobi
-  (target eksplisit `hhywrvedlwljawgxzpkq`).
+- Tabel `public.ide_bisnis_orders` — migrasi di
+  [`ide-bisnis-orders.migration.sql`](./ide-bisnis-orders.migration.sql)
+  **sudah diterapkan 2026-12-11** atas persetujuan nobi ke target eksplisit
+  Supabase mcfury `hhywrvedlwljawgxzpkq`.
 - Satu baris = satu pesanan: `global_identity_id` pembeli, snapshot nama/WA,
   `blueprint_key` kanonik katalog + slug, `package_key`, `bundle_app`,
   snapshot `amount` dari harga katalog Control saat checkout,
@@ -167,9 +177,17 @@ ke Control KasirSolo, dikelola di dalam kartu Katalog Ide Bisnis yang sama.
   - **Anon/authenticated langsung ke tabel: tidak ada akses** (RLS default
     deny). Service-role key tidak pernah ke browser.
 - Sesudah `terverifikasi`: akses belajar blueprint dibuka untuk akun itu di
-  web; paket `blueprint_app*` menghubungkan lisensi `bundle_app` lewat
-  jalur `licenses` Control yang sudah ada. Mekanisme persisnya keputusan
-  terpisah nobi.
+  web. Untuk paket `blueprint_app*`, Control menerbitkan/mengaktifkan
+  lisensi `bundle_app` lewat tabel `licenses` yang sudah ada untuk
+  `global_identity_id` pembeli, dengan `status='active'` dan
+  `expires_at=null` (di respons aplikasi: `license_expires_at=null`) =
+  **sekali bayar seumur hidup**. Penerbitan idempoten: akun yang sudah punya
+  lisensi aplikasi yang sama tidak dibuatkan baris dobel; baris lama
+  diaktifkan menjadi seumur hidup. Pesanan belum terverifikasi, `ditolak`,
+  atau `dibatalkan` tidak menerbitkan lisensi.
+- Aktivasi pembeli cukup login aplikasi bundle dengan Akun Kasol yang sama
+  sesudah verifikasi. Tidak ada serial manual. Perangkat tidak dibatasi;
+  pengguna mengikuti `products.max_users` katalog aplikasi bundle.
 
 ### Keadaan implementasi beta
 
@@ -178,32 +196,28 @@ ke Control KasirSolo, dikelola di dalam kartu Katalog Ide Bisnis yang sama.
   Lihat bukti (signed URL), Verifikasi/Tolak dua langkah. Proxy Control
   (`api/rest.js` + `server.js`, parity) mengizinkan tabel
   `ide_bisnis_orders` dan penandatanganan bukti per pesanan.
-- Karena tabel produksi belum dibuat, bagian itu saat ini tampil
-  **"Aliran pesanan belum diaktifkan"** apa adanya — tidak ada data contoh.
-  Begitu migrasi disetujui & diterapkan dan server web menulis pesanan ke
-  tabel itu, daftarnya terisi tanpa perubahan UI lagi.
+- Baris pesanan paket bundle menampilkan status lisensi bundle-nya di kartu
+  yang sama. Verifikasi paket bundle menerbitkan lisensi seumur hidup lebih
+  dulu secara idempoten; bila penerbitan gagal, pesanan tetap
+  `menunggu_verifikasi` agar bisa dicoba lagi. Pesanan bundle yang sudah
+  `terverifikasi` tetapi lisensinya belum ditemukan punya tombol
+  **Terbitkan lisensi bundle** untuk pemulihan idempoten.
+- Katalog kaki5 di Control memberi penanda eksplisit **Sekali bayar ·
+  seumur hidup** tanpa field/migrasi baru dan tanpa mengubah harga katalog
+  kaki5 atau baris `products` produksi.
 
-## Keadaan saat dokumen ini dibuat
+## Keadaan dan batas yang masih menunggu nobi/data
 
-- Semua manajemen Ide Bisnis berada di dalam kartu Katalog Ide Bisnis pada modul Katalog (tanpa tab/panel terpisah) di salinan kerja lokal
-  `~/workspace/idebisnis-control-beta/control/` (belum commit/push).
-- Koleksi `ide_bisnis_catalog` **belum ditulis ke produksi**: keenam entri
-  muncul di editor sebagai draft harga kosong; baris koleksi baru terbentuk
-  saat nobi pertama kali menekan "Simpan ke Control".
-- Web Ide Bisnis (prototipe artifact) belum membaca koleksi ini.
-
-## Langkah berikutnya (berurutan, butuh perintah nobi)
-
-1. Review salinan Control, lalu push BETA (`kasol-beta`, folder `control/`
-   saja — jangan ikutkan perubahan laundry yang belum ter-push).
-2. Dari Control beta, nobi isi harga paket dan ubah status ke `tampil`
-   (QRIS/rekening sudah terisi di panel pembayaran Control, tidak perlu
-   diisi ulang)
-   per blueprint; simpan (ini menulis `site_content` produksi).
-3. Builder web menyambungkan katalog ke kontrak di atas (anon SELECT),
-   menerapkan aturan 1–7, membaca QRIS/rekening dari `settings`, dan
-   menghapus harga/label/QRIS/rekening hardcode.
-4. Verifikasi: enam blueprint terhubung, draft tidak tampil, harga kosong
-   tidak bisa checkout, harga dari Control tampil apa adanya.
-5. LIVE Control dan domain `idebisnis.kasirsolo.com` hanya atas perintah
-   eksplisit nobi per rilis.
+- Kartu Katalog Ide Bisnis dan aliran pesanan berada di jalur BETA
+  `kasol-beta`; LIVE hanya atas perintah eksplisit nobi per rilis.
+- Koleksi `ide_bisnis_catalog` baru terbentuk/berubah di produksi saat nobi
+  menyimpan dari Control. Harga blueprint tetap diisi nobi dari Control;
+  dokumen/seed tidak mengarang harga.
+- Kode beta aman terhadap data lama `products.max_devices=1`: nilai itu
+  tidak dibaca/ditampilkan sebagai batas aktif dan tidak dikirim saat
+  menerbitkan lisensi bundle. Baris `products` produksi tidak diubah oleh
+  sinkronisasi ini.
+- Tidak ada lisensi nyata yang diterbitkan oleh perubahan kode ini.
+  Lisensi bundle baru terbit saat admin memverifikasi pesanan bundle yang
+  benar-benar masuk, atau menekan tombol pemulihan pada pesanan bundle yang
+  sudah terverifikasi.

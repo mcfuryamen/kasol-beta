@@ -409,7 +409,9 @@ export async function renderLicenseInfoCard() {
         <p class="license-key"><b>${escapeHtml(lic.serial || '-')}</b></p>
         ${licUnitHtml(lic.deviceCode)}
         <p class="license-expiry">${expTxt}</p>
-        <p class="license-desc">Lisensi terikat perangkat ini dan membuka semua fitur tanpa batasan.</p>
+        <p class="license-desc">${lic.source === 'account'
+          ? 'Lisensi menempel ke Akun Kasol, sekali bayar berlaku seumur hidup, dan membuka semua fitur. Perangkat tidak dibatasi; jumlah pengguna mengikuti batas katalog.'
+          : 'Lisensi aktif membuka semua fitur. Masuk dengan Akun Kasol agar lisensi menempel ke akun dan bisa dipakai di perangkat mana saja.'}</p>
       </div>`;
     return;
   }

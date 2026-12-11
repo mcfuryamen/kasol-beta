@@ -1326,7 +1326,7 @@ async function verifyBootLicenseAssignment() {
   // Fase B1: serial lisensi AKUN bukan baris `clients` (device-bound HMAC).
   // verifyAndAssignSerial() akan selalu 'serial-not-found' — dan berisiko
   // memicu overlay mismatch palsu. Validasi lisensi akun sudah otoritatif di
-  // RPC app_my_license (status + kuota perangkat), jadi lewati jalur lama ini.
+  // RPC app_my_license (lisensi milik akun; perangkat tidak dibatasi), jadi lewati jalur lama ini.
   if (lic.source === 'account') return;
 
   const { verifyAndAssignSerial } = await import('./license.sync.js');

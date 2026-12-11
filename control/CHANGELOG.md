@@ -3,6 +3,22 @@
 Semua perubahan dicatat per tanggal, versi terbaru di atas.
 
 
+## [1.14.0] - 2026-12-11 (sinkronisasi lisensi kaki5 & bundle Ide Bisnis sekali bayar seumur hidup)
+
+- Katalog kaki5 menampilkan penanda eksplisit **Sekali bayar · seumur hidup**
+  tanpa field/migrasi baru dan tanpa mengubah harga/baris `products`
+  produksi. `max_devices` ditegaskan sebagai kolom warisan/legacy yang
+  diabaikan sebagai batas aktif; perangkat tidak dibatasi, pengguna mengikuti
+  `products.max_users`.
+- Kartu Katalog Ide Bisnis: paket bundle ditandai lisensi aplikasi sekali
+  bayar seumur hidup. Verifikasi pesanan `blueprint_app*` menerbitkan atau
+  mengaktifkan lisensi `licenses` untuk Akun Kasol pembeli dengan
+  `expires_at=null`, idempoten tanpa baris dobel; status lisensi tampil di
+  baris pesanan dan pesanan terverifikasi yang belum berlisensi bisa
+  diterbitkan ulang dari kartu yang sama. Pesanan ditolak/dibatalkan tidak
+  menerbitkan lisensi.
+- Bump SW `kasir-control-v43` → `v44`; token `js/app.js?v=20261211a`.
+
 ## [1.13.0] - 2026-12-06 (👥 Batas pengguna, 🔒 kunci fitur katalog, 🕌 tab Masjid, 🧾 bukti & login klien)
 
 > Rilis gabungan empat pekerjaan yang menumpuk di working tree sejak 1.12.0:

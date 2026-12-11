@@ -2,6 +2,7 @@
 // v38 (2026-09-20): alur WA satu sheet (komposer di detail kontak), halaman Agent
 // kelola agent + susun tugas, filter sumber prospek, paket robustness g1+g2,
 // impor 78 prospek wa_prospects.
+// v44 (2026-12-11): sinkronisasi lisensi kaki5/Ide Bisnis sekali bayar seumur hidup.
 // v43 (2026-12-06): Katalog — batas pengguna per akun (`products.max_users`)
 // menggantikan kuota perangkat + saklar 🔒 kunci fitur (`products.gate`);
 // tab CRM → 🕌 Masjid (baca-saja); link bukti pembayaran dikunci ke unit klien;
@@ -9,7 +10,7 @@
 // Network-first SEMUA aset — cache lama tak menghalangi update (env-loader.js
 // yang digenerate ulang tiap build).
 
-const CACHE_NAME = 'kasir-control-v43';
+const CACHE_NAME = 'kasir-control-v44';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
