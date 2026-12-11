@@ -94,6 +94,8 @@ const FUNCTIONS = [
   { slug: 'account-set-member-pin', file: path.join(__dirname, 'functions', 'account-set-member-pin', 'index.ts'), verifyJwt: false },
   // Pesanan Ide Bisnis — JWT sesi Akun Kasol wajib; gid dari sesi, bukan body.
   { slug: 'ide-bisnis-orders', file: path.join(__dirname, 'functions', 'ide-bisnis-orders', 'index.ts'), verifyJwt: true },
+  // Progress + worksheet Ide Bisnis — pola sesi/gid yang sama dengan orders.
+  { slug: 'ide-bisnis-learning', file: path.join(__dirname, 'functions', 'ide-bisnis-learning', 'index.ts'), verifyJwt: true },
 ];
 
 /**

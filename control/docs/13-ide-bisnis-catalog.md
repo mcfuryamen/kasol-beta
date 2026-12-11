@@ -272,6 +272,94 @@ blueprint dan pesanan — bukan kartu/panel terpisah di luar produk.
   sendiri sebagai kebenaran.
 
 
+## Progress belajar + worksheet di Supabase (porting penuh tahap 1)
+
+Keputusan nobi (2026-12-11): progress belajar, worksheet, dan kebutuhan
+sesi belajar dipindah dari SQLite artifact website ke Supabase mcfury
+`hhywrvedlwljawgxzpkq` yang sama dengan katalog/pesanan/promo.
+
+- Tabel `public.ide_bisnis_progress` dan
+  `public.ide_bisnis_worksheet_entries` — migrasi
+  [`ide-bisnis-learning.migration.sql`](./ide-bisnis-learning.migration.sql)
+  **sudah diterapkan 2026-12-11** (dry-run transaksi rollback dulu, lalu
+  verifikasi: RLS aktif, 0 policy, 0 grant anon/authenticated/PUBLIC,
+  0 baris awal — tidak ada progress uji produksi yang dibuat).
+  - Progress: `global_identity_id` (text, FK `global_identities`),
+    `blueprint_key` kanonik + `blueprint_slug` katalog, `chapter_index` /
+    `item_index` 0-based, `item_key` (`bab<n>-<m>`, awalan `v2-` untuk
+    outline khusus selain Snack Box), `done`, `verified_at`, timestamp.
+    Unik per `(global_identity_id, blueprint_key, item_key)`.
+  - Worksheet: satu baris per kolom isian — `field_key`, `chapter_index`
+    bab pemilik kolom, `value` teks maks 2.000 karakter (angka diurai
+    klien), `data` jsonb objek untuk isian terstruktur berikutnya,
+    timestamp. Unik per `(global_identity_id, blueprint_key, field_key)`.
+  - Anon/authenticated langsung ke tabel: tidak ada akses (RLS default
+    deny, grant dicabut). Service-role hanya di Edge Function.
+- Edge Function **`ide-bisnis-learning`** (terpisah dari
+  `ide-bisnis-orders`, pola sesi sama persis; ACTIVE, `verify_jwt=true`,
+  tanpa JWT ditolak 401 di gateway). Website meneruskan JWT sesi Akun
+  Kasol: `POST /functions/v1/ide-bisnis-learning`, header
+  `Authorization: Bearer <JWT>` + `apikey: <anon key>`. gid diambil server
+  dari `account_my_profile`, tidak pernah dari body. Blueprint
+  diidentifikasi `blueprint_key` kanonik **atau** `blueprint_slug`
+  (slug katalog maupun slug website lama `kopi-gerobak`,
+  `toko-kelontong`, `rosok-lapak` dipetakan server ke key kanonik);
+  respons selalu memuat `blueprint_key`, `blueprint_slug` katalog, dan
+  `website_slug`.
+- Aksi JSON persis:
+  - `get_state` (`blueprint_key?`/`blueprint_slug?` opsional untuk
+    filter) → `{ ok, progress: [{blueprint_key, blueprint_slug,
+    website_slug, chapter_index, item_index, item_key, done,
+    verified_at, updated_at}], worksheet: [{blueprint_key,
+    blueprint_slug, website_slug, field_key, chapter_index, value, data,
+    updated_at}], owned_blueprint_keys: [...], entitlements:
+    { <blueprint_key>: {blueprint_slug, website_slug, owned,
+    free_chapters: 2, chapter_count, checklist_counts} } }` — hanya milik
+    gid sesi.
+  - `save_worksheet` (`blueprint_key|blueprint_slug`,
+    `entries: [{field_key, value, data?}]` 1–80 entri) →
+    `{ ok, saved, deleted, unverified_item_keys, worksheet: [baris
+    tersimpan] }`. Nilai kosong menghapus baris; mengosongkan kolom inti
+    Snack Box membatalkan verifikasi item pemiliknya
+    (`unverified_item_keys`). Menyimpan **tidak pernah** menandai
+    checklist selesai. Worksheet saat ini hanya Snack Box (85 kolom
+    terpetakan per bab, sinkron `snack-box-worksheet.ts` website);
+    blueprint lain / kolom tak dikenal ditolak
+    (`worksheet_not_available` 409 / `invalid_request` 400).
+  - `verify_checklist` (`blueprint_key|blueprint_slug`, `item_key` atau
+    `chapter_index`+`item_index` 0-based) → `{ ok, progress: {...} }`.
+    Satu-satunya jalan menandai selesai: aksi eksplisit dari trigger
+    tombol akhir modal detail checklist.
+  - `unverify_checklist` (parameter sama) → `{ ok, progress: {...} }`,
+    tanpa gerbang; isian worksheet tetap tersimpan.
+- Gerbang server:
+  - Bab 1–2 (`chapter_index` 0–1) preview gratis: materi terbuka,
+    checklist bisa diverifikasi dan worksheet diisi tanpa membeli.
+  - Step checklist berurutan: `verify_checklist` bab N hanya sesudah
+    semua item bab sebelumnya terverifikasi penuh (done + kolom inti
+    worksheet Snack Box terisi); `save_worksheet` berisi nilai untuk
+    bab N>1 menunggu hal yang sama (mengosongkan selalu boleh).
+    Pelanggaran: `checklist_locked` 409 + `prerequisite_chapter`
+    (1-based). Kolom inti item itu sendiri belum penuh:
+    `worksheet_incomplete` 409 + `missing_fields`.
+  - Bab berbayar (`chapter_index >= 2`): verify/save hanya bila ada
+    pesanan `ide_bisnis_orders` berstatus `terverifikasi` untuk gid +
+    `blueprint_key` itu; selain itu `not_owned` 403.
+  - Error lain: `invalid_body`/`invalid_request` 400,
+    `no_session`/`not_signed_in` 401, `origin_not_allowed` 403 (origin
+    sama dengan `ide-bisnis-orders`), `method_not_allowed` 405,
+    `body_too_large` 413 (maks 256 KB), `server_error` 500. Semua error
+    berbentuk `{ ok: false, code, ... }`.
+- Jumlah item checklist per bab ditegakkan server mengikuti outline
+  website saat ini (Snack Box 10×4; Dimsum 3,3,3,3,4,3,3,3,3; Kopi
+  4,3,3,3,4,3,3,3; Laundry 3,4,3,3,4,4,3,3,3,3,3; Kelontong
+  3,3,3,3,3,4,3,3,3; Rosok 3,3,3,4,3,3,4,3) dan wajib diperbarui
+  bersamaan bila outline bab website berubah.
+- Batas tahap ini: data progress/worksheet lama di SQLite artifact
+  **tidak** disalin/diimpor (tidak ada data pengguna produksi yang
+  dipindah); website beralih membaca/menulis lewat function ini pada
+  tahap builder berikutnya. Harga/katalog/pembayaran tidak diubah.
+
 ## Keadaan dan batas yang masih menunggu nobi/data
 
 - Produk Ide Bisnis dan aliran pesanan berada di jalur BETA
