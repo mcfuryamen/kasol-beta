@@ -1,0 +1,1487 @@
+/* Lapisan data web Ide Bisnis (aplikasi mandiri `idebisnis` di
+   kasol-beta, porting dari website artifact ide-bisnis-kasirsolo).
+
+   Semua data produksi hidup di Supabase Control (proyek mcfury):
+   - Katalog + harga: site_content.ide_bisnis_catalog (anon SELECT).
+   - Pembayaran checkout: settings.qris_url + settings.bank_info
+     yang sudah ada di Control (anon SELECT), tidak hardcode.
+   - Login Akun Kasol: daftar lewat Edge Function account-register,
+     masuk lewat Supabase Auth (email sintetis
+     <62xx>@accounts.kasirsolo.local + PIN), profil lewat RPC
+     account_my_profile. Sesi Supabase Auth disimpan browser
+     (supabase-js) dan JWT-nya dipakai ke Edge Functions.
+   - Pesanan / bukti / promo: Edge Function ide-bisnis-orders
+     (validate_promo, create, list, upload_proof, proof_url).
+   - Progress belajar + worksheet: Edge Function
+     ide-bisnis-learning (get_state, save_worksheet,
+     verify_checklist, unverify_checklist). Menyimpan worksheet
+     tidak pernah menandai checklist selesai; hanya
+     verify_checklist (tombol akhir modal detail checklist) yang
+     menandai selesai. Gerbang server: bab 1-2 preview gratis
+     berurutan, bab berbayar hanya pesanan terverifikasi.
+   Website tidak memegang service-role key dan tidak punya database
+   lokal: harga snapshot, pemilik pesanan/progress, potongan promo,
+   dan status ditentukan server dari JWT + Katalog Control. */
+
+import {
+  SUPABASE_ANON_KEY,
+  SUPABASE_CONFIG_ERROR,
+  SUPABASE_URL,
+  supabase,
+  supabaseConfigured,
+} from "./supabase";
+
+export type PackageKey = "blueprint" | "blueprint_app" | "blueprint_app_template";
+export type BundleApp = "kaki5" | "laundry" | "retail" | "rosok";
+export type OrderStatus =
+  | "menunggu_pembayaran"
+  | "menunggu_verifikasi"
+  | "terverifikasi"
+  | "ditolak"
+  | "dibatalkan";
+
+export interface PublicOrder {
+  id: string;
+  /* Kode pesanan pendek untuk ditampilkan; id uuid penuh tetap ada. */
+  orderRef: string;
+  name: string;
+  whatsapp: string;
+  blueprintKey: string;
+  /* Slug website (untuk konten bab), dipetakan dari blueprint_key. */
+  blueprintSlug: string;
+  package: PackageKey;
+  bundleApp: BundleApp | null;
+  /* Snapshot harga katalog Control saat checkout (Rupiah): amount =
+     harga akhir yang dibayar, amountBeforeDiscount = harga sebelum
+     potongan promo, promoDiscount = potongannya (0 tanpa promo).
+     Ketiganya ditentukan server Control, bukan hitungan browser. */
+  amount: number | null;
+  amountBeforeDiscount: number | null;
+  promoCode: string;
+  promoDiscount: number;
+  paymentMethod: "qris" | "transfer_bank" | null;
+  referralCode: string;
+  note: string;
+  status: OrderStatus;
+  createdAt: string;
+  verifiedAt: string | null;
+  /* Bukti bayar privat di bucket `bukti` Control; url adalah signed
+     URL pendek (15 menit) yang hanya diterbitkan server untuk
+     pemilik pesanan. */
+  proof: {
+    fileName: string;
+    contentType: string;
+    uploadedAt: string;
+    url: string | null;
+  } | null;
+}
+
+export interface PublicAccount {
+  name: string;
+  whatsappMasked: string;
+  referralCode: string;
+}
+
+export interface AppState {
+  account: PublicAccount | null;
+  orders: PublicOrder[];
+  /* Pesan jujur bila pesanan Control gagal dibaca; daftar kosong
+     karena gagal baca tidak disamarkan sebagai belum punya
+     pesanan, dan akses belajar tetap terkunci (aman). */
+  ordersError: string | null;
+  /* Sama untuk progress/worksheet dari ide-bisnis-learning. */
+  learningError: string | null;
+  progress: { blueprintSlug: string; itemKey: string; done: boolean }[];
+  worksheet: { blueprintSlug: string; fieldKey: string; value: string }[];
+}
+
+export interface PaymentConfig {
+  reachable: boolean;
+  qris: {
+    available: boolean;
+    imageUrl: string | null;
+    text: string | null;
+    receiverName: string | null;
+  };
+  bankTransfer: {
+    available: boolean;
+    bankName: string | null;
+    accountNumber: string | null;
+    accountName: string | null;
+  };
+}
+
+export interface CatalogPackage {
+  label: string;
+  price: number | null;
+  priceBefore: number | null;
+}
+
+export interface CatalogEntry {
+  key: string;
+  slug: string;
+  websiteSlug: string;
+  name: string;
+  bundleApp: string;
+  chapterCount: number | null;
+  status: string;
+  packages: Record<PackageKey, CatalogPackage>;
+}
+
+export interface CatalogConfig {
+  reachable: boolean;
+  entries: CatalogEntry[];
+}
+
+export interface PromoPreview {
+  promoCode: string;
+  discountType: string;
+  discountValue: number | null;
+  originalAmount: number;
+  discountAmount: number;
+  finalAmount: number;
+}
+
+export interface ProofInput {
+  fileName: string;
+  contentType: "image/jpeg" | "image/png" | "image/webp";
+  dataBase64: string;
+}
+
+/* Penanda "sudah masuk" untuk UI (query key + polling). Bukan token:
+   sesi sebenarnya adalah sesi Supabase Auth di browser, dan
+   getState memvalidasinya ulang ke server setiap kali. */
+export const SESSION_MARKER = "akun-kasol";
+
+const SUPABASE_UNREACHABLE =
+  "Server Akun Kasol lagi nggak bisa dihubungi. Coba lagi sebentar ya.";
+const LOGIN_ERROR = "Nomor WhatsApp atau PIN tidak valid.";
+const SESSION_EXPIRED =
+  "Sesi masukmu sudah berakhir, jadi data akunmu belum bisa dibaca. Keluar lalu masuk lagi sekali ya — sesudah itu pesanan dan progressmu terbaca lagi.";
+const ORIGIN_NOT_ALLOWED =
+  "Alamat web ini belum diizinkan server Akun Kasol/Control (origin belum terdaftar). Hubungi admin KasirSolo ya.";
+const PROMO_INVALID_MESSAGE =
+  "Kode promo tidak bisa dipakai untuk pesanan ini. Periksa lagi kodenya, atau lanjut tanpa kode promo ya.";
+
+/** 08xx / 8xx / +62xx → 62xx; null bila tidak masuk akal sebagai nomor WA. */
+function normWa(input: string): string | null {
+  let v = input.replace(/\D/g, "");
+  if (v.startsWith("0")) v = `62${v.slice(1)}`;
+  else if (v.startsWith("8")) v = `62${v}`;
+  if (!/^62\d{8,13}$/.test(v)) return null;
+  return v;
+}
+
+function maskWa(wa: string): string {
+  const d = wa.replace(/\D/g, "");
+  return d.length > 7 ? `${d.slice(0, 5)}••••${d.slice(-3)}` : "••••";
+}
+
+function strField(data: Record<string, unknown>, key: string): string {
+  const value = data[key];
+  return typeof value === "string" ? value : "";
+}
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+function nullText(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed ? trimmed : null;
+}
+
+function priceOrNull(value: unknown): number | null {
+  if (typeof value === "number" && Number.isFinite(value) && value >= 0) {
+    return Math.round(value);
+  }
+  if (typeof value === "string" && value.trim()) {
+    const n = Number(value);
+    if (Number.isFinite(n) && n >= 0) return Math.round(n);
+  }
+  return null;
+}
+
+/** POST JSON ke Supabase; data selalu objek ({} bila badan bukan JSON). */
+async function supabasePost(
+  path: string,
+  body: Record<string, unknown>,
+  bearer?: string,
+  timeoutMs = 15000,
+): Promise<{ status: number; data: Record<string, unknown> }> {
+  if (!supabaseConfigured) throw new Error(SUPABASE_CONFIG_ERROR);
+  let res: Response;
+  try {
+    res = await fetch(`${SUPABASE_URL}${path}`, {
+      method: "POST",
+      headers: {
+        apikey: SUPABASE_ANON_KEY,
+        Authorization: `Bearer ${bearer ?? SUPABASE_ANON_KEY}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch {
+    throw new Error(SUPABASE_UNREACHABLE);
+  }
+  const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  return { status: res.status, data };
+}
+
+async function supabaseGetRows(path: string): Promise<unknown[] | null> {
+  if (!supabaseConfigured) return null;
+  let res: Response;
+  try {
+    res = await fetch(`${SUPABASE_URL}${path}`, {
+      headers: {
+        apikey: SUPABASE_ANON_KEY,
+        Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+      },
+      signal: AbortSignal.timeout(15000),
+    });
+  } catch {
+    return null;
+  }
+  if (!res.ok) return null;
+  const rows = (await res.json().catch(() => null)) as unknown;
+  return Array.isArray(rows) ? rows : null;
+}
+
+/* Katalog Ide Bisnis Control: site_content.ide_bisnis_catalog
+   (kontrak control/docs/13-ide-bisnis-catalog.md). Harga snapshot
+   pesanan diambil dari sini saat checkout — tidak ada harga
+   hardcode di website. Slug katalog Control sebagian beda dari slug
+   website (mis. kopi-gerobakan vs kopi-gerobak), jadi pemetaan
+   kunci kanonik <-> slug website eksplisit per blueprint. */
+const BLUEPRINT_CONTROL: Record<
+  string,
+  { key: string; catalogSlug: string; bundleApp: BundleApp }
+> = {
+  "snack-box-rumahan": { key: "IB-SNACK-BOX", catalogSlug: "snack-box-rumahan", bundleApp: "kaki5" },
+  "dimsum-frozen": { key: "IB-DIMSUM-FROZEN", catalogSlug: "dimsum-frozen", bundleApp: "kaki5" },
+  "kopi-gerobak": { key: "IB-KOPI-GEROBAKAN", catalogSlug: "kopi-gerobakan", bundleApp: "kaki5" },
+  "laundry-kiloan": { key: "IB-LAUNDRY-KILOAN", catalogSlug: "laundry-kiloan", bundleApp: "laundry" },
+  "toko-kelontong": { key: "IB-TOKO-KELONTONG", catalogSlug: "toko-kelontong-modern", bundleApp: "retail" },
+  "rosok-lapak": { key: "IB-AGEN-ROSOK", catalogSlug: "agen-rosok", bundleApp: "rosok" },
+};
+const WEBSITE_SLUG_BY_KEY: Record<string, string> = Object.fromEntries(
+  Object.entries(BLUEPRINT_CONTROL).map(([slug, entry]) => [entry.key, slug]),
+);
+
+function parseCatalogEntry(value: unknown): CatalogEntry | null {
+  const row = asRecord(value);
+  const key = nullText(row.key);
+  if (!key || !WEBSITE_SLUG_BY_KEY[key]) return null;
+  const packagesRaw = asRecord(row.packages);
+  const packages = {} as Record<PackageKey, CatalogPackage>;
+  for (const pkg of ["blueprint", "blueprint_app", "blueprint_app_template"] as const) {
+    const raw = asRecord(packagesRaw[pkg]);
+    packages[pkg] = {
+      label: nullText(raw.label) ?? pkg,
+      price: priceOrNull(raw.price),
+      priceBefore: priceOrNull(raw.priceBefore),
+    };
+  }
+  return {
+    key,
+    slug: nullText(row.slug) ?? "",
+    websiteSlug: WEBSITE_SLUG_BY_KEY[key] as string,
+    name: nullText(row.name) ?? key,
+    bundleApp: nullText(row.bundleApp) ?? "",
+    chapterCount:
+      typeof row.chapterCount === "number" && row.chapterCount > 0
+        ? Math.round(row.chapterCount)
+        : null,
+    status: nullText(row.status) ?? "draft",
+    packages,
+  };
+}
+
+async function fetchCatalog(): Promise<CatalogConfig> {
+  const rows = await supabaseGetRows(
+    "/rest/v1/site_content?select=key,value&key=eq.ide_bisnis_catalog",
+  );
+  if (!rows) return { reachable: false, entries: [] };
+  const first = asRecord(rows[0]);
+  let value: unknown = first.value;
+  if (typeof value === "string") {
+    try {
+      value = JSON.parse(value) as unknown;
+    } catch {
+      value = [];
+    }
+  }
+  const entries = Array.isArray(value)
+    ? value
+        .map(parseCatalogEntry)
+        .filter((entry): entry is CatalogEntry => entry !== null)
+    : [];
+  return { reachable: true, entries };
+}
+
+/* Metode pembayaran checkout memakai data pembayaran Control yang
+   SUDAH ADA di tabel public.settings Supabase Control: qris_url =
+   { url } gambar QRIS dan bank_info = { bank, account_number,
+   account_name } — dibaca anon SELECT. Tidak ada data pembayaran
+   baru dan QRIS/nomor rekening TIDAK hardcode: bila baris settings
+   kosong/belum lengkap, metode itu tampil belum tersedia dan
+   ditolak saat membuat pesanan. */
+function emptyPayment(reachable: boolean): PaymentConfig {
+  return {
+    reachable,
+    qris: { available: false, imageUrl: null, text: null, receiverName: null },
+    bankTransfer: {
+      available: false,
+      bankName: null,
+      accountNumber: null,
+      accountName: null,
+    },
+  };
+}
+
+function settingValue(value: unknown): Record<string, unknown> {
+  if (typeof value === "string") {
+    try {
+      return asRecord(JSON.parse(value) as unknown);
+    } catch {
+      return {};
+    }
+  }
+  return asRecord(value);
+}
+
+async function fetchPaymentConfig(): Promise<PaymentConfig> {
+  const rows = await supabaseGetRows(
+    "/rest/v1/settings?key=in.(qris_url,bank_info)&select=key,value",
+  );
+  if (!rows) return emptyPayment(false);
+  const byKey = new Map<string, Record<string, unknown>>();
+  for (const row of rows) {
+    const record = asRecord(row);
+    if (typeof record.key === "string") byKey.set(record.key, settingValue(record.value));
+  }
+  const imageUrlRaw = nullText(byKey.get("qris_url")?.url);
+  const imageUrl =
+    imageUrlRaw && /^https:\/\//i.test(imageUrlRaw) ? imageUrlRaw : null;
+  const bank = byKey.get("bank_info") ?? {};
+  const bankName = nullText(bank.bank);
+  const accountNumber = nullText(
+    typeof bank.account_number === "number"
+      ? String(bank.account_number)
+      : bank.account_number,
+  );
+  const accountName = nullText(bank.account_name);
+  const bankAvailable = !!bankName && !!accountNumber && !!accountName;
+  return {
+    reachable: true,
+    // Data sebagian (belum lengkap) tidak ditampilkan sama sekali.
+    // Nama penerima QRIS tidak ada di settings, jadi tidak dikarang.
+    qris: imageUrl
+      ? { available: true, imageUrl, text: null, receiverName: null }
+      : { available: false, imageUrl: null, text: null, receiverName: null },
+    bankTransfer: bankAvailable
+      ? { available: true, bankName, accountNumber, accountName }
+      : { available: false, bankName: null, accountNumber: null, accountName: null },
+  };
+}
+
+/**
+ * Entri katalog + harga paket yang wajib bisa dibeli (status tampil,
+ * harga terisi) — pra-cek yang sama untuk checkout dan cek kode
+ * promo. Harga akhir + potongan tetap ditentukan Edge Function.
+ */
+async function requireCatalogPrice(
+  blueprintKey: string,
+  pkg: PackageKey,
+): Promise<{ entry: CatalogEntry; amount: number }> {
+  const catalog = await fetchCatalog();
+  if (!catalog.reachable) {
+    throw new Error("Katalog Control lagi nggak bisa dibaca. Coba lagi sebentar ya.");
+  }
+  const entry = catalog.entries.find((e) => e.key === blueprintKey);
+  if (!entry || entry.status !== "tampil") {
+    throw new Error(
+      "Blueprint ini belum ditampilkan untuk dijual di Katalog Control. Coba lagi nanti ya.",
+    );
+  }
+  const amount = entry.packages[pkg].price;
+  if (amount === null) {
+    throw new Error(
+      "Harga paket ini belum diisi admin di Katalog Control, jadi belum bisa checkout. Pilih paket lain atau coba lagi nanti ya.",
+    );
+  }
+  return { entry, amount };
+}
+
+/* Panggilan Edge Function Supabase Control dengan JWT sesi Akun
+   Kasol browser ini: POST /functions/v1/<nama>, header apikey anon +
+   Authorization Bearer <JWT>. Sekali 401 (JWT kedaluwarsa di tengah
+   jalan) -> refresh sesi Supabase Auth lalu ulangi sekali. */
+class EdgeFunctionError extends Error {
+  readonly status: number;
+  readonly code: string;
+  readonly data: Record<string, unknown>;
+  constructor(status: number, data: Record<string, unknown>, message: string) {
+    super(message);
+    this.status = status;
+    this.code = strField(data, "code");
+    this.data = data;
+  }
+}
+
+async function edgeFunctionPost(
+  name: string,
+  jwt: string,
+  body: Record<string, unknown>,
+  timeoutMs: number,
+): Promise<{ status: number; data: Record<string, unknown> }> {
+  let res: Response;
+  try {
+    res = await fetch(`${SUPABASE_URL}/functions/v1/${name}`, {
+      method: "POST",
+      headers: {
+        apikey: SUPABASE_ANON_KEY,
+        Authorization: `Bearer ${jwt}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch {
+    throw new Error(
+      "Server Control lagi nggak bisa dihubungi. Coba lagi sebentar ya.",
+    );
+  }
+  const data = asRecord(await res.json().catch(() => null));
+  return { status: res.status, data };
+}
+
+async function callEdgeFunction(
+  name: "ide-bisnis-orders" | "ide-bisnis-learning",
+  body: Record<string, unknown>,
+  mapError: (code: string, data: Record<string, unknown>) => string,
+  timeoutMs = 20000,
+): Promise<Record<string, unknown>> {
+  if (!supabaseConfigured) throw new Error(SUPABASE_CONFIG_ERROR);
+  const { data: sessionData } = await supabase.auth.getSession();
+  const jwt = sessionData.session?.access_token;
+  if (!jwt) throw new Error(SESSION_EXPIRED);
+  let result = await edgeFunctionPost(name, jwt, body, timeoutMs);
+  if (result.status === 401) {
+    const { data: refreshed } = await supabase.auth.refreshSession();
+    const nextJwt = refreshed.session?.access_token;
+    if (nextJwt && nextJwt !== jwt) {
+      result = await edgeFunctionPost(name, nextJwt, body, timeoutMs);
+    }
+  }
+  if (result.status < 200 || result.status >= 300 || result.data.ok === false) {
+    throw new EdgeFunctionError(
+      result.status,
+      result.data,
+      mapError(strField(result.data, "code"), result.data),
+    );
+  }
+  return result.data;
+}
+
+/* Kode gagal ide-bisnis-orders -> pesan pengguna. Kode promo yang
+   tidak bisa dipakai selalu generik: alasan persisnya sengaja tidak
+   dibocorkan ke pembeli. Kode tak dikenal tidak ditampilkan mentah. */
+function ordersErrorMessage(code: string, fallback: string): string {
+  switch (code) {
+    case "not_signed_in":
+    case "no_session":
+    case "unauthorized":
+    case "invalid_jwt":
+    case "identity_not_found":
+      return SESSION_EXPIRED;
+    case "origin_not_allowed":
+      return ORIGIN_NOT_ALLOWED;
+    case "invalid_blueprint":
+    case "blueprint_not_found":
+      return "Blueprint ini tidak dikenal di Katalog Control.";
+    case "blueprint_not_available":
+    case "not_available":
+    case "blueprint_not_shown":
+    case "draft":
+      return "Blueprint ini belum ditampilkan untuk dijual di Katalog Control. Coba lagi nanti ya.";
+    case "invalid_package":
+    case "package_not_available":
+    case "price_not_set":
+      return "Harga paket ini belum diisi admin di Katalog Control, jadi belum bisa checkout. Pilih paket lain atau coba lagi nanti ya.";
+    case "invalid_payment_method":
+      return "Metode pembayaran ini belum tersedia di Control. Pilih metode lain ya.";
+    case "promo_invalid":
+    case "invalid_promo":
+    case "promo_not_found":
+    case "promo_expired":
+    case "promo_exhausted":
+      return PROMO_INVALID_MESSAGE;
+    case "order_not_found":
+    case "not_found":
+      return "Pengajuan tidak ditemukan di akunmu.";
+    case "already_verified":
+      return "Pembayaran pengajuan ini sudah terverifikasi.";
+    case "not_uploadable":
+      return "Bukti bayar pengajuan ini sudah tidak bisa diganti.";
+    case "order_cancelled":
+    case "cancelled":
+      return "Pesanan ini sudah dibatalkan, bukti baru tidak bisa diupload.";
+    case "proof_too_large":
+    case "file_too_large":
+      return "Bukti bayar maks 5 MB. Kecilkan dulu gambarnya ya.";
+    case "invalid_proof":
+    case "proof_invalid":
+    case "unsupported_proof_type":
+      return "Bukti bayar harus gambar JPG, PNG, atau WebP.";
+    case "rate_limited":
+      return "Terlalu banyak percobaan. Tunggu sebentar lalu coba lagi ya.";
+    default:
+      return fallback;
+  }
+}
+
+/* Kode gagal ide-bisnis-learning -> pesan pengguna, mengikuti
+   kontrak gerbang server (bab gratis berurutan, bab berbayar hanya
+   pesanan terverifikasi, data inti worksheet wajib penuh). */
+function learningErrorMessage(
+  code: string,
+  data: Record<string, unknown>,
+  fallback: string,
+): string {
+  switch (code) {
+    case "not_signed_in":
+    case "no_session":
+    case "unauthorized":
+    case "invalid_jwt":
+    case "identity_not_found":
+      return SESSION_EXPIRED;
+    case "origin_not_allowed":
+      return ORIGIN_NOT_ALLOWED;
+    case "not_owned":
+      return "Bab ini bagian blueprint berbayar. Aksesnya terbuka sesudah pembayaranmu terverifikasi admin di Control ya.";
+    case "checklist_locked": {
+      const prereq =
+        typeof data.prerequisite_chapter === "number"
+          ? data.prerequisite_chapter
+          : null;
+      return prereq
+        ? `Checklist Bab ${prereq} belum penuh terverifikasi. Selesaikan dulu semua checklist Bab ${prereq} lewat detail checklist-nya, baru lanjut ke bab berikutnya.`
+        : "Checklist bab sebelumnya belum penuh terverifikasi. Selesaikan dulu bab sebelumnya, baru lanjut ya.";
+    }
+    case "worksheet_incomplete":
+      return "Data inti checklist ini belum penuh. Lengkapi kolom bertanda * di detail checklist dulu, baru verifikasi selesai.";
+    case "worksheet_not_available":
+      return "Worksheet interaktif baru tersedia untuk Snack Box Rumahan.";
+    case "invalid_request":
+    case "invalid_body":
+      return "Data checklist tidak valid. Muat ulang halaman lalu coba lagi ya.";
+    case "body_too_large":
+      return "Isian terlalu besar untuk disimpan sekaligus. Kecilkan dulu isianmu ya.";
+    case "rate_limited":
+      return "Terlalu banyak percobaan. Tunggu sebentar lalu coba lagi ya.";
+    default:
+      return fallback;
+  }
+}
+
+interface KasolProfile {
+  gid: string;
+  name: string;
+  wa: string;
+  referralCode: string;
+}
+
+/* Profil Akun Kasol dari RPC account_my_profile (JWT sesi). Retry
+   sekali bila 401 sesaat ("JWT issued at future", pola mitra). */
+async function fetchKasolProfile(accessToken: string): Promise<KasolProfile> {
+  let profile = await supabasePost("/rest/v1/rpc/account_my_profile", {}, accessToken);
+  if (profile.status === 401) {
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    profile = await supabasePost("/rest/v1/rpc/account_my_profile", {}, accessToken);
+  }
+  if (profile.data.ok !== true) {
+    const code = strField(profile.data, "code");
+    if (code === "identity_not_found" || code === "not_signed_in") {
+      throw new Error("Akun ini belum terhubung ke Akun Kasol. Hubungi admin KasirSolo ya.");
+    }
+    throw new Error(SUPABASE_UNREACHABLE);
+  }
+  const mitra = profile.data.mitra;
+  let referralCode =
+    mitra && typeof mitra === "object"
+      ? strField(mitra as Record<string, unknown>, "code")
+      : "";
+  if (!referralCode) {
+    // Kode referal otomatis tiap akun; RPC idempoten, non-fatal.
+    const ensured = await supabasePost(
+      "/rest/v1/rpc/account_ensure_referral",
+      {},
+      accessToken,
+    ).catch(() => null);
+    if (ensured?.data.ok === true) referralCode = strField(ensured.data, "code");
+  }
+  return {
+    gid: strField(profile.data, "gid"),
+    name: strField(profile.data, "nama").trim() || "Akun Kasol",
+    wa: normWa(strField(profile.data, "wa")) ?? "",
+    referralCode,
+  };
+}
+
+/* Cache profil per pengguna sesi supaya polling status pesanan
+   tidak memanggil RPC profil tiap 30 detik. */
+let profileCache: { userId: string; profile: KasolProfile } | null = null;
+
+async function currentProfile(): Promise<KasolProfile | null> {
+  const { data } = await supabase.auth.getSession();
+  const session = data.session;
+  if (!session) {
+    profileCache = null;
+    return null;
+  }
+  if (profileCache && profileCache.userId === session.user.id) {
+    return profileCache.profile;
+  }
+  const profile = await fetchKasolProfile(session.access_token);
+  profileCache = { userId: session.user.id, profile };
+  return profile;
+}
+
+/** Masuk Supabase Auth WA + PIN lalu ambil profil Akun Kasol. */
+async function kasolLogin(wa: string, pin: string): Promise<KasolProfile> {
+  if (!supabaseConfigured) throw new Error(SUPABASE_CONFIG_ERROR);
+  const { data, error } = await supabase.auth.signInWithPassword({
+    email: `${wa}@accounts.kasirsolo.local`,
+    password: pin,
+  });
+  if (error || !data.session) {
+    const status = error?.status ?? 0;
+    if (status === 429) {
+      throw new Error("Terlalu banyak percobaan masuk. Tunggu sebentar lalu coba lagi ya.");
+    }
+    if (status === 400 || status === 401 || status === 422) {
+      throw new Error(LOGIN_ERROR);
+    }
+    throw new Error(SUPABASE_UNREACHABLE);
+  }
+  try {
+    const profile = await fetchKasolProfile(data.session.access_token);
+    if (!profile.wa) profile.wa = wa;
+    profileCache = { userId: data.session.user.id, profile };
+    return profile;
+  } catch (e) {
+    // Sesi Auth tanpa profil Akun Kasol tidak ditinggalkan menggantung.
+    await supabase.auth.signOut({ scope: "local" }).catch(() => null);
+    profileCache = null;
+    throw e;
+  }
+}
+
+function publicAccount(profile: KasolProfile): PublicAccount {
+  return {
+    name: profile.name,
+    whatsappMasked: maskWa(profile.wa),
+    referralCode: profile.referralCode,
+  };
+}
+
+/* Upload bukti bayar: gambar screenshot/foto struk saja, maks 5 MB.
+   Bytes dikirim base64 ke Edge Function; tipe diverifikasi dari
+   magic bytes di sini sebelum diteruskan, dan Edge Function
+   memverifikasinya lagi sebelum masuk bucket privat `bukti`. */
+const PROOF_MAX_BYTES = 5 * 1024 * 1024;
+
+function validateProof(input: ProofInput): void {
+  let binary: string;
+  try {
+    binary = atob(input.dataBase64);
+  } catch {
+    throw new Error("File bukti bayar nggak terbaca. Coba pilih file lain ya.");
+  }
+  if (binary.length === 0 || binary.length > PROOF_MAX_BYTES) {
+    throw new Error("Bukti bayar maks 5 MB. Kecilkan dulu gambarnya ya.");
+  }
+  const b = (i: number) => binary.charCodeAt(i);
+  const isJpeg = b(0) === 0xff && b(1) === 0xd8 && b(2) === 0xff;
+  const isPng = b(0) === 0x89 && b(1) === 0x50 && b(2) === 0x4e && b(3) === 0x47;
+  const isWebp =
+    b(0) === 0x52 && b(1) === 0x49 && b(2) === 0x46 && b(3) === 0x46 &&
+    b(8) === 0x57 && b(9) === 0x45 && b(10) === 0x42 && b(11) === 0x50;
+  const matches =
+    (input.contentType === "image/jpeg" && isJpeg) ||
+    (input.contentType === "image/png" && isPng) ||
+    (input.contentType === "image/webp" && isWebp);
+  if (!matches) {
+    throw new Error("Bukti bayar harus gambar JPG, PNG, atau WebP.");
+  }
+}
+
+const ORDER_STATUSES: OrderStatus[] = [
+  "menunggu_pembayaran",
+  "menunggu_verifikasi",
+  "terverifikasi",
+  "ditolak",
+  "dibatalkan",
+];
+
+function orderStatusOrNull(value: unknown): OrderStatus | null {
+  return typeof value === "string" &&
+    (ORDER_STATUSES as string[]).includes(value)
+    ? (value as OrderStatus)
+    : null;
+}
+
+/* Baris pesanan dari Edge Function -> bentuk publik untuk pembeli
+   pemiliknya. proof_path/global_identity_id tidak ditampilkan.
+   Status tak dikenal tidak pernah membuka akses belajar: hanya
+   "terverifikasi" persis yang membuka. */
+function parseEdgeOrder(
+  value: unknown,
+  account: KasolProfile,
+  fallback: Partial<{
+    blueprintKey: string;
+    packageKey: PackageKey;
+    bundleApp: BundleApp | null;
+    amount: number | null;
+    amountBeforeDiscount: number | null;
+    promoCode: string;
+    promoDiscount: number;
+    paymentMethod: PublicOrder["paymentMethod"];
+    referralCode: string;
+    note: string;
+    status: OrderStatus;
+  }> = {},
+): PublicOrder | null {
+  const row = asRecord(value);
+  const id = nullText(row.id) ?? nullText(row.order_id) ?? nullText(row.orderId);
+  const blueprintKey =
+    nullText(row.blueprint_key) ??
+    nullText(row.blueprintKey) ??
+    fallback.blueprintKey ??
+    "";
+  const blueprintSlug =
+    WEBSITE_SLUG_BY_KEY[blueprintKey] ??
+    nullText(row.blueprint_slug) ??
+    nullText(row.blueprintSlug) ??
+    "";
+  if (!id || !blueprintSlug) return null;
+  const packageRaw = nullText(row.package_key) ?? nullText(row.packageKey) ?? nullText(row.package);
+  const packageKey: PackageKey =
+    packageRaw === "blueprint_app" || packageRaw === "blueprint_app_template"
+      ? packageRaw
+      : packageRaw === "blueprint"
+        ? "blueprint"
+        : (fallback.packageKey ?? "blueprint");
+  const bundleRaw = nullText(row.bundle_app) ?? nullText(row.bundleApp);
+  const bundleApp: BundleApp | null =
+    bundleRaw === "kaki5" ||
+    bundleRaw === "laundry" ||
+    bundleRaw === "retail" ||
+    bundleRaw === "rosok"
+      ? bundleRaw
+      : (fallback.bundleApp ?? null);
+  const methodRaw =
+    nullText(row.payment_method) ?? nullText(row.paymentMethod);
+  const paymentMethod: PublicOrder["paymentMethod"] =
+    methodRaw === "qris"
+      ? "qris"
+      : methodRaw === "transfer_bank" || methodRaw === "transfer"
+        ? "transfer_bank"
+        : (fallback.paymentMethod ?? null);
+  const createdAt =
+    nullText(row.created_at) ?? nullText(row.createdAt) ?? new Date().toISOString();
+  const proofRaw = asRecord(row.proof);
+  const proofPath =
+    nullText(row.proof_path) ?? nullText(row.proofPath) ?? nullText(proofRaw.path);
+  const proofUploadedAt =
+    nullText(row.proof_uploaded_at) ??
+    nullText(row.proofUploadedAt) ??
+    nullText(proofRaw.uploaded_at) ??
+    nullText(proofRaw.uploadedAt);
+  const hasProof =
+    !!proofPath ||
+    !!proofUploadedAt ||
+    row.has_proof === true ||
+    row.hasProof === true ||
+    Object.keys(proofRaw).length > 0;
+  const proofUrl =
+    nullText(row.proof_url) ??
+    nullText(row.proofUrl) ??
+    nullText(proofRaw.url) ??
+    nullText(proofRaw.signed_url) ??
+    nullText(proofRaw.signedUrl);
+  const ext =
+    proofPath?.split(".").pop()?.toLowerCase() ??
+    nullText(proofRaw.file_name)?.split(".").pop()?.toLowerCase() ??
+    "";
+  const amount = priceOrNull(row.amount) ?? fallback.amount ?? null;
+  const amountBeforeDiscount =
+    priceOrNull(row.amount_before_discount) ??
+    priceOrNull(row.amountBeforeDiscount) ??
+    fallback.amountBeforeDiscount ??
+    amount;
+  const promoDiscount =
+    priceOrNull(row.promo_discount) ??
+    priceOrNull(row.promoDiscount) ??
+    priceOrNull(row.discount_amount) ??
+    (amount !== null && amountBeforeDiscount !== null
+      ? Math.max(0, amountBeforeDiscount - amount)
+      : (fallback.promoDiscount ?? 0));
+  return {
+    id,
+    orderRef:
+      nullText(row.order_ref) ??
+      nullText(row.orderRef) ??
+      `IB-${id.replace(/-/g, "").slice(0, 8).toUpperCase()}`,
+    name: nullText(row.buyer_name) ?? nullText(row.buyerName) ?? account.name,
+    whatsapp: maskWa(
+      nullText(row.buyer_wa) ?? nullText(row.buyerWa) ?? account.wa,
+    ),
+    blueprintKey,
+    blueprintSlug,
+    package: packageKey,
+    bundleApp,
+    amount,
+    amountBeforeDiscount,
+    promoCode:
+      nullText(row.promo_code) ??
+      nullText(row.promoCode) ??
+      fallback.promoCode ??
+      "",
+    promoDiscount,
+    paymentMethod,
+    referralCode:
+      nullText(row.referral_code) ??
+      nullText(row.referralCode) ??
+      fallback.referralCode ??
+      "",
+    note: nullText(row.note) ?? fallback.note ?? "",
+    status:
+      orderStatusOrNull(row.status) ?? fallback.status ?? "menunggu_pembayaran",
+    createdAt,
+    verifiedAt: nullText(row.verified_at) ?? nullText(row.verifiedAt),
+    proof: hasProof
+      ? {
+          fileName:
+            nullText(proofRaw.file_name) ??
+            nullText(proofRaw.fileName) ??
+            `bukti-bayar.${ext || "jpg"}`,
+          contentType:
+            nullText(proofRaw.content_type) ??
+            nullText(proofRaw.contentType) ??
+            (ext === "png"
+              ? "image/png"
+              : ext === "webp"
+                ? "image/webp"
+                : "image/jpeg"),
+          uploadedAt: proofUploadedAt ?? createdAt,
+          url: proofUrl,
+        }
+      : null,
+  };
+}
+
+/** Ambil objek pesanan dari respons Edge Function ({order} atau datar). */
+function edgeOrderRecord(data: Record<string, unknown>): unknown {
+  if (data.order && typeof data.order === "object") return data.order;
+  if (data.data && typeof data.data === "object" && !Array.isArray(data.data)) {
+    return data.data;
+  }
+  return data;
+}
+
+/* Cache signed URL bukti per pesanan: getState dipolling 30 detik,
+   jadi proof_url tidak perlu dipanggil ulang selama URL sebelumnya
+   masih segar. */
+const proofUrlCache = new Map<string, { url: string; expiresAt: number }>();
+
+async function fetchProofUrl(orderId: string): Promise<string | null> {
+  const cached = proofUrlCache.get(orderId);
+  if (cached && cached.expiresAt > Date.now()) return cached.url;
+  try {
+    const data = await callEdgeFunction(
+      "ide-bisnis-orders",
+      { action: "proof_url", order_id: orderId },
+      (code) =>
+        ordersErrorMessage(
+          code,
+          "Bukti bayar lagi nggak bisa dibuka. Coba lagi sebentar ya.",
+        ),
+    );
+    const url =
+      nullText(data.url) ??
+      nullText(data.signed_url) ??
+      nullText(data.signedUrl) ??
+      nullText(data.proof_url) ??
+      nullText(asRecord(data.proof).url);
+    if (url) {
+      proofUrlCache.set(orderId, { url, expiresAt: Date.now() + 10 * 60_000 });
+    }
+    return url;
+  } catch {
+    // URL bukti gagal diambil tidak menggagalkan daftar pesanan.
+    return null;
+  }
+}
+
+/* Kode promo dinormalkan sama seperti Edge Function Control:
+   trim + huruf besar, maks 32 karakter. */
+function normalizePromoCode(value: string): string {
+  return value.trim().toUpperCase().slice(0, 32);
+}
+
+export const api = {
+  /* Akun yang sedang masuk (sesi Supabase Auth browser) + pesanan
+     miliknya dari ide-bisnis-orders + progress/worksheet dari
+     ide-bisnis-learning. Tanpa login tidak ada data pembeli yang
+     dikirim sama sekali. */
+  async getState(_args: { sessionToken?: string } = {}): Promise<AppState> {
+    void _args;
+    const empty: AppState = {
+      account: null,
+      orders: [],
+      ordersError: null,
+      learningError: null,
+      progress: [],
+      worksheet: [],
+    };
+    if (!supabaseConfigured) return empty;
+    let profile: KasolProfile | null;
+    try {
+      profile = await currentProfile();
+    } catch {
+      // Sesi ada tapi profil gagal dibaca: UI kembali ke belum masuk
+      // dan pengguna masuk ulang, bukan data setengah tampil.
+      return empty;
+    }
+    if (!profile) return empty;
+
+    let orders: PublicOrder[] = [];
+    let ordersError: string | null = null;
+    let progress: AppState["progress"] = [];
+    let worksheet: AppState["worksheet"] = [];
+    let learningError: string | null = null;
+
+    const [ordersResult, learningResult] = await Promise.allSettled([
+      callEdgeFunction(
+        "ide-bisnis-orders",
+        { action: "list" },
+        (code) =>
+          ordersErrorMessage(
+            code,
+            "Pesananmu lagi nggak bisa dibaca dari Control. Coba lagi sebentar ya.",
+          ),
+      ),
+      callEdgeFunction(
+        "ide-bisnis-learning",
+        { action: "get_state" },
+        (code, data) =>
+          learningErrorMessage(
+            code,
+            data,
+            "Progress belajarmu lagi nggak bisa dibaca dari Control. Coba lagi sebentar ya.",
+          ),
+      ),
+    ]);
+
+    if (ordersResult.status === "fulfilled") {
+      const data = ordersResult.value;
+      const rows = Array.isArray(data.orders)
+        ? data.orders
+        : Array.isArray(data.data)
+          ? data.data
+          : [];
+      orders = rows
+        .map((row) => parseEdgeOrder(row, profile))
+        .filter((order): order is PublicOrder => order !== null)
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      orders = await Promise.all(
+        orders.map(async (order) => {
+          if (!order.proof || order.proof.url) return order;
+          const url = await fetchProofUrl(order.id);
+          return url ? { ...order, proof: { ...order.proof, url } } : order;
+        }),
+      );
+    } else {
+      ordersError =
+        ordersResult.reason instanceof Error
+          ? ordersResult.reason.message
+          : "Pesananmu lagi nggak bisa dibaca dari Control. Coba lagi sebentar ya.";
+    }
+
+    if (learningResult.status === "fulfilled") {
+      const data = learningResult.value;
+      const progressRows = Array.isArray(data.progress) ? data.progress : [];
+      progress = progressRows
+        .map((value) => {
+          const row = asRecord(value);
+          const blueprintSlug =
+            nullText(row.website_slug) ??
+            WEBSITE_SLUG_BY_KEY[nullText(row.blueprint_key) ?? ""] ??
+            nullText(row.blueprint_slug) ??
+            "";
+          const itemKey = nullText(row.item_key) ?? "";
+          if (!blueprintSlug || !itemKey) return null;
+          return { blueprintSlug, itemKey, done: row.done === true };
+        })
+        .filter(
+          (row): row is AppState["progress"][number] => row !== null,
+        );
+      const worksheetRows = Array.isArray(data.worksheet) ? data.worksheet : [];
+      worksheet = worksheetRows
+        .map((value) => {
+          const row = asRecord(value);
+          const blueprintSlug =
+            nullText(row.website_slug) ??
+            WEBSITE_SLUG_BY_KEY[nullText(row.blueprint_key) ?? ""] ??
+            nullText(row.blueprint_slug) ??
+            "";
+          const fieldKey = nullText(row.field_key) ?? "";
+          if (!blueprintSlug || !fieldKey) return null;
+          return {
+            blueprintSlug,
+            fieldKey,
+            value: typeof row.value === "string" ? row.value : "",
+          };
+        })
+        .filter(
+          (row): row is AppState["worksheet"][number] => row !== null,
+        );
+    } else {
+      learningError =
+        learningResult.reason instanceof Error
+          ? learningResult.reason.message
+          : "Progress belajarmu lagi nggak bisa dibaca dari Control. Coba lagi sebentar ya.";
+    }
+
+    return {
+      account: publicAccount(profile),
+      orders,
+      ordersError,
+      learningError,
+      progress,
+      worksheet,
+    };
+  },
+
+  /* Daftar Akun Kasol baru (account-register) lalu langsung masuk;
+     akun yang sama berlaku di kaki5/mitra. */
+  async registerAccount(args: {
+    name: string;
+    whatsapp: string;
+    pin: string;
+  }): Promise<{ token: string; account: PublicAccount }> {
+    const name = args.name.trim();
+    if (name.length < 2 || name.length > 80) {
+      throw new Error("Nama minimal 2 huruf.");
+    }
+    const wa = normWa(args.whatsapp);
+    if (!wa) throw new Error("Nomor WhatsApp nggak valid.");
+    if (!/^\d{6}$/.test(args.pin.trim())) {
+      throw new Error("PIN Akun Kasol 6 digit angka.");
+    }
+    const registered = await supabasePost("/functions/v1/account-register", {
+      wa,
+      pin: args.pin.trim(),
+      nama: name,
+    });
+    if (registered.data.ok !== true) {
+      const code = strField(registered.data, "code");
+      if (code === "already_registered" || code === "auth_rejected") {
+        throw new Error("Nomor ini sudah punya Akun Kasol. Coba masuk ya.");
+      }
+      if (code === "origin_not_allowed") throw new Error(ORIGIN_NOT_ALLOWED);
+      if (code === "rate_limited") {
+        throw new Error(
+          "Terlalu banyak percobaan daftar. Tunggu beberapa menit lalu coba lagi ya.",
+        );
+      }
+      if (code === "invalid_wa") throw new Error("Nomor WhatsApp nggak valid.");
+      if (code === "invalid_nama") throw new Error("Nama minimal 2 huruf.");
+      if (code === "invalid_pin") throw new Error("PIN Akun Kasol 6 digit angka.");
+      throw new Error("Pendaftaran gagal. Coba lagi sebentar.");
+    }
+    let profile: KasolProfile;
+    try {
+      profile = await kasolLogin(wa, args.pin.trim());
+    } catch {
+      throw new Error(
+        "Akun Kasol berhasil dibuat, tapi masuk otomatis gagal. Coba masuk manual ya.",
+      );
+    }
+    if (!profile.referralCode) {
+      profile.referralCode = strField(registered.data, "referral_code");
+    }
+    return { token: SESSION_MARKER, account: publicAccount(profile) };
+  },
+
+  async loginAccount(args: {
+    whatsapp: string;
+    pin: string;
+  }): Promise<{ token: string; account: PublicAccount }> {
+    const wa = normWa(args.whatsapp);
+    if (!wa) throw new Error(LOGIN_ERROR);
+    if (!/^\d{6,12}$/.test(args.pin.trim())) {
+      throw new Error("PIN Akun Kasol minimal 6 digit angka.");
+    }
+    const profile = await kasolLogin(wa, args.pin.trim());
+    return { token: SESSION_MARKER, account: publicAccount(profile) };
+  },
+
+  /* Keluar di perangkat ini saja (scope local): sesi perangkat
+     lain tetap hidup. */
+  async logoutAccount(
+    _args: { sessionToken?: string } = {},
+  ): Promise<{ ok: boolean }> {
+    void _args;
+    profileCache = null;
+    proofUrlCache.clear();
+    await supabase.auth.signOut({ scope: "local" }).catch(() => null);
+    return { ok: true };
+  },
+
+  async getPaymentMethods(
+    _args: Record<string, never> = {},
+  ): Promise<PaymentConfig> {
+    void _args;
+    return fetchPaymentConfig();
+  },
+
+  async getCatalog(
+    _args: Record<string, never> = {},
+  ): Promise<CatalogConfig> {
+    void _args;
+    return fetchCatalog();
+  },
+
+  /* Cek kode promo lewat validate_promo; preview murni dari server
+     Control, kode tak bisa dipakai dijawab generik. */
+  async validatePromo(args: {
+    sessionToken?: string;
+    blueprintSlug: string;
+    package: PackageKey;
+    promoCode: string;
+  }): Promise<PromoPreview> {
+    const control = BLUEPRINT_CONTROL[args.blueprintSlug];
+    if (!control) throw new Error("Blueprint tidak dikenal.");
+    const promoCode = normalizePromoCode(args.promoCode);
+    if (!promoCode) throw new Error("Isi kode promonya dulu ya.");
+    await requireCatalogPrice(control.key, args.package);
+    let data: Record<string, unknown>;
+    try {
+      data = await callEdgeFunction(
+        "ide-bisnis-orders",
+        {
+          action: "validate_promo",
+          blueprint_key: control.key,
+          package_key: args.package,
+          promo_code: promoCode,
+        },
+        (code) =>
+          ordersErrorMessage(
+            code,
+            "Kode promo lagi nggak bisa dicek. Coba lagi sebentar ya.",
+          ),
+      );
+    } catch (e) {
+      if (
+        e instanceof EdgeFunctionError &&
+        (e.code === "promo_invalid" || e.code === "invalid_request")
+      ) {
+        throw new Error(PROMO_INVALID_MESSAGE);
+      }
+      throw e;
+    }
+    const promo = asRecord(data.promo);
+    const source = Object.keys(promo).length > 0 ? promo : data;
+    const originalAmount =
+      priceOrNull(source.original_amount) ?? priceOrNull(source.originalAmount);
+    const discountAmount =
+      priceOrNull(source.discount_amount) ?? priceOrNull(source.discountAmount);
+    const finalAmount =
+      priceOrNull(source.final_amount) ??
+      priceOrNull(source.finalAmount) ??
+      priceOrNull(source.amount);
+    if (
+      originalAmount === null ||
+      discountAmount === null ||
+      discountAmount <= 0 ||
+      finalAmount === null
+    ) {
+      throw new Error("Kode promo lagi nggak bisa dicek. Coba lagi sebentar ya.");
+    }
+    return {
+      promoCode: nullText(source.code) ?? promoCode,
+      discountType:
+        nullText(source.discount_type) ?? nullText(source.discountType) ?? "",
+      discountValue:
+        priceOrNull(source.discount_value) ?? priceOrNull(source.discountValue),
+      originalAmount,
+      discountAmount,
+      finalAmount,
+    };
+  },
+
+  /* Buat pesanan lewat ide-bisnis-orders (create, termasuk
+     promo_code bila sudah terverifikasi); bukti yang dilampirkan
+     menyusul lewat upload_proof, gagal upload tidak membatalkan
+     pesanan. */
+  async createOrder(args: {
+    sessionToken?: string;
+    blueprintSlug: string;
+    package: PackageKey;
+    paymentMethod: "qris" | "transfer_bank";
+    referralCode?: string;
+    note?: string;
+    promoCode?: string;
+    proof?: ProofInput | null;
+  }): Promise<{
+    id: string;
+    orderRef: string;
+    status: OrderStatus;
+    amount: number | null;
+    amountBeforeDiscount: number | null;
+    promoCode: string;
+    promoDiscount: number;
+    proofError: string | null;
+  }> {
+    const profile = await currentProfile();
+    if (!profile) throw new Error(SESSION_EXPIRED);
+    const control = BLUEPRINT_CONTROL[args.blueprintSlug];
+    if (!control) throw new Error("Blueprint tidak dikenal.");
+    const referralCode = (args.referralCode ?? "").trim().slice(0, 40);
+    const note = (args.note ?? "").trim().slice(0, 300);
+    if (args.proof) validateProof(args.proof);
+    const promoCode = normalizePromoCode(args.promoCode ?? "");
+    const [{ entry, amount }, payment] = await Promise.all([
+      requireCatalogPrice(control.key, args.package),
+      fetchPaymentConfig(),
+    ]);
+    if (!payment.reachable) {
+      throw new Error(
+        "Data pembayaran dari Control lagi nggak bisa dibaca. Coba lagi sebentar ya.",
+      );
+    }
+    const methodAvailable =
+      args.paymentMethod === "qris"
+        ? payment.qris.available
+        : payment.bankTransfer.available;
+    if (!methodAvailable) {
+      throw new Error(
+        args.paymentMethod === "qris"
+          ? "QRIS belum tersedia — data QRIS belum diisi admin di Control. Pilih metode lain ya."
+          : "Transfer bank belum tersedia — data rekening belum diisi admin di Control. Pilih metode lain ya.",
+      );
+    }
+    const bundleApp: BundleApp | null =
+      args.package === "blueprint"
+        ? null
+        : (["kaki5", "laundry", "retail", "rosok"].includes(entry.bundleApp)
+            ? (entry.bundleApp as BundleApp)
+            : control.bundleApp);
+    const created = await callEdgeFunction(
+      "ide-bisnis-orders",
+      {
+        action: "create",
+        blueprint_key: control.key,
+        package_key: args.package,
+        payment_method: args.paymentMethod,
+        referral_code: referralCode,
+        note,
+        ...(promoCode ? { promo_code: promoCode } : {}),
+      },
+      (code) =>
+        ordersErrorMessage(
+          code,
+          "Pesanan gagal disimpan ke Control. Coba lagi sebentar ya.",
+        ),
+    );
+    let order = parseEdgeOrder(edgeOrderRecord(created), profile, {
+      blueprintKey: control.key,
+      packageKey: args.package,
+      bundleApp,
+      amount,
+      amountBeforeDiscount: amount,
+      promoCode,
+      promoDiscount: 0,
+      paymentMethod: args.paymentMethod,
+      referralCode,
+      note,
+      status: "menunggu_pembayaran",
+    });
+    if (!order) {
+      throw new Error("Pesanan gagal disimpan ke Control. Coba lagi sebentar ya.");
+    }
+    let proofError: string | null = null;
+    if (args.proof) {
+      try {
+        const uploaded = await callEdgeFunction(
+          "ide-bisnis-orders",
+          {
+            action: "upload_proof",
+            order_id: order.id,
+            proof_base64: args.proof.dataBase64,
+          },
+          (code) =>
+            ordersErrorMessage(
+              code,
+              "Bukti bayar gagal diupload. Upload susulan dari Blueprint Saya ya.",
+            ),
+          60000,
+        );
+        const updated = parseEdgeOrder(edgeOrderRecord(uploaded), profile, {
+          blueprintKey: control.key,
+          packageKey: args.package,
+          bundleApp,
+          amount: order.amount,
+          amountBeforeDiscount: order.amountBeforeDiscount,
+          promoCode: order.promoCode,
+          promoDiscount: order.promoDiscount,
+          paymentMethod: args.paymentMethod,
+          status: "menunggu_verifikasi",
+        });
+        if (updated && updated.id === order.id) order = updated;
+        else order = { ...order, status: "menunggu_verifikasi" };
+        proofUrlCache.delete(order.id);
+      } catch (e) {
+        proofError =
+          e instanceof Error
+            ? e.message
+            : "Bukti bayar gagal diupload. Upload susulan dari Blueprint Saya ya.";
+      }
+    }
+    return {
+      id: order.id,
+      orderRef: order.orderRef,
+      status: order.status,
+      amount: order.amount,
+      amountBeforeDiscount: order.amountBeforeDiscount,
+      promoCode: order.promoCode,
+      promoDiscount: order.promoDiscount,
+      proofError,
+    };
+  },
+
+  async uploadPaymentProof(args: {
+    sessionToken?: string;
+    orderId: string;
+    proof: ProofInput;
+  }): Promise<{ ok: boolean; status: string }> {
+    const profile = await currentProfile();
+    if (!profile) throw new Error(SESSION_EXPIRED);
+    validateProof(args.proof);
+    const data = await callEdgeFunction(
+      "ide-bisnis-orders",
+      {
+        action: "upload_proof",
+        order_id: args.orderId,
+        proof_base64: args.proof.dataBase64,
+      },
+      (code) =>
+        ordersErrorMessage(
+          code,
+          "Upload bukti bayar ke Control gagal. Coba lagi sebentar ya.",
+        ),
+      60000,
+    );
+    proofUrlCache.delete(args.orderId);
+    const updated = parseEdgeOrder(edgeOrderRecord(data), profile, {
+      status: "menunggu_verifikasi",
+    });
+    return {
+      ok: true,
+      status:
+        orderStatusOrNull(data.status) ??
+        updated?.status ??
+        "menunggu_verifikasi",
+    };
+  },
+
+  /* Verifikasi / batalkan satu checklist lewat ide-bisnis-learning.
+     done=true hanya dari tombol akhir modal detail checklist dan
+     ditegakkan gerbang server; done=false tanpa gerbang. */
+  async toggleProgress(args: {
+    sessionToken?: string;
+    blueprintSlug: string;
+    itemKey: string;
+    done: boolean;
+  }): Promise<{ ok: boolean }> {
+    const control = BLUEPRINT_CONTROL[args.blueprintSlug];
+    if (!control) throw new Error("Blueprint tidak dikenal.");
+    await callEdgeFunction(
+      "ide-bisnis-learning",
+      {
+        action: args.done ? "verify_checklist" : "unverify_checklist",
+        blueprint_key: control.key,
+        item_key: args.itemKey,
+      },
+      (code, data) =>
+        learningErrorMessage(
+          code,
+          data,
+          args.done
+            ? "Checklist gagal diverifikasi selesai. Coba lagi sebentar ya."
+            : "Tanda selesai gagal dibatalkan. Coba lagi sebentar ya.",
+        ),
+    );
+    return { ok: true };
+  },
+
+  /* Simpan isian worksheet Snack Box lewat ide-bisnis-learning.
+     Menyimpan tidak menandai checklist selesai; kolom kosong
+     menghapus baris dan mengosongkan kolom inti membatalkan
+     verifikasi item pemiliknya (server). */
+  async saveWorksheet(args: {
+    sessionToken?: string;
+    blueprintSlug: string;
+    entries: { fieldKey: string; value: string }[];
+  }): Promise<{ ok: boolean; saved: number }> {
+    const control = BLUEPRINT_CONTROL[args.blueprintSlug];
+    if (!control) throw new Error("Blueprint tidak dikenal.");
+    if (args.blueprintSlug !== "snack-box-rumahan") {
+      throw new Error("Worksheet interaktif baru tersedia untuk Snack Box Rumahan.");
+    }
+    if (args.entries.length < 1 || args.entries.length > 80) {
+      throw new Error("Data worksheet tidak valid.");
+    }
+    for (const entry of args.entries) {
+      if (!/^[a-z0-9_]{1,60}$/.test(entry.fieldKey)) {
+        throw new Error("Kolom worksheet tidak valid.");
+      }
+      if (entry.value.length > 2000) {
+        throw new Error("Isian worksheet terlalu panjang (maks 2.000 karakter per kolom).");
+      }
+    }
+    const data = await callEdgeFunction(
+      "ide-bisnis-learning",
+      {
+        action: "save_worksheet",
+        blueprint_key: control.key,
+        entries: args.entries.map((entry) => ({
+          field_key: entry.fieldKey,
+          value: entry.value,
+        })),
+      },
+      (code, data) =>
+        learningErrorMessage(
+          code,
+          data,
+          "Isian worksheet gagal disimpan. Coba lagi sebentar ya.",
+        ),
+    );
+    return {
+      ok: true,
+      saved: typeof data.saved === "number" ? data.saved : 0,
+    };
+  },
+};
+
+export type ApiResponse<
+  T extends Record<string, (...args: never[]) => unknown>,
+  K extends keyof T,
+> = Awaited<ReturnType<T[K]>>;

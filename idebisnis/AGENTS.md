@@ -1,0 +1,21 @@
+# Panduan agen — Ide Bisnis
+
+Baca `../CONTEXT.md`, `README.md` folder ini, dan kontrak
+`../control/docs/13-ide-bisnis-catalog.md` sebelum mengubah app
+ini. Port dev tetap **13133**.
+
+- Katalog/harga/pembayaran/promo/pesanan/progress/worksheet adalah
+  data Control/Supabase: jangan hardcode harga, QRIS, rekening,
+  kode promo, atau status; jangan buat data uji produksi.
+- Sesi = Supabase Auth browser; JWT ke Edge Function
+  `ide-bisnis-orders` / `ide-bisnis-learning`. Jangan tambah
+  database lokal, sesi buatan sendiri, atau service-role key.
+- Menyimpan worksheet tidak menandai checklist selesai; hanya
+  `verify_checklist` dari tombol akhir modal detail checklist.
+  Jumlah item checklist per bab sinkron dengan Edge Function
+  learning bila outline bab berubah.
+- Semua objek bawaan browser (select, checkbox, radio, date/time,
+  file upload, dialog/alert/confirm, kontrol native lain) wajib
+  komponen custom, termasuk fitur baru.
+- Jangan commit/push tanpa perintah eksplisit pemilik; BETA dulu,
+  LIVE/domain hanya perintah eksplisit per rilis.

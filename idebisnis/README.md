@@ -1,0 +1,85 @@
+# Ide Bisnis KasirSolo (`idebisnis/`)
+
+Website Ide Bisnis (idebisnis.kasirsolo.com): katalog blueprint
+bisnis siap implementasi, preview gratis bab 1–2, belajar +
+checklist wizard + worksheet, kalkulator modal/HPP, checkout
+QRIS/transfer + kode promo + upload bukti, dan Blueprint Saya —
+satu Akun Kasol (WA + PIN) yang sama dengan kaki5/mitra.
+
+Porting penuh dari website artifact `ide-bisnis-kasirsolo`
+(2026-12-11). Aplikasi web mandiri Vite + React + TypeScript,
+workspace root kasol-beta, port dev **13133** (registry
+`../CONTEXT.md`).
+
+## Data: semua di Supabase Control, tanpa database lokal
+
+- Katalog + harga: `site_content.ide_bisnis_catalog` (dikelola di
+  Control, di dalam produk Ide Bisnis). Harga tidak hardcode.
+- Pembayaran checkout: `settings.qris_url` + `settings.bank_info`
+  yang sudah ada di Control. QRIS/rekening tidak hardcode.
+- Login: Edge Function `account-register` (daftar) + Supabase Auth
+  (masuk, email sintetis `<62xx>@accounts.kasirsolo.local` + PIN) +
+  RPC `account_my_profile`. Sesi Supabase Auth disimpan browser
+  (supabase-js, auto-refresh); JWT-nya dipakai ke Edge Functions.
+- Pesanan / bukti bayar / kode promo: Edge Function
+  `ide-bisnis-orders` (`validate_promo`, `create`, `list`,
+  `upload_proof`, `proof_url`).
+- Progress belajar + worksheet: Edge Function
+  `ide-bisnis-learning` (`get_state`, `save_worksheet`,
+  `verify_checklist`, `unverify_checklist`). Menyimpan worksheet
+  tidak pernah menandai checklist selesai — hanya tombol akhir
+  modal detail checklist (`verify_checklist`). Gerbang server:
+  bab 1–2 preview gratis berurutan, bab berbayar hanya untuk
+  pesanan `terverifikasi`. Kontrak lengkap:
+  `../control/docs/13-ide-bisnis-catalog.md`.
+- Service-role key tidak pernah ada di website ini; anon key hanya
+  kunci publik RLS.
+
+Konten bab/checklist/worksheet ada di `src/data.ts`,
+`src/blueprint-chapters.ts`, `src/snack-box-content.ts`,
+`src/snack-box-worksheet.ts`. Jumlah item checklist per bab wajib
+sinkron dengan Edge Function `ide-bisnis-learning` bila outline
+berubah. Semua kontrol native browser diganti komponen custom
+(keputusan pemilik 2026-12-11), termasuk fitur baru.
+
+## Jalankan lokal
+
+```sh
+npm install        # dari root repo (workspace) atau di folder ini
+cp .env.example .env   # isi VITE_SUPABASE_URL + VITE_SUPABASE_ANON_KEY
+npm run dev        # http://127.0.0.1:13133
+npm run build      # tsc --noEmit && vite build -> dist/
+```
+
+Tanpa env Supabase aplikasi tetap tampil, tetapi katalog,
+pembayaran, login, pesanan, dan progress dilaporkan belum
+tersambung (tidak ada data karangan).
+
+Catatan origin: Edge Function `ide-bisnis-orders`,
+`ide-bisnis-learning`, dan `account-register` hanya menerima
+Origin yang terdaftar (baseline `https://idebisnis.kasirsolo.com`
++ localhost Control). Origin dev/preview/beta lain (termasuk
+`http://127.0.0.1:13133`) wajib ditambahkan lewat secret Supabase
+`IDE_BISNIS_CORS_ORIGIN` (orders + learning) dan
+`ACCOUNT_CORS_ORIGIN` (daftar akun), pisah koma — tanpa itu
+panggilan terautentikasi dari origin tersebut ditolak
+`origin_not_allowed`.
+
+## Deploy Vercel
+
+- Root Directory: `idebisnis`
+- Build Command: `npm run build`
+- Output Directory: `dist`
+- Install Command: bawaan Vercel (npm, workspace root terbaca dari
+  `package.json` root repo bila root directory repo; bila root
+  directory `idebisnis`, install di folder ini saja juga jalan
+  karena dependensi app lengkap di `idebisnis/package.json`)
+- Environment: `VITE_SUPABASE_URL` + `VITE_SUPABASE_ANON_KEY`
+  (nama `SUPABASE_URL` + `SUPABASE_ANON_KEY` juga diterima,
+  dipetakan `vite.config.ts`). Nilai dari proyek Supabase Control
+  (mcfury) yang sama dengan katalog/pesanan; jangan isi
+  service-role key.
+- Routing hash (`#katalog`, `#detail/...`, `#belajar/...`,
+  `#checkout/...`, `#blueprint-saya`) — tidak butuh rewrite SPA.
+- Jalur rilis: BETA (`kasol-beta`) dulu; LIVE/domain hanya atas
+  perintah eksplisit pemilik per rilis.

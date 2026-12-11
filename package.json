@@ -9,7 +9,8 @@
     "kaki5",
     "shop",
     "retail",
-    "rosok"
+    "rosok",
+    "idebisnis"
   ],
   "engines": {
     "node": ">=18"

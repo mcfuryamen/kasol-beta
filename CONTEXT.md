@@ -58,6 +58,7 @@ Sebelum jalanin preview/dev server, SELALU pakai port dari tabel ini. **Jangan n
 | Omniroute (otak AI lokal) | `agent/` (runner+callAI) | **20128** | ekosistem |
 | Company (Astro) | `company/` | **13131** | proyek terpisah, di luar registry 8081–8089 — **jalankan `npm install` DI DALAM `company/`** (company bukan workspace root, `astro`/`zod` tidak ter-hoist) lalu `npm run dev` |
 | Mitra (Astro) | `mitra/` | **13132** | proyek terpisah — **Program Mitra + Portal Mitra** (`mitra.kasirsolo.com`). Sama kayak `company/`: `npm install` DI DALAM `mitra/` |
+| Ide Bisnis (Vite + React) | `idebisnis/` | **13133** | proyek terpisah — website blueprint Ide Bisnis (`idebisnis.kasirsolo.com`), workspace root; data katalog/pesanan/promo/progress di Supabase Control lewat Edge Function, sesi Akun Kasol Supabase Auth di browser |
 | Website korporat (Next.js) | `C:\Users\Admin\Documents\kasol-v2` | **3000** | proyek terpisah, di luar repo |
 
 > ⚠️ **Bentrok port 8088 ( laundry ↔ TPA)** — `tpa/package.json` pin `8088 --strictPort`;
@@ -104,6 +105,7 @@ LAPIS 3 — SUPABASE (2 project — JANGAN TERTUKAR)
 PROYEK BEDA TOOLCHAIN (di dalam repo, port di luar 8081–8089):
   company/  → website korporat Astro (port 13131)
   mitra/    → Program Mitra + Akun Kasol, Astro (port 13132)
+  idebisnis/ → website Ide Bisnis, Vite + React (port 13133, workspace root)
   minimarket/ & tpa/ → app web (Vite, port 8087 / 8088), auth sendiri, BUKAN Dexie offline
   masjid/   → 2 sub-repo (adm-masjid PWA + web-masjid statis) di project hhywr...
 
