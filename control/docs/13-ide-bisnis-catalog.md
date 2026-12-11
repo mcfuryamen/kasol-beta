@@ -1,7 +1,10 @@
 # Katalog Ide Bisnis — Kontrak Data Control ↔ Web
 
-Keputusan nobi (2026-12-11): katalog Ide Bisnis di Control dipakai untuk
-manajemen web Ide Bisnis, dan nilai harga diisi nobi dari Control. Metode pembayaran checkout (QRIS dan
+Keputusan nobi (2026-12-11): web Ide Bisnis adalah satu **produk ekosistem
+Kasol** di katalog Control (tab Software, sejajar produk software lain),
+dan katalog blueprint-nya dikelola **di dalam produk Ide Bisnis itu** —
+bukan kartu/panel terpisah di luar daftar produk. Nilai harga diisi nobi
+dari Control. Metode pembayaran checkout (QRIS dan
 data rekening) memakai data pembayaran yang **sudah ada di Control**,
 bukan pengelolaan duplikat di kartu katalog.
 **Semua** blueprint harus terhubung ke katalog Control ini, bukan sebagian.
@@ -12,10 +15,18 @@ bukan pengelolaan duplikat di kartu katalog.
   proyek Control/Akun Kasol).
 - Baris koleksi: `key = 'ide_bisnis_catalog'`, `value` = array JSON entri.
 - Pola yang sama dengan koleksi `hardware` dan `services` yang sudah dikelola
-  modul Katalog Control, di dalam kartu Katalog Ide Bisnis — **tidak ada tabel/migrasi baru**.
-- Tulis: hanya dari Control, dari **kartu Katalog Ide Bisnis** di modul Katalog
-  (semua manajemen — daftar blueprint, editor, harga, status — di dalam kartu
-  itu; tidak ada tab/panel Ide Bisnis terpisah di luar kartu), lewat proxy
+  modul Katalog Control, di dalam detail produk Ide Bisnis — **tidak ada tabel/migrasi baru**.
+- Produk: web Ide Bisnis tampil sebagai produk **Ide Bisnis** di tab Software
+  katalog Control. Bila baris `products` (`app_type=idebisnis`, kode `IDB`)
+  belum tersimpan di produksi, UI beta menampilkannya dari definisi lokal
+  berlabel **Belum tersimpan** tanpa menulis produksi dan tanpa harga
+  karangan; nobi menyimpannya menjadi baris `products` dari tombol
+  **Simpan produk Ide Bisnis** di detail produk. Produk ini tidak punya
+  harga tunggal; harga jualan adalah harga paket per blueprint.
+- Tulis: hanya dari Control, dari **detail produk Ide Bisnis** di modul Katalog
+  (semua manajemen — daftar blueprint, editor, harga, status, pesanan,
+  verifikasi — di dalam produk itu; tidak ada kartu/tab/panel Ide Bisnis
+  terpisah di luar produk), lewat proxy
   `/api/rest` yang sudah mengizinkan tabel `site_content`.
   Menyimpan di Control menulis ke Supabase produksi Control, termasuk bila
   UI-nya dibuka dari deployment beta — backend-nya sama.
@@ -86,7 +97,7 @@ mengikuti `chapterCount` dari entri, bukan angka hardcode.
 
 ## Metode pembayaran checkout — sumber yang sudah ada
 
-QRIS dan rekening **tidak** dikelola ulang di kartu Katalog Ide Bisnis dan
+QRIS dan rekening **tidak** dikelola ulang di produk Ide Bisnis dan
 **tidak** disimpan di koleksi `ide_bisnis_catalog`. Datanya sudah ada di
 Control (panel Pengaturan → Pembayaran, `control/js/settings.js`) dan
 tersimpan di tabel `public.settings` proyek Supabase Control yang sama:
@@ -135,7 +146,7 @@ pembayaran Control yang sudah ada, satu sumber untuk semua.
 ## Aliran data pesanan + bukti bayar ke Control
 
 Keputusan nobi (2026-12-11): data pesanan/bukti bayar Ide Bisnis dialirkan
-ke Control KasirSolo, dikelola di dalam kartu Katalog Ide Bisnis yang sama.
+ke Control KasirSolo, dikelola di dalam produk Ide Bisnis yang sama.
 
 ### Pemetaan pola yang sudah ada
 
@@ -171,7 +182,7 @@ ke Control KasirSolo, dikelola di dalam kartu Katalog Ide Bisnis yang sama.
     terverifikasi dan `global_identity_id` milik sesi itu; pembeli membaca
     pesanannya sendiri dan membuka buktinya lewat signed URL pendek.
   - **Control** lewat proxy `/api/rest` (service role server-side, gate
-    admin): membaca daftar pesanan di kartu Katalog Ide Bisnis, membuka
+    admin): membaca daftar pesanan di dalam produk Ide Bisnis, membuka
     bukti lewat signed URL sesudah proxy mencocokkan `proof_path` dengan
     pesanan itu, dan mengubah status verifikasi.
   - **Anon/authenticated langsung ke tabel: tidak ada akses** (RLS default
@@ -191,8 +202,8 @@ ke Control KasirSolo, dikelola di dalam kartu Katalog Ide Bisnis yang sama.
 
 ### Keadaan implementasi beta
 
-- Kartu Katalog Ide Bisnis sudah punya bagian **Pesanan masuk & verifikasi
-  pembayaran** di dalam kartu yang sama: daftar pesanan, status, tombol
+- Detail produk Ide Bisnis sudah punya bagian **Pesanan masuk & verifikasi
+  pembayaran** di dalam produk yang sama: daftar pesanan, status, tombol
   Lihat bukti (signed URL), Verifikasi/Tolak dua langkah. Proxy Control
   (`api/rest.js` + `server.js`, parity) mengizinkan tabel
   `ide_bisnis_orders` dan penandatanganan bukti per pesanan.
@@ -208,7 +219,7 @@ ke Control KasirSolo, dikelola di dalam kartu Katalog Ide Bisnis yang sama.
 
 ## Keadaan dan batas yang masih menunggu nobi/data
 
-- Kartu Katalog Ide Bisnis dan aliran pesanan berada di jalur BETA
+- Produk Ide Bisnis dan aliran pesanan berada di jalur BETA
   `kasol-beta`; LIVE hanya atas perintah eksplisit nobi per rilis.
 - Koleksi `ide_bisnis_catalog` baru terbentuk/berubah di produksi saat nobi
   menyimpan dari Control. Harga blueprint tetap diisi nobi dari Control;

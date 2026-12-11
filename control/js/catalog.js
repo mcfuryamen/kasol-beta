@@ -90,7 +90,7 @@ function linesToTutorials(text) {
  * Map app_type to category (heuristic)
  */
 function getCategoryFromAppType(appType) {
-  const businessTypes = ['retail', 'rosok', 'kaki5', 'konveksi', 'bengkel', 'laundry'];
+  const businessTypes = ['retail', 'rosok', 'kaki5', 'konveksi', 'bengkel', 'laundry', 'idebisnis'];
   const healthTypes = ['klinik', 'apotek'];
   if (businessTypes.includes(appType)) return 'bisnis';
   if (healthTypes.includes(appType)) return 'kesehatan';
@@ -117,6 +117,46 @@ function maxUsersLabel(n) {
   return v === 1 ? '1 pengguna (pemilik)' : `maks ${v} pengguna`;
 }
 
+
+/* ==================== PRODUK IDE BISNIS (produk ekosistem) ====================
+ * Web Ide Bisnis adalah SATU produk ekosistem Kasol di katalog Control,
+ * sejajar produk software lain (tab Software). Daftar blueprint, editor
+ * harga/status, pesanan masuk & verifikasi pembayaran berada DI DALAM
+ * detail produk "Ide Bisnis" ini — bukan kartu/panel terpisah di luar
+ * daftar produk. Bila baris products Ide Bisnis belum tersimpan di
+ * produksi, baris produknya ditampilkan dari definisi lokal di bawah ini
+ * (tanpa menulis produksi dan tanpa harga karangan); nobi menyimpannya
+ * menjadi baris products dari tombol Simpan di detail produk. */
+const IDE_PRODUCT_APP_TYPE = 'idebisnis';
+function isIdeProduct(app) {
+  return !!app && (app.appType === IDE_PRODUCT_APP_TYPE || app.kodeProduk === 'IDB');
+}
+function ideProductApp() {
+  const existing = (STATE.catalog || []).find(isIdeProduct);
+  if (existing) return { ...existing, isIdeProduct: true, ideSynthetic: false };
+  return {
+    id: null, appType: IDE_PRODUCT_APP_TYPE, kodeProduk: 'IDB', icon: '💡',
+    name: 'Ide Bisnis',
+    desc: 'Web Ide Bisnis KasirSolo — katalog blueprint ide bisnis end-to-end, belajar di web, bundle aplikasi Kasol.',
+    price: 0, priceBefore: 0, category: 'bisnis', hot: false,
+    orderIndex: (STATE.catalog || []).length, visible: false,
+    status: 'development', storeUrl: '', vercelUrl: '', txQuota: null,
+    maxUsers: null, tutorials: [], gate: null,
+    isIdeProduct: true, ideSynthetic: true
+  };
+}
+/* Daftar produk tab Software selalu memuat produk Ide Bisnis tepat satu:
+   baris products aslinya bila sudah tersimpan, definisi lokal bila belum. */
+function catalogAppsWithIde() {
+  const apps = (STATE.catalog || []).map((a) => (isIdeProduct(a) ? { ...a, isIdeProduct: true, ideSynthetic: false } : a));
+  if (!apps.some(isIdeProduct)) apps.push(ideProductApp());
+  return apps;
+}
+function ideProductSummaryLabel() {
+  const tampil = ideItems.filter((x) => x.status === 'tampil').length;
+  return `${ideItems.length || 6} blueprint · ${tampil} tampil`;
+}
+
 /**
  * Initialize catalog module
  */
@@ -132,7 +172,7 @@ export async function initCatalog() {
   setState('catalog', products);
 
     // Update sidebar badge count
-    updateSidebarBadges({ catalog: products.length });
+    updateSidebarBadges({ catalog: products.length + (products.some(isIdeProduct) ? 0 : 1) });
 
   // Subscribe to catalog changes
   subscribe('catalog', renderCatalog);
@@ -156,7 +196,7 @@ window.refreshCatalog = async function () {
   const products = await fetchProductsFromSupabase();
   if (!catalogGrid) return;
   setState('catalog', products);
-  updateSidebarBadges({ catalog: products.length });
+  updateSidebarBadges({ catalog: products.length + (products.some(isIdeProduct) ? 0 : 1) });
   showToast('Katalog diperbarui', 2000, 'success');
 };
 
@@ -167,7 +207,7 @@ export function renderCatalog() {
   if (!catalogGrid || !catalogEmpty) return;
   renderTabCounts();
 
-  const apps = STATE.catalog || [];
+  const apps = catalogAppsWithIde();
 
   if (apps.length === 0) {
     catalogGrid.innerHTML = '';
@@ -187,19 +227,23 @@ export function renderCatalog() {
           <div class="ct-name">${escapeHtml(app.name || 'Aplikasi Baru')}${app.hot ? ' <span class="hot-badge hot-badge-sm">HOT</span>' : ''}</div>
           <div class="ct-kode">${escapeHtml(app.kodeProduk || app.appType || '—')}</div>
         </td>
-        <td><span class="tag-pill">${getCategoryLabel(app.category)}</span></td>
-        <td class="ct-price">${app.priceBefore > app.price ? `<s>${formatRupiah(app.priceBefore)}</s>` : ''}${formatRupiah(app.price || 0)}${oncePayLifetimeBadge(app)}</td>
-        <td class="ct-quota">${app.txQuota ? `${icon('gift', 12)} ${escapeHtml(String(app.txQuota))}/bln` : '—'}<br><span class="badge gray" title="Batas jumlah pengguna per akun — berlaku untuk semua akun aplikasi ini">👥 ${escapeHtml(maxUsersLabel(app.maxUsers))}</span></td>
-        <td>${statusChip(app)}</td>
-        <td>${domainCell(app)}</td>
+        <td><span class="tag-pill">${app.isIdeProduct ? 'Produk ekosistem' : getCategoryLabel(app.category)}</span></td>
+        <td class="ct-price">${app.isIdeProduct ? 'Harga per blueprint<br><span class="badge gray">di dalam produk ini</span>' : `${app.priceBefore > app.price ? `<s>${formatRupiah(app.priceBefore)}</s>` : ''}${formatRupiah(app.price || 0)}${oncePayLifetimeBadge(app)}`}</td>
+        <td class="ct-quota">${app.isIdeProduct ? escapeHtml(ideProductSummaryLabel()) : `${app.txQuota ? `${icon('gift', 12)} ${escapeHtml(String(app.txQuota))}/bln` : '—'}<br><span class="badge gray" title="Batas jumlah pengguna per akun — berlaku untuk semua akun aplikasi ini">👥 ${escapeHtml(maxUsersLabel(app.maxUsers))}</span>`}</td>
+        <td>${app.isIdeProduct && app.ideSynthetic ? '<span class="domain-chip domain-none">Belum tersimpan</span>' : statusChip(app)}</td>
+        <td>${app.isIdeProduct ? (domainCell(app) === '<span class="cell-sub">—</span>' ? '<span class="cell-sub">idebisnis.kasirsolo.com</span>' : domainCell(app)) : domainCell(app)}</td>
         <td class="ct-actions">
-          <button class="btn btn-outline btn-sm" onclick="event.stopPropagation(); openCatalogPage(${idx})" aria-label="Edit ${escapeHtml(app.name || '')}" title="Edit">${icon('pencil', 14)}</button>
-          <button class="btn btn-danger btn-sm" onclick="event.stopPropagation(); deleteCatalogApp(${idx})" aria-label="Hapus ${escapeHtml(app.name || '')}" title="Hapus">${icon('trash', 14)}</button>
+          <button class="btn btn-outline btn-sm" onclick="event.stopPropagation(); ${app.isIdeProduct ? 'openIdeProductPage()' : `openCatalogPage(${idx})`}" aria-label="Edit ${escapeHtml(app.name || '')}" title="Edit">${icon('pencil', 14)}</button>
+          ${app.isIdeProduct ? '' : `<button class="btn btn-danger btn-sm" onclick="event.stopPropagation(); deleteCatalogApp(${idx})" aria-label="Hapus ${escapeHtml(app.name || '')}" title="Hapus">${icon('trash', 14)}</button>`}
         </td>
       </tr>`).join('');
     catalogTableBody.querySelectorAll('tr').forEach(tr => {
       tr.style.cursor = 'pointer';
-      tr.addEventListener('click', () => openCatalogPage(parseInt(tr.dataset.idx)));
+      tr.addEventListener('click', () => {
+        const app = apps[parseInt(tr.dataset.idx)];
+        if (app && app.isIdeProduct) openIdeProductPage();
+        else openCatalogPage(parseInt(tr.dataset.idx));
+      });
     });
   }
 
@@ -209,11 +253,13 @@ export function renderCatalog() {
       <div class="oc-ava">${appIcon(app.appType, 18)}</div>
       <div class="oc-main">
         <div class="oc-name">${escapeHtml(app.name || 'Aplikasi Baru')}${app.hot ? ' <span class="hot-badge hot-badge-sm">HOT</span>' : ''}</div>
-        <div class="oc-sub"><span class="mono">${escapeHtml(app.kodeProduk || app.appType || '—')}</span> · ${formatRupiah(app.price || 0)}${app.appType === 'kaki5' ? ' · sekali bayar · seumur hidup' : ''}${app.txQuota ? ` · ${escapeHtml(String(app.txQuota))}/bln` : ''} · 👥 ${escapeHtml(maxUsersLabel(app.maxUsers))}</div>
+        <div class="oc-sub">${app.isIdeProduct
+        ? `<span class="mono">IDB</span> · produk ekosistem · ${escapeHtml(ideProductSummaryLabel())} · harga per blueprint di dalam produk`
+        : `<span class="mono">${escapeHtml(app.kodeProduk || app.appType || '—')}</span> · ${formatRupiah(app.price || 0)}${app.appType === 'kaki5' ? ' · sekali bayar · seumur hidup' : ''}${app.txQuota ? ` · ${escapeHtml(String(app.txQuota))}/bln` : ''} · 👥 ${escapeHtml(maxUsersLabel(app.maxUsers))}`}</div>
       </div>
       <div class="oc-side">
-        ${statusChip(app)}
-        <button type="button" class="oc-more" aria-label="Edit ${escapeHtml(app.name || '')}" title="Edit" onclick="event.stopPropagation(); openCatalogPage(${idx})">${icon('pencil', 14)}</button>
+        ${app.isIdeProduct && app.ideSynthetic ? '<span class="domain-chip domain-none">Belum tersimpan</span>' : statusChip(app)}
+        <button type="button" class="oc-more" aria-label="Edit ${escapeHtml(app.name || '')}" title="Edit" onclick="event.stopPropagation(); ${app.isIdeProduct ? 'openIdeProductPage()' : `openCatalogPage(${idx})`}">${icon('pencil', 14)}</button>
       </div>
     </div>
   `).join('');
@@ -222,7 +268,9 @@ export function renderCatalog() {
   catalogGrid.querySelectorAll('.oc-row').forEach(card => {
     card.addEventListener('click', () => {
       const idx = parseInt(card.dataset.idx);
-      openCatalogPage(idx);
+      const app = apps[idx];
+      if (app && app.isIdeProduct) openIdeProductPage();
+      else openCatalogPage(idx);
     });
   });
 }
@@ -401,7 +449,7 @@ function flipCatalogEdit(on) {
   const page = document.getElementById('catalogEditPage');
   const tabs = document.getElementById('catalogTabs');
   if (on) {
-    ['catViewSoftware', 'catViewHardware', 'catViewLayanan', 'catViewKode', 'ideCatalogCard'].forEach((id) => {
+    ['catViewSoftware', 'catViewHardware', 'catViewLayanan', 'catViewKode'].forEach((id) => {
       const el = document.getElementById(id);
       if (el) el.hidden = true;
     });
@@ -410,8 +458,6 @@ function flipCatalogEdit(on) {
   } else {
     if (page) page.hidden = true;
     if (tabs) tabs.hidden = false;
-    const ideCard = document.getElementById('ideCatalogCard');
-    if (ideCard) ideCard.hidden = false;
     // Restore HANYA view tab aktif — kalau ketiganya dibuka sekaligus,
     // FAB tiap tab (position:fixed) jadi bertumpuk di titik yang sama.
     switchCatalogTab(catTab);
@@ -423,6 +469,8 @@ function flipCatalogEdit(on) {
  * Halaman edit/tambah aplikasi (flip page — menggantikan daftar)
  */
 window.openCatalogPage = function(idx = null) {
+  const picked = idx !== null ? (STATE.catalog || [])[idx] : null;
+  if (picked && isIdeProduct(picked)) { openIdeProductPage(); return; }
   const isEdit = idx !== null;
   const app = isEdit ? (STATE.catalog || [])[idx] : {
     id: null,
@@ -817,7 +865,7 @@ window.switchCatalogTab = switchCatalogTab;
 /** Hitungan tab + garis ringkasan status per tab aktif */
 function renderTabCounts() {
   const set = (id, n) => { const el = document.getElementById(id); if (el) el.textContent = n; };
-  const sw = STATE.catalog || [];
+  const sw = catalogAppsWithIde();
   set('catN-sw', sw.length);
   set('catN-hw', hwItems.length);
   set('catN-svc', svcItems.length);
@@ -1250,10 +1298,11 @@ window.deleteSvc = async function (idx) {
   }
 };
 
-/* ==================== KARTU KATALOG IDE BISNIS (site_content.ide_bisnis_catalog) ====================
- * SEMUA manajemen Ide Bisnis — daftar blueprint, editor, harga, status —
- * berada di dalam satu kartu #ideCatalogCard. Tidak ada tab/panel Ide Bisnis
- * terpisah di luar kartu itu.
+/* ==================== BLUEPRINT DI DALAM PRODUK IDE BISNIS (site_content.ide_bisnis_catalog) ====================
+ * SEMUA manajemen Ide Bisnis — daftar blueprint, editor, harga, status,
+ * pesanan & verifikasi — berada di dalam detail produk "Ide Bisnis" di tab
+ * Software (openIdeProductPage). Tidak ada kartu/panel Ide Bisnis terpisah
+ * di luar produk itu.
  * Manajemen katalog web Ide Bisnis dari Control.
  * - Keenam blueprint WAJIB punya entri kanonik berkunci stabil di sini.
  *   Blueprint tanpa entri Control tidak tampil sebagai produk jualan di web.
@@ -1351,7 +1400,7 @@ async function loadIde() {
   } catch (e) {
     console.error(e);
     ideItems = ideMerge(null);
-    showToast('Katalog Ide Bisnis belum ada di Control — enam blueprint tampil sebagai draft', 3000, 'info');
+    showToast('Katalog blueprint Ide Bisnis belum ada di Control — enam blueprint tampil sebagai draft di dalam produk Ide Bisnis', 3000, 'info');
   }
   renderIde();
   renderTabCounts();
@@ -1477,7 +1526,7 @@ window.openIdePage = function (idx) {
     </div>`;
   if (list) list.hidden = true;
   page.hidden = false;
-  document.getElementById('ideCatalogCard')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  document.getElementById('ideEditor')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   setTimeout(() => document.getElementById('ideName')?.focus(), 100);
 };
 window.closeIdePage = function () {
@@ -1544,9 +1593,140 @@ window.saveIde = async function (idx) {
 };
 
 
+
+/* ==================== DETAIL PRODUK IDE BISNIS ====================
+ * Dibuka dari baris/kartu produk "Ide Bisnis" di tab Software. Seluruh
+ * manajemen web Ide Bisnis ada di halaman detail produk ini: identitas
+ * produk ekosistem, daftar blueprint, editor harga/status per blueprint,
+ * pesanan masuk & verifikasi pembayaran, penerbitan lisensi bundle.
+ * Data blueprint tetap site_content.ide_bisnis_catalog dan pesanan tetap
+ * ide_bisnis_orders; kontrak web tidak berubah. */
+window.openIdeProductPage = function () {
+  const app = ideProductApp();
+  const page = document.getElementById('catalogEditPage');
+  if (!page) return;
+  page.innerHTML = `
+    <div class="cd-head cd-head-sticky">
+      <div class="cd-title"><h3>Produk Ide Bisnis</h3></div>
+    </div>
+    <div id="ideProductDetail">
+    <div class="cd-sec">
+      <div class="cd-sec-t">Identitas produk ekosistem</div>
+      <small class="field-hint">Web Ide Bisnis adalah produk ekosistem Kasol di katalog Control, sejajar produk software lain. Daftar blueprint, harga, pesanan, dan verifikasi pembayaran web itu dikelola di dalam produk ini, di bawah identitas ini.</small>
+      ${app.ideSynthetic ? `<small class="field-hint" style="display:block;margin-top:8px"><b>Belum tersimpan sebagai baris produk.</b> Baris ini baru definisi lokal UI beta; belum ada data produksi yang ditulis dan harga produk tidak dikarang. Tekan <b>Simpan produk Ide Bisnis</b> untuk menyimpannya menjadi baris <b>products</b> (app_type <b>idebisnis</b>, kode <b>IDB</b>) di Supabase Control. Harga jualan tetap per blueprint, diisi di daftar blueprint di bawah.</small>` : ''}
+      <div class="field-grid" style="margin-top:12px">
+        <div class="field"><label class="field-label" for="ideProdName">Nama produk</label>
+          <input id="ideProdName" value="${escapeHtml(app.name || 'Ide Bisnis')}"></div>
+        <div class="field"><label class="field-label" for="ideProdStoreUrl">Domain web (store_url)</label>
+          <input id="ideProdStoreUrl" value="${escapeHtml(app.storeUrl || '')}" placeholder="https://idebisnis.kasirsolo.com"></div>
+        <div class="field field-span-2"><label class="field-label" for="ideProdDesc">Deskripsi produk</label>
+          <textarea id="ideProdDesc" rows="3" placeholder="Deskripsi singkat produk Ide Bisnis">${escapeHtml(app.desc || '')}</textarea></div>
+        <div class="field"><label class="field-label">Status produk</label>
+          ${ideSeg('ideProdStatus', [
+            { key: 'development', label: 'Development' },
+            { key: 'ready', label: 'Ready' },
+            { key: 'live', label: 'Live' },
+            { key: 'maintenance', label: 'Maintenance' }
+          ], app.status || 'development')}</div>
+        <div class="field"><label class="field-label">Tampil di landing</label>
+          ${ideSeg('ideProdVisible', [
+            { key: 'sembunyi', label: 'Sembunyi' },
+            { key: 'tampil', label: 'Tampil' }
+          ], app.visible ? 'tampil' : 'sembunyi')}
+          <small class="field-hint">Produk ini tidak punya harga tunggal; harga jualan adalah harga paket per blueprint di bawah.</small></div>
+      </div>
+    </div>
+
+    <div class="cd-sec">
+      <div class="cd-sec-t">Blueprint web Ide Bisnis</div>
+      <small class="field-hint">Sumber kebenaran katalog web Ide Bisnis. Keenam blueprint wajib punya entri di dalam produk ini; blueprint tanpa entri Control tidak tampil sebagai produk jualan. Harga diisi dari sini — kosong berarti paket belum bisa dibeli. Menyimpan blueprint menulis koleksi <b>site_content.ide_bisnis_catalog</b> di Supabase Control.</small>
+      <div class="cat-statusline" id="ideSummary" style="margin-top:10px"></div>
+      <div id="ideListWrap">
+        <div class="catalog-table-wrap" style="margin-top:12px"><div class="table-scroll">
+          <table class="data-table catalog-table"><thead><tr>
+            <th>Blueprint</th><th>Kategori</th><th>Bundle</th><th>Bab</th><th>Harga paket</th><th>Status</th><th style="text-align:right">Aksi</th>
+          </tr></thead><tbody id="ideTableBody"></tbody></table>
+        </div></div>
+        <div class="oc-list" id="ideCardList"></div>
+        <div class="empty-state" id="ideEmpty" hidden>
+          <div class="empty-ic">◧</div><div class="empty-t">Katalog blueprint belum dimuat</div>
+          <div class="empty-d">Enam entri kanonik akan muncul sebagai draft di dalam produk ini; simpan satu entri untuk membuat koleksinya di Control.</div>
+        </div>
+      </div>
+      <div id="ideEditor" hidden></div>
+    </div>
+
+    <div class="cd-sec" id="ideOrdersWrap">
+      <div class="cd-sec-t">Pesanan masuk &amp; verifikasi pembayaran</div>
+      <small class="field-hint">Pesanan checkout web Ide Bisnis beserta bukti bayarnya mengalir ke produk ini untuk diverifikasi admin. Data dibaca dari tabel <b>ide_bisnis_orders</b>. Pesanan paket bundle yang terverifikasi menerbitkan lisensi aplikasi <b>sekali bayar seumur hidup</b> ke Akun Kasol pembeli; status lisensinya tampil di baris pesanan.</small>
+      <div class="cat-statusline" id="ideOrderSummary" style="margin-top:10px"></div>
+      <div class="oc-list" id="ideOrderList" style="margin-top:10px"></div>
+      <div class="empty-state" id="ideOrderEmpty" hidden>
+        <div class="empty-ic">◧</div><div class="empty-t" id="ideOrderEmptyTitle">Belum ada pesanan masuk</div>
+        <div class="empty-d" id="ideOrderEmptyDesc">Pesanan dari checkout web Ide Bisnis akan muncul di dalam produk ini.</div>
+      </div>
+    </div>
+    </div>
+
+    <div class="cd-actionbar">
+      <button type="button" class="cd-ab-close" onclick="closeCatalogPage()" aria-label="Kembali ke daftar produk">✕</button>
+      <button type="button" class="btn btn-primary cd-ab-btn" onclick="saveIdeProduct()">${app.ideSynthetic ? 'Simpan produk Ide Bisnis' : 'Simpan produk'}</button>
+    </div>`;
+  flipCatalogEdit(true);
+  if (ideItems.length) { renderIde(); renderIdeOrders(); }
+  else loadIde();
+};
+
+/* Simpan identitas produk Ide Bisnis sebagai baris products (hanya saat
+   nobi menekan tombolnya). Harga produk tidak dikirim/dikarang: harga
+   jualan adalah harga paket per blueprint di koleksi katalog. */
+window.saveIdeProduct = async function () {
+  const app = ideProductApp();
+  const name = document.getElementById('ideProdName')?.value.trim() || 'Ide Bisnis';
+  const desc = document.getElementById('ideProdDesc')?.value.trim() || '';
+  const storeUrl = document.getElementById('ideProdStoreUrl')?.value.trim() || '';
+  const status = ideSegValue('ideProdStatus', app.status || 'development');
+  const visible = ideSegValue('ideProdVisible', app.visible ? 'tampil' : 'sembunyi') === 'tampil';
+  const payload = {
+    app_type: IDE_PRODUCT_APP_TYPE,
+    kode_produk: 'IDB',
+    name,
+    tagline: `${name} - Sistem Terbaik`,
+    description: desc,
+    features: [],
+    icon: app.icon || '💡',
+    color: '#F5821F',
+    order_index: app.orderIndex ?? (STATE.catalog || []).length,
+    visible,
+    status,
+    store_url: storeUrl || null,
+    vercel_url: app.vercelUrl || null,
+    tx_quota: null,
+    max_users: null,
+    tutorials: Array.isArray(app.tutorials) ? app.tutorials : []
+  };
+  try {
+    const res = app.id
+      ? await supabaseFetch(`/rest/v1/products?id=eq.${app.id}`, { method: 'PATCH', data: payload, headers: { Prefer: 'return=representation' } })
+      : await supabaseFetch('/rest/v1/products', { method: 'POST', data: payload, headers: { Prefer: 'return=representation' } });
+    if (!res.ok) {
+      showToast(res.status === 409 ? 'Kode produk IDB sudah dipakai — periksa katalog' : 'Gagal menyimpan produk Ide Bisnis', 3000, 'error');
+      return;
+    }
+    const products = await fetchProductsFromSupabase();
+    setState('catalog', products);
+    updateSidebarBadges({ catalog: products.length + (products.some(isIdeProduct) ? 0 : 1) });
+    showToast('Produk Ide Bisnis tersimpan di katalog Control', 2500, 'success');
+    openIdeProductPage();
+  } catch (e) {
+    console.error(e);
+    showToast('Error: ' + e.message, 2500, 'error');
+  }
+};
+
 /* ==================== PESANAN IDE BISNIS (ide_bisnis_orders) ====================
- * Aliran data checkout web Ide Bisnis ke Control, tetap di dalam kartu
- * Katalog Ide Bisnis. Sumber: tabel ide_bisnis_orders (migrasi diterapkan
+ * Aliran data checkout web Ide Bisnis ke Control, tetap di dalam detail
+ * produk Ide Bisnis. Sumber: tabel ide_bisnis_orders (migrasi diterapkan
  * 2026-12-11 atas persetujuan nobi). Bila data belum terbaca, bagian ini
  * tampil kosong jujur, tidak ada data contoh. Bukti bayar privat di bucket
  * `bukti` dengan path
@@ -1691,10 +1871,10 @@ function renderIdeOrders() {
     const d = document.getElementById('ideOrderEmptyDesc');
     if (ideOrdersState === 'belum-aktif') {
       if (t) t.textContent = 'Aliran pesanan belum terbaca';
-      if (d) d.textContent = 'Pesanan Ide Bisnis belum bisa dibaca dari Supabase Control. Periksa koneksi/proxy Control, lalu muat ulang kartu ini.';
+      if (d) d.textContent = 'Pesanan Ide Bisnis belum bisa dibaca dari Supabase Control. Periksa koneksi/proxy Control, lalu muat ulang produk ini.';
     } else {
       if (t) t.textContent = 'Belum ada pesanan masuk';
-      if (d) d.textContent = 'Pesanan dari checkout web Ide Bisnis akan muncul di dalam kartu ini beserta bukti bayarnya.';
+      if (d) d.textContent = 'Pesanan dari checkout web Ide Bisnis akan muncul di dalam produk ini beserta bukti bayarnya.';
     }
     return;
   }

@@ -3,6 +3,24 @@
 Semua perubahan dicatat per tanggal, versi terbaru di atas.
 
 
+## [1.14.1] - 2026-12-11 (Ide Bisnis jadi produk ekosistem di katalog)
+
+- Web Ide Bisnis kini tampil sebagai satu produk **Ide Bisnis** di tab
+  Software katalog Control, sejajar produk software lain. Daftar blueprint,
+  editor harga/status per blueprint, pesanan masuk & verifikasi pembayaran,
+  dan penerbitan lisensi bundle berada di dalam detail produk itu; kartu
+  Katalog Ide Bisnis mandiri di luar daftar produk dihapus, tidak ada dua
+  tempat manajemen.
+- Bila baris `products` Ide Bisnis belum tersimpan, produknya tampil dari
+  definisi lokal UI beta berlabel **Belum tersimpan**, tanpa menulis data
+  produksi dan tanpa harga karangan; tombol **Simpan produk Ide Bisnis** di
+  detail produk menyimpannya menjadi baris `products`
+  (`app_type=idebisnis`, kode `IDB`). Harga jualan tetap per blueprint dan
+  tetap diisi nobi dari Control (draft, `null`).
+- Data tidak berubah: blueprint tetap `site_content.ide_bisnis_catalog`,
+  pesanan tetap `ide_bisnis_orders`, kontrak web sama.
+- Bump SW `kasir-control-v44` → `v45`; token `js/app.js?v=20261211b`.
+
 ## [1.14.0] - 2026-12-11 (sinkronisasi lisensi kaki5 & bundle Ide Bisnis sekali bayar seumur hidup)
 
 - Katalog kaki5 menampilkan penanda eksplisit **Sekali bayar · seumur hidup**

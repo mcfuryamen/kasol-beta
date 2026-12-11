@@ -1596,9 +1596,9 @@ select.field-input,.field select{background-image:url("data:image/svg+xml,%3Csvg
 .gate-label{font-size:13.5px;color:var(--ink, #2b2620);line-height:1.35;}
 #catGateSec .field-hint{display:block;margin-top:8px;}
 
-/* Katalog Ide Bisnis — SEMUA di dalam kartu #ideCatalogCard (daftar, ringkasan
-   status, editor, harga); tidak ada tab/panel Ide Bisnis di luar kartu. */
-#ideCatalogCard #ideEditor .cd-head,#ideCatalogCard #ideEditor .cd-actionbar{background:var(--surface)}
+/* Produk Ide Bisnis — SEMUA manajemen blueprint/pesanan di dalam detail
+   produk #ideProductDetail (tab Software); tidak ada kartu/panel terpisah. */
+#ideProductDetail #ideEditor .cd-head,#ideProductDetail #ideEditor .cd-actionbar{background:var(--surface)}
 /* Kontrol custom (segmented/stepper), bukan bawaan browser */
 .ide-seg{display:flex;flex-wrap:wrap;gap:6px}
 .ide-seg-btn{padding:8px 14px;border:1.5px solid var(--border);border-radius:999px;background:var(--surface);font-size:var(--fs-ui);font-weight:700;color:var(--ink-2);cursor:pointer;transition:all .15s}
