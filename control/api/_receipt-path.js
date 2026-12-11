@@ -36,3 +36,16 @@ export function buktiPathForUnit(objectPath, unitId) {
   const owned = path.startsWith(unit + '/') || path.startsWith(unit + '_');
   return owned ? path : null;
 }
+
+const IDE_BUKTI_PATH_RE = /^ide-bisnis\/[A-Za-z0-9_-]{1,120}\/[A-Za-z0-9_-]{1,120}\/[0-9]{1,16}-[A-Za-z0-9_-]{8,64}\.(?:jpe?g|png|webp)$/i;
+const IDE_ORDER_RE = /^[A-Za-z0-9_-]{1,120}$/;
+
+/** Validate an Ide Bisnis proof path: ide-bisnis/<gid>/<orderId>/<ts>-<rand>.<ext> */
+export function buktiPathForIdeOrder(objectPath, orderId) {
+  const path = String(objectPath || '');
+  const order = String(orderId || '').trim();
+  if (!order || !IDE_ORDER_RE.test(order)) return null;
+  if (!path || path.length > 300 || path.includes('..') || path.includes('\\')) return null;
+  if (!IDE_BUKTI_PATH_RE.test(path)) return null;
+  return path.split('/')[2] === order ? path : null;
+}

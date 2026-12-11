@@ -7,7 +7,7 @@
 import { STATE, subscribe, setState } from './app-state.js';
 import { formatRupiah, escapeHtml } from './utils.js';
 import { showToast } from './toast.js';
-import { supabaseFetch } from './api.js';
+import { supabaseFetch, supabaseStorageSign } from './api.js';
 import { updateSidebarBadges } from './navigation.js';
 import { icon, appIcon } from './icons.js';
 import { initCodesTab, refreshCodesUI, getCodesCount, getCodesLine, renderProductCodeSummary } from './codes.js';
@@ -1342,6 +1342,7 @@ async function loadIde() {
   }
   renderIde();
   renderTabCounts();
+  loadIdeOrders();
 }
 window.refreshIde = loadIde;
 
@@ -1526,4 +1527,136 @@ window.saveIde = async function (idx) {
     renderIde(); renderTabCounts();
     showToast(e.message, 3500, 'error');
   }
+};
+
+
+/* ==================== PESANAN IDE BISNIS (ide_bisnis_orders) ====================
+ * Aliran data checkout web Ide Bisnis ke Control, tetap di dalam kartu
+ * Katalog Ide Bisnis. Sumber: tabel ide_bisnis_orders (usulan migrasi di
+ * docs/ide-bisnis-orders.migration.sql — BELUM diterapkan ke produksi).
+ * Selama tabel/aliran produksi belum aktif, bagian ini tampil kosong jujur,
+ * tidak ada data contoh. Bukti bayar privat di bucket `bukti` dengan path
+ * ide-bisnis/<gid>/<orderId>/... dibuka lewat signed URL berumur pendek
+ * sesudah proxy memverifikasi proof_path milik pesanan itu.
+ */
+let ideOrders = [];
+let ideOrdersState = 'belum-dimuat'; // belum-dimuat | siap | belum-aktif
+
+const IDE_ORDER_STATUSES = {
+  menunggu_pembayaran: 'Menunggu pembayaran',
+  menunggu_verifikasi: 'Menunggu verifikasi',
+  terverifikasi: 'Terverifikasi',
+  ditolak: 'Ditolak',
+  dibatalkan: 'Dibatalkan'
+};
+
+async function loadIdeOrders() {
+  const res = await supabaseFetch(
+    '/rest/v1/ide_bisnis_orders?select=id,created_at,global_identity_id,buyer_name,buyer_wa,blueprint_key,blueprint_slug,package_key,amount,payment_method,status,proof_path,proof_uploaded_at,referral_code,verified_at'
+    + '&order=created_at.desc&limit=100'
+  ).catch(() => null);
+  if (!res || !res.ok || !Array.isArray(res.data)) {
+    ideOrders = [];
+    ideOrdersState = 'belum-aktif';
+  } else {
+    ideOrders = res.data;
+    ideOrdersState = 'siap';
+  }
+  renderIdeOrders();
+}
+window.refreshIdeOrders = loadIdeOrders;
+
+function ideOrderStatusChip(status) {
+  if (status === 'terverifikasi') return '<span class="domain-chip domain-live">Terverifikasi</span>';
+  if (status === 'menunggu_verifikasi') return '<span class="domain-chip domain-maint">Menunggu verifikasi</span>';
+  if (status === 'ditolak' || status === 'dibatalkan') return '<span class="domain-chip domain-none">' + escapeHtml(IDE_ORDER_STATUSES[status]) + '</span>';
+  return '<span class="domain-chip domain-maint">' + escapeHtml(IDE_ORDER_STATUSES[status] || status || '—') + '</span>';
+}
+
+function renderIdeOrders() {
+  const list = document.getElementById('ideOrderList');
+  const empty = document.getElementById('ideOrderEmpty');
+  const summary = document.getElementById('ideOrderSummary');
+  if (!list || !empty) return;
+  const menunggu = ideOrders.filter((o) => o.status === 'menunggu_verifikasi').length;
+  if (summary) {
+    summary.innerHTML = ideOrdersState === 'siap'
+      ? `<span class="cat-st"><i></i>${ideOrders.length} pesanan masuk</span>`
+        + (menunggu ? `<span class="cat-st"><i class="is-maint"></i>${menunggu} menunggu verifikasi</span>` : '')
+      : '';
+  }
+  if (!ideOrders.length) {
+    list.innerHTML = '';
+    empty.hidden = false;
+    const t = document.getElementById('ideOrderEmptyTitle');
+    const d = document.getElementById('ideOrderEmptyDesc');
+    if (ideOrdersState === 'belum-aktif') {
+      if (t) t.textContent = 'Aliran pesanan belum diaktifkan';
+      if (d) d.textContent = 'Tabel pesanan Ide Bisnis belum ada di Supabase Control, jadi belum ada pesanan yang bisa ditampilkan. Aktifkan lewat migrasi usulan di docs/ide-bisnis-orders.migration.sql sesudah disetujui pemilik.';
+    } else {
+      if (t) t.textContent = 'Belum ada pesanan masuk';
+      if (d) d.textContent = 'Pesanan dari checkout web Ide Bisnis akan muncul di dalam kartu ini beserta bukti bayarnya.';
+    }
+    return;
+  }
+  empty.hidden = true;
+  const pkgLabel = (k) => (IDE_PACKAGES.find((p) => p.key === k) || {}).label || k || '—';
+  const bpName = (o) => (ideItems.find((x) => x.key === o.blueprint_key) || {}).name || o.blueprint_key || o.blueprint_slug || '—';
+  list.innerHTML = ideOrders.map((o, i) => `
+    <div class="oc-row" style="cursor:default">
+      <div class="oc-ava">🧾</div>
+      <div class="oc-main">
+        <div class="oc-name">${escapeHtml(bpName(o))} · ${escapeHtml(pkgLabel(o.package_key))}</div>
+        <div class="oc-sub">${escapeHtml(o.buyer_name || 'Pembeli')} · ${escapeHtml(o.buyer_wa || '')} · ${o.amount === null || o.amount === undefined ? 'harga belum terkonfirmasi' : escapeHtml(formatRupiah(o.amount))} · ${escapeHtml(o.payment_method || '—')}${o.referral_code ? ' · referral ' + escapeHtml(o.referral_code) : ''}</div>
+        <div class="oc-sub">${o.proof_path ? 'Bukti bayar terupload' : 'Bukti bayar belum ada'} · ${escapeHtml(String(o.created_at || '').slice(0, 16).replace('T', ' '))}</div>
+      </div>
+      <div class="oc-side" style="display:flex;flex-direction:column;gap:6px;align-items:flex-end">
+        ${ideOrderStatusChip(o.status)}
+        <span style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">
+          ${o.proof_path ? `<button type="button" class="btn btn-outline btn-sm" onclick="ideOrderProof(${i}, this)">Lihat bukti</button>` : ''}
+          ${o.status === 'menunggu_verifikasi' ? `<button type="button" class="btn btn-primary btn-sm" onclick="ideOrderVerify(${i}, 'terverifikasi', this)">Verifikasi</button><button type="button" class="btn btn-outline btn-sm" onclick="ideOrderVerify(${i}, 'ditolak', this)">Tolak</button>` : ''}
+        </span>
+      </div>
+    </div>`).join('');
+}
+
+window.ideOrderProof = async function (idx, btn) {
+  const o = ideOrders[idx];
+  if (!o || !o.proof_path) return;
+  const label = btn.textContent;
+  btn.disabled = true; btn.textContent = 'Membuka…';
+  try {
+    const signed = await supabaseStorageSign('bukti', o.proof_path, '', o.id);
+    if (!signed.ok || !signed.data?.url) throw new Error('Gagal membuat link bukti');
+    window.open(signed.data.url, '_blank', 'noopener');
+  } catch (e) {
+    showToast(e.message || 'Foto bukti tidak dapat dibuka', 2500, 'error');
+  } finally {
+    btn.disabled = false; btn.textContent = label;
+  }
+};
+
+/* Konfirmasi dua langkah custom, bukan dialog bawaan browser. */
+window.ideOrderVerify = async function (idx, status, btn) {
+  const o = ideOrders[idx];
+  if (!o) return;
+  if (btn.dataset.armed !== '1') {
+    btn.dataset.armed = '1';
+    btn.textContent = status === 'terverifikasi' ? 'Yakin verifikasi?' : 'Yakin tolak?';
+    setTimeout(() => { if (btn.isConnected) { btn.dataset.armed = ''; renderIdeOrders(); } }, 4000);
+    return;
+  }
+  btn.disabled = true;
+  const res = await supabaseFetch(`/rest/v1/ide_bisnis_orders?id=eq.${encodeURIComponent(o.id)}&status=eq.menunggu_verifikasi`, {
+    method: 'PATCH',
+    data: { status, verified_at: new Date().toISOString() },
+    headers: { Prefer: 'return=representation' }
+  }).catch(() => null);
+  if (!res || !res.ok || !(res.data || []).length) {
+    showToast('Gagal memperbarui status pesanan', 3000, 'error');
+    btn.disabled = false;
+    return;
+  }
+  showToast(status === 'terverifikasi' ? 'Pesanan terverifikasi' : 'Pesanan ditolak', 2500, 'success');
+  loadIdeOrders();
 };

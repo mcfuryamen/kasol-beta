@@ -186,7 +186,7 @@ export async function supabaseFetch(path, { method = 'GET', data, headers = {} }
   return { ok: false, status: 401, data: { error: 'token_refresh_exhausted' }, text: null };
 }
 
-export async function supabaseStorageSign(bucket, objectPath, unitId) {
+export async function supabaseStorageSign(bucket, objectPath, unitId, orderId) {
   const hdrs = await authHeaders();
   let retries = 0;
 
@@ -196,7 +196,7 @@ export async function supabaseStorageSign(bucket, objectPath, unitId) {
       headers: { ...hdrs, 'Content-Type': 'application/json' },
       // `unitId` wajib untuk bukti: server hanya menandatangani objek yang
       // path-nya cocok dengan baris `clients` milik unit tersebut.
-      body: JSON.stringify({ storageSign: true, bucket, path: objectPath, unitId: unitId || '' })
+      body: JSON.stringify({ storageSign: true, bucket, path: objectPath, unitId: unitId || '', orderId: orderId || '' })
     });
 
     if (r.status === 401) {

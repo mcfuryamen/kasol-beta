@@ -122,6 +122,67 @@ pembayaran Control yang sudah ada, satu sumber untuk semua.
    "katalog belum tersambung", bukan menampilkan enam blueprint hardcode.
    Cache terakhir yang berhasil boleh dipakai bila diberi label waktu.
 
+## Aliran data pesanan + bukti bayar ke Control
+
+Keputusan nobi (2026-12-11): data pesanan/bukti bayar Ide Bisnis dialirkan
+ke Control KasirSolo, dikelola di dalam kartu Katalog Ide Bisnis yang sama.
+
+### Pemetaan pola yang sudah ada
+
+| Sumber yang ada | Dipakai untuk | Kenapa bukan tempat pesanan |
+|---|---|---|
+| `site_content.ide_bisnis_catalog` | katalog blueprint + harga | terbaca anon/publik; pesanan & bukti adalah data pribadi |
+| `settings.qris_url` / `settings.bank_info` | QRIS + rekening checkout | hanya data pembayaran merchant, bukan transaksi |
+| `clients` (+ `bukti_url`, status `menunggu_verifikasi`) | pipeline outlet/perangkat + bukti lisensi aplikasi kasir | 1 baris per unit; pesanan Ide Bisnis banyak per akun/blueprint/paket, menumpang akan menimpa bukti & status lisensi |
+| bucket privat `bukti` + signed URL proxy Control | **dipakai ulang** untuk file bukti bayar | — |
+| `global_identities` | **dipakai ulang** sebagai identitas pembeli Akun Kasol | — |
+| `licenses` | hak pakai aplikasi bundle sesudah terverifikasi | diterbitkan sesudah verifikasi, bukan catatan pesanan |
+
+### Rancangan aliran (usulan, belum aktif di produksi)
+
+- Tabel baru `public.ide_bisnis_orders` — usulan migrasi lengkap di
+  [`ide-bisnis-orders.migration.sql`](./ide-bisnis-orders.migration.sql),
+  **belum diterapkan** dan tidak boleh dijalankan tanpa persetujuan nobi
+  (target eksplisit `hhywrvedlwljawgxzpkq`).
+- Satu baris = satu pesanan: `global_identity_id` pembeli, snapshot nama/WA,
+  `blueprint_key` kanonik katalog + slug, `package_key`, `bundle_app`,
+  snapshot `amount` dari harga katalog Control saat checkout,
+  `payment_method` (`qris` | `transfer_bank`), `referral_code`, `note`,
+  `status`, `proof_path`, `proof_uploaded_at`, `verified_at`.
+- Status: `menunggu_pembayaran` → `menunggu_verifikasi` (wajib ada bukti) →
+  `terverifikasi` | `ditolak`; `dibatalkan` untuk batal sebelum bayar.
+- Bukti bayar: file privat di bucket `bukti` yang sudah ada, path
+  `ide-bisnis/<global_identity_id>/<order_id>/<epoch_ms>-<acak>.<ext>`
+  (jpg/png/webp, maks 5 MB, dicek magic bytes di server web). Yang disimpan
+  di tabel hanya `proof_path`, bukan URL publik.
+- Siapa boleh apa:
+  - **Server web Ide Bisnis** (service role, server-side saja): membuat
+    pesanan dan menerima upload bukti hanya untuk sesi Akun Kasol yang
+    terverifikasi dan `global_identity_id` milik sesi itu; pembeli membaca
+    pesanannya sendiri dan membuka buktinya lewat signed URL pendek.
+  - **Control** lewat proxy `/api/rest` (service role server-side, gate
+    admin): membaca daftar pesanan di kartu Katalog Ide Bisnis, membuka
+    bukti lewat signed URL sesudah proxy mencocokkan `proof_path` dengan
+    pesanan itu, dan mengubah status verifikasi.
+  - **Anon/authenticated langsung ke tabel: tidak ada akses** (RLS default
+    deny). Service-role key tidak pernah ke browser.
+- Sesudah `terverifikasi`: akses belajar blueprint dibuka untuk akun itu di
+  web; paket `blueprint_app*` menghubungkan lisensi `bundle_app` lewat
+  jalur `licenses` Control yang sudah ada. Mekanisme persisnya keputusan
+  terpisah nobi.
+
+### Keadaan implementasi beta
+
+- Kartu Katalog Ide Bisnis sudah punya bagian **Pesanan masuk & verifikasi
+  pembayaran** di dalam kartu yang sama: daftar pesanan, status, tombol
+  Lihat bukti (signed URL), Verifikasi/Tolak dua langkah. Proxy Control
+  (`api/rest.js` + `server.js`, parity) mengizinkan tabel
+  `ide_bisnis_orders` dan penandatanganan bukti per pesanan.
+- Karena tabel produksi belum dibuat, bagian itu saat ini tampil
+  **"Aliran pesanan belum diaktifkan"** apa adanya — tidak ada data contoh.
+  Begitu migrasi disetujui & diterapkan dan server web menulis pesanan ke
+  tabel itu, daftarnya terisi tanpa perubahan UI lagi.
+
 ## Keadaan saat dokumen ini dibuat
 
 - Semua manajemen Ide Bisnis berada di dalam kartu Katalog Ide Bisnis pada modul Katalog (tanpa tab/panel terpisah) di salinan kerja lokal

@@ -6,7 +6,7 @@ import { createHmac, randomUUID } from 'node:crypto';
 import { makeSocialFbCore } from './api/_social-fb-core.js';
 import { makeSocialOauthCore, oauthCallbackHtml } from './api/_social-oauth-core.js';
 import { makeAiVariasiCore } from './api/_ai-variasi-core.js';
-import { buktiObjectPath, buktiPathForUnit } from './api/_receipt-path.js';
+import { buktiObjectPath, buktiPathForUnit, buktiPathForIdeOrder } from './api/_receipt-path.js';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 
@@ -86,7 +86,9 @@ const allowedTables = new Set([
   // Modul CRM (merge Klien+Mitra, 2026-10-28) — view crm_contacts. Parity api/rest.js.
   'crm_contacts',
   // Status situs dan lisensi Masjid — dibaca tab CRM > Masjid.
-  'masjid_sites', 'masjid_website'
+  'masjid_sites', 'masjid_website',
+  // Pesanan Ide Bisnis — parity api/rest.js.
+  'ide_bisnis_orders'
 ]);
 const allowedFunctions = new Set([
   'activate-license',
@@ -153,20 +155,29 @@ async function proxy(req, res) {
   if (body.storageSign === true) {
     const bucket = String(body.bucket || '');
     const unitId = String(body.unitId || '').trim();
-    const objectPath = buktiPathForUnit(buktiObjectPath(body.path), unitId);
+    const orderId = String(body.orderId || '').trim();
+    const objectPath = orderId
+      ? buktiPathForIdeOrder(buktiObjectPath(body.path), orderId)
+      : buktiPathForUnit(buktiObjectPath(body.path), unitId);
     if (bucket !== 'bukti' || !objectPath) return json(res, 400, { error: 'invalid_storage_path' });
 
     // Selaraskan dengan API produksi: hanya sign path yang tercatat sebagai
-    // bukti_url pada baris clients aktif milik unit tersebut.
-    const lookup = await fetch(
-      `${base}/rest/v1/clients?unit_id=eq.${encodeURIComponent(unitId)}&select=status,bukti_url&limit=20`,
-      { headers: { apikey: svc, Authorization: `Bearer ${svc}` } }
-    );
-    if (!lookup.ok) return json(res, 502, { error: 'clients_lookup_failed' });
+    // bukti_url pada baris clients aktif milik unit tersebut, atau proof_path
+    // pada pesanan Ide Bisnis tersebut.
+    const lookup = orderId
+      ? await fetch(
+        `${base}/rest/v1/ide_bisnis_orders?id=eq.${encodeURIComponent(orderId)}&select=status,proof_path&limit=1`,
+        { headers: { apikey: svc, Authorization: `Bearer ${svc}` } }
+      )
+      : await fetch(
+        `${base}/rest/v1/clients?unit_id=eq.${encodeURIComponent(unitId)}&select=status,bukti_url&limit=20`,
+        { headers: { apikey: svc, Authorization: `Bearer ${svc}` } }
+      );
+    if (!lookup.ok) return json(res, 502, { error: 'bukti_lookup_failed' });
     const rows = await lookup.json().catch(() => null);
     const owned = Array.isArray(rows) && rows.some((row) => {
       const status = String((row && row.status) || '').toLowerCase();
-      return status !== 'arsip' && buktiObjectPath(row && row.bukti_url) === objectPath;
+      return status !== 'arsip' && buktiObjectPath(row && (orderId ? row.proof_path : row.bukti_url)) === objectPath;
     });
     if (!owned) return json(res, 403, { error: 'bukti_not_owned' });
 

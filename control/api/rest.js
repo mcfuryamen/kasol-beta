@@ -41,7 +41,10 @@ const ALLOWED_REST_TABLES = new Set([
   // clients + referral_partners (tab "Kontak"). Read-only via proxy.
   'crm_contacts',
   // Status situs dan lisensi Masjid — dibaca tab CRM > Masjid.
-  'masjid_sites', 'masjid_website'
+  'masjid_sites', 'masjid_website',
+  // Pesanan Ide Bisnis (checkout web + bukti bayar) — dikelola di kartu
+  // Katalog Ide Bisnis. Tabel dibuat lewat migrasi usulan docs/13.
+  'ide_bisnis_orders'
 ]);
 const ALLOWED_FUNCTIONS = new Set([
   'activate-license',
@@ -62,14 +65,14 @@ const ALLOWED_RPCS = new Set([
 ]);
 
 import { checkAdminGate } from './_gate.js';
-import { buktiObjectPath, buktiPathForUnit } from './_receipt-path.js';
+import { buktiObjectPath, buktiPathForUnit, buktiPathForIdeOrder } from './_receipt-path.js';
 
 /* ── Bukti pembayaran: jalur & kepemilikan unit ──────────────────────────────
  * Pemeriksa bentuk path dipakai bersama server dev agar perilakunya sama dengan
  * endpoint produksi. Tanda tangan tetap hanya diberikan setelah cocok dengan
  * bukti_url pada baris clients aktif milik unit tersebut.
  */
-export { buktiObjectPath, buktiPathForUnit };
+export { buktiObjectPath, buktiPathForUnit, buktiPathForIdeOrder };
 const BUKTI_BUCKET = 'bukti';
 
 export default async function handler(req, res) {
@@ -100,9 +103,13 @@ export default async function handler(req, res) {
   if (body.storageSign === true) {
     const bucket = String(body.bucket || '');
     const unitId = String(body.unitId || '').trim();
+    const orderId = String(body.orderId || '').trim();
     // Normalisasi dulu (URL legacy → object path), lalu validasi bentuk +
     // prefix unit. Path relatif privat Rosok/kaki5 lolos jalur yang sama.
-    const objectPath = buktiPathForUnit(buktiObjectPath(body.path), unitId);
+    // Bukti Ide Bisnis: ide-bisnis/<gid>/<orderId>/... divalidasi per pesanan.
+    const objectPath = orderId
+      ? buktiPathForIdeOrder(buktiObjectPath(body.path), orderId)
+      : buktiPathForUnit(buktiObjectPath(body.path), unitId);
     const baseUrl = process.env.SUPABASE_URL || '';
     const svc = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_KEY || '';
     if (bucket !== BUKTI_BUCKET) return res.status(400).json({ error: 'invalid_storage_bucket' });
@@ -113,15 +120,20 @@ export default async function handler(req, res) {
       // Kepemilikan: path harus PERSIS bukti_url milik baris `clients` aktif
       // untuk unit ini. Tanpa cek ini, siapa pun yang punya gate admin bisa
       // meminta signed URL objek apa pun di bucket `bukti`.
-      const lookup = await fetch(
-        `${apiBase}/rest/v1/clients?unit_id=eq.${encodeURIComponent(unitId)}&select=status,bukti_url&limit=20`,
-        { headers: { apikey: svc, Authorization: `Bearer ${svc}` } }
-      );
-      if (!lookup.ok) return res.status(502).json({ error: 'clients_lookup_failed' });
+      const lookup = orderId
+        ? await fetch(
+          `${apiBase}/rest/v1/ide_bisnis_orders?id=eq.${encodeURIComponent(orderId)}&select=status,proof_path&limit=1`,
+          { headers: { apikey: svc, Authorization: `Bearer ${svc}` } }
+        )
+        : await fetch(
+          `${apiBase}/rest/v1/clients?unit_id=eq.${encodeURIComponent(unitId)}&select=status,bukti_url&limit=20`,
+          { headers: { apikey: svc, Authorization: `Bearer ${svc}` } }
+        );
+      if (!lookup.ok) return res.status(502).json({ error: 'bukti_lookup_failed' });
       const rows = await lookup.json().catch(() => null);
       const owned = Array.isArray(rows) && rows.some((row) => {
         const status = String((row && row.status) || '').toLowerCase();
-        return status !== 'arsip' && buktiObjectPath(row && row.bukti_url) === objectPath;
+        return status !== 'arsip' && buktiObjectPath(row && (orderId ? row.proof_path : row.bukti_url)) === objectPath;
       });
       if (!owned) return res.status(403).json({ error: 'bukti_not_owned' });
 
