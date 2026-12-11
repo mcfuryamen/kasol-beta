@@ -3,6 +3,19 @@
 Semua perubahan dicatat per tanggal, versi terbaru di atas.
 
 
+## [1.15.0] - 2026-12-11 (kode promo Ide Bisnis)
+
+- Bagian **Kode promo** di dalam produk Ide Bisnis Control, sejajar daftar
+  blueprint dan pesanan: tambah/edit/hapus kode unik, diskon persen/nominal,
+  maks diskon, minimal belanja, masa berlaku, kuota, batas per akun,
+  status aktif/nonaktif, cakupan blueprint/paket. Kontrol custom.
+- Tabel `ide_bisnis_promos` RLS default deny, awal kosong tanpa kode aktif
+  karangan; snapshot promo di pesanan (`promo_code`, `promo_discount`,
+  `amount_before_discount`, `amount` = nominal akhir).
+- Edge Function `ide-bisnis-orders` menambah aksi `validate_promo` dan
+  penerapan `promo_code` saat `create` secara atomik server-side.
+- Bump SW `kasir-control-v45` → `v46`; token `js/app.js?v=20261211c`.
+
 ## [1.14.1] - 2026-12-11 (Ide Bisnis jadi produk ekosistem di katalog)
 
 - Web Ide Bisnis kini tampil sebagai satu produk **Ide Bisnis** di tab

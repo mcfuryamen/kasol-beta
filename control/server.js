@@ -88,7 +88,7 @@ const allowedTables = new Set([
   // Status situs dan lisensi Masjid — dibaca tab CRM > Masjid.
   'masjid_sites', 'masjid_website',
   // Pesanan Ide Bisnis — parity api/rest.js.
-  'ide_bisnis_orders'
+  'ide_bisnis_orders', 'ide_bisnis_promos'
 ]);
 const allowedFunctions = new Set([
   'activate-license',

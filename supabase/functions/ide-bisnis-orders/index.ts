@@ -6,15 +6,16 @@
 //   POST /functions/v1/ide-bisnis-orders
 //   headers: Authorization: Bearer <JWT sesi Akun Kasol>, apikey: <anon key>
 //   body salah satu:
+//     { action: 'validate_promo', blueprint_key, package_key, promo_code }
 //     { action: 'create', blueprint_key, package_key, payment_method,
-//       referral_code?, note? }
+//       referral_code?, note?, promo_code? }
 //     { action: 'list' }
 //     { action: 'upload_proof', order_id, proof_base64 }
 //     { action: 'proof_url', order_id }
 //   200/201 { ok: true, order } | { ok: true, orders } |
 //           { ok: true, proof_url, expires_in }
 //   400 invalid_body/invalid_request | 401 no_session/not_signed_in
-//   403 origin_not_allowed | 404 not_found | 409 not_available/not_uploadable
+//   403 origin_not_allowed | 404 not_found | 409 not_available/not_uploadable; promo_invalid 400
 //   413 proof_too_large | 415 invalid_proof | 500 server_error
 //
 // Keamanan:
@@ -133,7 +134,8 @@ async function sessionIdentity(
 
 const ORDER_COLUMNS =
   'id,created_at,updated_at,blueprint_key,blueprint_slug,package_key,' +
-  'bundle_app,amount,payment_method,referral_code,note,status,' +
+  'bundle_app,amount,amount_before_discount,promo_code,promo_discount,' +
+  'payment_method,referral_code,note,status,' +
   'proof_path,proof_uploaded_at,verified_at';
 
 function publicOrder(row: JsonRecord): JsonRecord {
@@ -154,6 +156,113 @@ async function serviceRest(
   });
 }
 
+type CatalogPick = { entry: JsonRecord; price: number; bundleApp: string | null };
+
+async function catalogPick(
+  blueprintKey: string,
+  packageKey: string,
+): Promise<CatalogPick | null> {
+  const catalog = await serviceRest(
+    '/rest/v1/site_content?select=value&key=eq.ide_bisnis_catalog&limit=1',
+  );
+  if (catalog.status !== 200 || !Array.isArray(catalog.data)) {
+    throw new Error('catalog read failed');
+  }
+  const entries = (catalog.data[0] as JsonRecord | undefined)?.value;
+  const entry = Array.isArray(entries)
+    ? entries.find((e) => e && typeof e === 'object' &&
+        (e as JsonRecord).key === blueprintKey) as JsonRecord | undefined
+    : undefined;
+  const pkg = entry?.packages && typeof entry.packages === 'object'
+    ? (entry.packages as JsonRecord)[packageKey] as JsonRecord | undefined
+    : undefined;
+  const price = pkg?.price;
+  if (!entry || entry.status !== 'tampil' || entry.visible !== true ||
+      typeof price !== 'number' || !Number.isInteger(price) || price <= 0 ||
+      typeof entry.slug !== 'string' || !entry.slug) {
+    return null;
+  }
+  const bundleApp = typeof entry.bundleApp === 'string' && BUNDLE_APPS.has(entry.bundleApp)
+    ? entry.bundleApp
+    : null;
+  if (packageKey !== 'blueprint' && !bundleApp) return null;
+  return { entry, price, bundleApp };
+}
+
+const normalizePromoCode = (v: unknown) =>
+  String(v || '').trim().toUpperCase().slice(0, 32);
+
+/** Preview promo: hitung server-side, error generik promo_invalid. */
+async function validatePromo(
+  body: JsonRecord,
+  gid: string,
+  origin: string | null,
+): Promise<Response> {
+  const blueprintKey = String(body.blueprint_key || '');
+  const packageKey = String(body.package_key || '');
+  const code = normalizePromoCode(body.promo_code);
+  if (!BLUEPRINT_KEYS.has(blueprintKey) || !PACKAGE_KEYS.has(packageKey) || !code) {
+    return fail('invalid_request', 400, origin);
+  }
+  const pick = await catalogPick(blueprintKey, packageKey);
+  if (!pick) return fail('not_available', 409, origin);
+
+  const q = new URLSearchParams({
+    select: 'code,discount_type,discount_value,max_discount,min_amount,starts_at,ends_at,quota,per_account_limit,used_count,active,blueprint_keys,package_keys',
+    code: `eq.${code}`,
+    limit: '1',
+  });
+  const res = await serviceRest(`/rest/v1/ide_bisnis_promos?${q}`);
+  if (res.status !== 200 || !Array.isArray(res.data)) return fail('server_error', 500, origin);
+  const promo = res.data[0] as JsonRecord | undefined;
+  const now = Date.now();
+  const inScope = (list: unknown, key: string) =>
+    !Array.isArray(list) || list.length === 0 || list.includes(key);
+  const invalid = !promo || promo.active !== true ||
+    (typeof promo.starts_at === 'string' && now < Date.parse(promo.starts_at)) ||
+    (typeof promo.ends_at === 'string' && now >= Date.parse(promo.ends_at)) ||
+    pick.price < Number(promo.min_amount || 0) ||
+    !inScope(promo.blueprint_keys, blueprintKey) ||
+    !inScope(promo.package_keys, packageKey) ||
+    (promo.quota !== null && promo.quota !== undefined &&
+      Number(promo.used_count || 0) >= Number(promo.quota));
+  if (invalid) return fail('promo_invalid', 400, origin);
+
+  const perAccount = Number(promo.per_account_limit || 1);
+  const usesList = await serviceRest(
+    `/rest/v1/ide_bisnis_orders?select=id&promo_code=eq.${encodeURIComponent(code)}` +
+    `&global_identity_id=eq.${encodeURIComponent(gid)}` +
+    `&status=not.in.(ditolak,dibatalkan)&limit=${perAccount}`,
+  );
+  if (usesList.status !== 200 || !Array.isArray(usesList.data)) {
+    return fail('server_error', 500, origin);
+  }
+  if (usesList.data.length >= perAccount) {
+    return fail('promo_invalid', 400, origin);
+  }
+
+  let discount = promo.discount_type === 'percent'
+    ? Math.floor(pick.price * Number(promo.discount_value) / 100)
+    : Number(promo.discount_value);
+  if (promo.discount_type === 'percent' && promo.max_discount !== null &&
+      promo.max_discount !== undefined) {
+    discount = Math.min(discount, Number(promo.max_discount));
+  }
+  discount = Math.min(discount, pick.price);
+  if (!Number.isFinite(discount) || discount <= 0) return fail('promo_invalid', 400, origin);
+  return json({
+    ok: true,
+    promo: {
+      code,
+      discount_type: promo.discount_type,
+      discount_value: Number(promo.discount_value),
+      original_amount: pick.price,
+      discount_amount: discount,
+      final_amount: pick.price - discount,
+    },
+  }, 200, origin);
+}
+
 async function createOrder(
   body: JsonRecord,
   identity: { gid: string; nama: string; wa: string },
@@ -169,30 +278,39 @@ async function createOrder(
     return fail('invalid_request', 400, origin);
   }
 
-  const catalog = await serviceRest(
-    '/rest/v1/site_content?select=value&key=eq.ide_bisnis_catalog&limit=1',
-  );
-  if (catalog.status !== 200 || !Array.isArray(catalog.data)) {
-    return fail('server_error', 500, origin);
+  const pick = await catalogPick(blueprintKey, packageKey);
+  if (!pick) return fail('not_available', 409, origin);
+  const { entry, price, bundleApp } = pick;
+  const promoCode = normalizePromoCode(body.promo_code);
+
+  if (promoCode) {
+    // Redeem atomik di DB: kunci baris promo, cek kuota/per-akun, hitung
+    // diskon, insert pesanan, naikkan used_count dalam satu transaksi.
+    const rpc = await serviceRest('/rest/v1/rpc/ide_bisnis_create_order_with_promo', {
+      method: 'POST',
+      body: JSON.stringify({
+        p_global_identity_id: identity.gid,
+        p_buyer_name: identity.nama,
+        p_buyer_wa: identity.wa,
+        p_blueprint_key: blueprintKey,
+        p_blueprint_slug: entry.slug,
+        p_package_key: packageKey,
+        p_bundle_app: packageKey === 'blueprint' ? null : bundleApp,
+        p_amount: price,
+        p_payment_method: paymentMethod,
+        p_referral_code: referral,
+        p_note: note,
+        p_promo_code: promoCode,
+      }),
+    });
+    if (rpc.status !== 200 || !rpc.data || typeof rpc.data !== 'object') {
+      const msg = JSON.stringify(rpc.data || '');
+      if (msg.includes('promo_invalid')) return fail('promo_invalid', 400, origin);
+      console.error(`ide-bisnis-orders create promo gagal: HTTP ${rpc.status}`);
+      return fail('server_error', 500, origin);
+    }
+    return json({ ok: true, order: publicOrder(rpc.data as JsonRecord) }, 201, origin);
   }
-  const entries = (catalog.data[0] as JsonRecord | undefined)?.value;
-  const entry = Array.isArray(entries)
-    ? entries.find((e) => e && typeof e === 'object' &&
-        (e as JsonRecord).key === blueprintKey) as JsonRecord | undefined
-    : undefined;
-  const pkg = entry?.packages && typeof entry.packages === 'object'
-    ? (entry.packages as JsonRecord)[packageKey] as JsonRecord | undefined
-    : undefined;
-  const price = pkg?.price;
-  if (!entry || entry.status !== 'tampil' || entry.visible !== true ||
-      typeof price !== 'number' || !Number.isInteger(price) || price <= 0 ||
-      typeof entry.slug !== 'string' || !entry.slug) {
-    return fail('not_available', 409, origin);
-  }
-  const bundleApp = typeof entry.bundleApp === 'string' && BUNDLE_APPS.has(entry.bundleApp)
-    ? entry.bundleApp
-    : null;
-  if (packageKey !== 'blueprint' && !bundleApp) return fail('not_available', 409, origin);
 
   const inserted = await serviceRest(
     `/rest/v1/ide_bisnis_orders?select=${ORDER_COLUMNS}`,
@@ -208,6 +326,9 @@ async function createOrder(
         package_key: packageKey,
         bundle_app: packageKey === 'blueprint' ? null : bundleApp,
         amount: price,
+        amount_before_discount: price,
+        promo_code: null,
+        promo_discount: 0,
         payment_method: paymentMethod,
         referral_code: referral,
         note,
@@ -399,6 +520,7 @@ Deno.serve(async (req) => {
     const identity = await sessionIdentity(userJwt);
     if (!identity) return fail('not_signed_in', 401, origin);
     switch (body.action) {
+      case 'validate_promo': return await validatePromo(body, identity.gid, origin);
       case 'create': return await createOrder(body, identity, origin);
       case 'list': return await listOrders(identity.gid, origin);
       case 'upload_proof': return await uploadProof(body, identity.gid, origin);

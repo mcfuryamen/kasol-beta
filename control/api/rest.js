@@ -44,7 +44,7 @@ const ALLOWED_REST_TABLES = new Set([
   'masjid_sites', 'masjid_website',
   // Pesanan Ide Bisnis (checkout web + bukti bayar) — dikelola di kartu
   // Katalog Ide Bisnis. Tabel dibuat lewat migrasi usulan docs/13.
-  'ide_bisnis_orders'
+  'ide_bisnis_orders', 'ide_bisnis_promos'
 ]);
 const ALLOWED_FUNCTIONS = new Set([
   'activate-license',

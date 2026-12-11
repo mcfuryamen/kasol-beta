@@ -224,6 +224,54 @@ ke Control KasirSolo, dikelola di dalam produk Ide Bisnis yang sama.
   seumur hidup** tanpa field/migrasi baru dan tanpa mengubah harga katalog
   kaki5 atau baris `products` produksi.
 
+## Kode promo checkout
+
+Keputusan nobi (2026-12-11): fitur kode promo di checkout web Ide Bisnis,
+dikelola admin **di dalam produk Ide Bisnis** Control sejajar daftar
+blueprint dan pesanan — bukan kartu/panel terpisah di luar produk.
+
+- Tabel `public.ide_bisnis_promos` — migrasi
+  [`ide-bisnis-promos.migration.sql`](./ide-bisnis-promos.migration.sql)
+  diterapkan 2026-12-11 ke Supabase mcfury `hhywrvedlwljawgxzpkq`.
+  Awal **kosong**: tidak ada kode promo aktif yang dikarang.
+  `license_codes` yang sudah ada adalah kode diskon/referral lisensi
+  aplikasi (cakupan `app_type`), bukan promo blueprint/paket, jadi tidak
+  dicampur agar kuota/cakupannya tidak saling menimpa.
+- Skema promo: `code` unik huruf besar, `description`, `discount_type`
+  (`percent` | `fixed`), `discount_value`, `max_discount` (khusus persen),
+  `min_amount`, `starts_at`, `ends_at`, `quota` (kosong = tanpa batas),
+  `per_account_limit`, `used_count`, `active`, `blueprint_keys` dan
+  `package_keys` (array kosong = semua blueprint/paket).
+- RLS default deny: anon/authenticated tidak bisa membaca daftar kode.
+  Admin mengelola lewat proxy Control `/api/rest` (allowlist
+  `ide_bisnis_promos`, parity `api/rest.js` + `server.js`) dari bagian
+  **Kode promo** di dalam produk Ide Bisnis, kontrol custom.
+- Validasi dan hitung diskon **wajib server-side** di Edge Function
+  `ide-bisnis-orders` dengan JWT sesi Akun Kasol:
+  - `validate_promo` untuk preview checkout mengembalikan
+    `{ ok:true, promo:{ code, discount_type, discount_value,
+    original_amount, discount_amount, final_amount } }`; kode tidak ada,
+    nonaktif, belum/sudah lewat masa berlaku, di bawah minimal belanja,
+    di luar cakupan, kuota habis, atau batas per akun tercapai semuanya
+    ditolak generik `promo_invalid` (400) tanpa membocorkan alasannya.
+  - `create` menerima `promo_code?` dan menerapkan ulang validasi yang
+    sama secara atomik lewat RPC `ide_bisnis_create_order_with_promo`
+    (service-role only): baris promo dikunci `FOR UPDATE`, kuota dan
+    batas per akun dicek dari pesanan yang tidak ditolak/dibatalkan,
+    diskon dihitung ulang, pesanan dibuat, `used_count` naik — satu
+    transaksi, request paralel tidak bisa melewati kuota.
+  - Snapshot di pesanan: `amount` = nominal akhir sesudah diskon,
+    `amount_before_discount` = harga katalog, `promo_code`,
+    `promo_discount`. Tanpa promo: `promo_code=null`, `promo_discount=0`,
+    `amount_before_discount=amount`.
+  - Preview tidak mengunci kuota; kuota baru terpakai saat `create`
+    berhasil. Pesanan yang kemudian ditolak/dibatalkan admin tidak
+    mengembalikan kuota `used_count` otomatis.
+- Web checkout wajib memakai hasil `validate_promo`/`create` dari server
+  untuk nominal yang ditampilkan dan dibayar, tidak menghitung diskon
+  sendiri sebagai kebenaran.
+
+
 ## Keadaan dan batas yang masih menunggu nobi/data
 
 - Produk Ide Bisnis dan aliran pesanan berada di jalur BETA
