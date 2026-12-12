@@ -23,6 +23,7 @@ chaptersFor,
 modalLabel,
 rupiah,
 type Blueprint,
+type Chapter,
 } from "./data";
 import {
   SNACK_WORKSHEET,
@@ -43,38 +44,35 @@ import { buildTemplatePdf } from "./template-pdf";
    mengikuti tema cyan-magenta. Turunan favicon/PWA di folder assets
    yang sama, dipasang lewat index.html + branding.ts. */
 import kasirsoloLogo from "./assets/kasirsolo-logo";
+/* Ilustrasi 3D kartu Blueprint Saya di beranda (permintaan +
+   klarifikasi pemilik 2026-12-12): tiga isi paket dalam render clay
+   3D — buku materi blueprint, HP aplikasi kasir KasirSolo (generik,
+   tidak terpaku satu aplikasi bundle), dan dokumen SOP/template —
+   latar indigo + glow cyan-magenta selaras tema N2, dibuat dengan
+   media.generate_image dan disimpan sebagai aset milik artifact
+   (blueprint-package-3d.webp). Sama untuk semua blueprint karena
+   yang digambarkan isi paketnya, bukan jenis usahanya. */
+import blueprintPackage3d from "./assets/blueprint-package-3d";
+/* Avatar 3D Mentor AI halaman belajar (konsep disetujui pemilik
+   2026-12-12): maskot clay oranye khas Kasol ber-headset magenta,
+   mata cyan neon, memegang buku — dibuat media.generate_image,
+   disimpan aset milik artifact (mentor-avatar.webp 512px). */
+import mentorAvatar from "./assets/mentor-avatar";
 
-/* Batas kolom form, sama persis dengan skema server website
-   (nama 2–80, WA maks 20, PIN daftar 6 / masuk 6–12 digit, kode
-   promo maks 32, referral maks 40, catatan maks 300, dokumen
-   template judul/bagian maks 200, Tujuan/Kapan maks 1.000, poin
-   maks 2.000 huruf). */
 const FIELDS = {
-  registerAccount: {
-    name: { maxLength: 80, required: true },
-    pin: { maxLength: 6, required: true },
-  },
-  loginAccount: {
-    whatsapp: { maxLength: 20, required: true },
-    pin: { maxLength: 12, required: true },
-  },
+  registerAccount: { name: { maxLength: 80, required: true }, pin: { maxLength: 6, required: true } },
+  loginAccount: { whatsapp: { maxLength: 20, required: true }, pin: { maxLength: 12, required: true } },
   validatePromo: { promoCode: { maxLength: 32 } },
-  createOrder: {
-    referralCode: { maxLength: 40 },
-    note: { maxLength: 300 },
-  },
-  saveTemplateEdit: {
-    content: {
-      title: { maxLength: 200, required: true },
-      purpose: { maxLength: 1000 },
-      useWhen: { maxLength: 1000 },
-      sections: {
-        heading: { maxLength: 200, required: true },
-        items: { maxLength: 2000 },
-      },
-    },
-  },
+  createOrder: { referralCode: { maxLength: 40 }, note: { maxLength: 300 } },
+  saveTemplateEdit: { content: { title: { maxLength: 200, required: true }, purpose: { maxLength: 1000 }, useWhen: { maxLength: 1000 }, sections: { heading: { maxLength: 200, required: true }, items: { maxLength: 2000 } } } },
+  mentorAsk: { question: { maxLength: 800, required: true } },
 };
+async function fileToBase64(file: File): Promise<{ dataBase64: string; mimeType: string }> {
+  const buf = new Uint8Array(await file.arrayBuffer());
+  let bin = "";
+  for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+  return { dataBase64: btoa(bin), mimeType: file.type };
+}
 
 type State = ApiResponse<typeof api, "getState">;
 type Order = State["orders"][number];
@@ -631,6 +629,7 @@ export function App() {
                 pending={pendingSlugs.has(view.slug)}
                 progress={progress}
                 worksheet={worksheet}
+                templateActive={templateSlugs.has(view.slug)}
                 pkg={pkgFor(view.slug)}
                 initialChapter={view.chapter}
               />
@@ -680,20 +679,11 @@ export function App() {
             ) : null}
           </main>
           <footer className="foot">
-            <span>
-              <b style={{ color: "var(--ink)" }}>IdeBisnis</b> · idebisnis.kasirsolo.com — bagian
-              dari ekosistem KasirSolo
-            </span>
-            <span>
-              <button type="button" onClick={() => go({ name: "catalog" })}>Katalog</button> ·{" "}
-              <button type="button" aria-haspopup="dialog" onClick={() => openCalc()}>Kalkulator</button> ·{" "}
-              <button type="button" onClick={() => go({ name: "home", anchor: "faq" })}>FAQ</button> ·{" "}
-              <button type="button" onClick={() => go({ name: "mine" })}>Akun Kasol</button>
-            </span>
             <span className="foot-legal">
-              {LEGAL_PAGES.map((item, i) => (
+              <button type="button" onClick={() => go({ name: "home", anchor: "faq" })}>FAQ</button>
+              {LEGAL_PAGES.map((item) => (
                 <span key={item.id}>
-                  {i > 0 && " · "}
+                  {" · "}
                   <button
                     type="button"
                     onClick={() => go({ name: "legal", page: item.id })}
@@ -753,11 +743,32 @@ function Header({
   /* Kalkulator Untung sengaja tidak ada di navigasi header (keputusan
      pemilik 2026-12-11); modalnya tetap bisa dipanggil dari CTA
      beranda, detail blueprint, dan footer. */
-  const items: { label: string; short: string; view: View; match: string[] }[] = [
-    { label: "Beranda", short: "Awal", view: { name: "home" }, match: ["home"] },
-    { label: "Katalog Ide", short: "Katalog", view: { name: "catalog" }, match: ["catalog", "detail"] },
-    { label: "Cara Kerja", short: "Cara", view: { name: "home", anchor: "cara-kerja" }, match: [] },
-    { label: "Blueprint Saya", short: "Saya", view: { name: "mine" }, match: ["mine", "learn", "templates", "checkout"] },
+  /* Ikon per menu untuk navigasi bawah mobile (keputusan pemilik
+     2026-12-12): rumah = Beranda, grid = Katalog Ide, checklist
+     langkah = Cara Kerja, orang = Blueprint Saya. Di desktop ikon
+     disembunyikan CSS, navigasi header tetap teks seperti semula. */
+  const navIcon = (paths: ReactNode) => (
+    <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {paths}
+    </svg>
+  );
+  const items: { label: string; short: string; icon: ReactNode; view: View; match: string[] }[] = [
+    {
+      label: "Beranda", short: "Awal", view: { name: "home" }, match: ["home"],
+      icon: navIcon(<><path d="m3 10.5 9-7.5 9 7.5" /><path d="M5 9.5V21h14V9.5" /><path d="M9.5 21v-6h5v6" /></>),
+    },
+    {
+      label: "Katalog Ide", short: "Katalog", view: { name: "catalog" }, match: ["catalog", "detail"],
+      icon: navIcon(<><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></>),
+    },
+    {
+      label: "Cara Kerja", short: "Cara", view: { name: "home", anchor: "cara-kerja" }, match: [],
+      icon: navIcon(<><path d="m3 6 2 2 4-4" /><path d="M13 6h8" /><path d="m3 12 2 2 4-4" /><path d="M13 12h8" /><path d="m3 18 2 2 4-4" /><path d="M13 18h8" /></>),
+    },
+    {
+      label: "Blueprint Saya", short: "Saya", view: { name: "mine" }, match: ["mine", "learn", "templates", "checkout"],
+      icon: navIcon(<><circle cx="12" cy="12" r="9" /><circle cx="12" cy="10" r="3.2" /><path d="M6 18.5c1.2-2 3.4-3 6-3s4.8 1 6 3" /></>),
+    },
   ];
   return (
     <header className="nav">
@@ -775,6 +786,7 @@ function Header({
             aria-current={it.match.includes(view.name) ? "page" : undefined}
             className={it.match.includes(view.name) ? "on" : undefined}
           >
+            <span className="nav-icon" aria-hidden="true">{it.icon}</span>
             <span className="nav-label-full" aria-hidden="true">{it.label}</span>
             <span className="nav-label-short" aria-hidden="true">{it.short}</span>
           </button>
@@ -983,18 +995,24 @@ function PinField({
   );
 }
 
+/* Akordeon FAQ auto-close: state terbuka dipegang induk (satu id atau
+   null), jadi membuka item lain otomatis menutup item sebelumnya dan
+   klik item yang terbuka menutupnya. Jawaban selalu ter-render di
+   pembungkus grid 0fr→1fr supaya buka/tutup beranimasi halus; saat
+   tertutup disembunyikan dari teknologi bantu via aria-hidden. */
 function FaqItem({
   id,
   question,
-  defaultOpen = false,
+  open,
+  onToggle,
   children,
 }: {
   id: string;
   question: string;
-  defaultOpen?: boolean;
+  open: boolean;
+  onToggle: () => void;
   children: ReactNode;
 }) {
-  const [open, setOpen] = useState(defaultOpen);
   return (
     <div className={`faq-item${open ? " open" : ""}`}>
       <button
@@ -1002,7 +1020,7 @@ function FaqItem({
         className="faq-question"
         aria-expanded={open}
         aria-controls={id}
-        onClick={() => setOpen((current) => !current)}
+        onClick={onToggle}
       >
         <span>{question}</span>
         <span className="faq-icon" aria-hidden="true">
@@ -1020,11 +1038,13 @@ function FaqItem({
           </svg>
         </span>
       </button>
-      {open && (
-        <div id={id} className="faq-answer" role="region" aria-label={question}>
-          {children}
+      <div className="faq-answer-wrap" aria-hidden={!open}>
+        <div className="faq-answer-inner">
+          <div id={id} className="faq-answer" role="region" aria-label={question}>
+            {children}
+          </div>
         </div>
-      )}
+      </div>
     </div>
   );
 }
@@ -1549,6 +1569,10 @@ function Home({
   onToggleCompare: (slug: string) => void;
 }) {
   const [q, setQ] = useState("");
+  /* FAQ auto-close: hanya satu item terbuka; null = semua tertutup. */
+  const [openFaq, setOpenFaq] = useState<string | null>("faq-pdf");
+  const toggleFaq = (id: string) =>
+    setOpenFaq((current) => (current === id ? null : id));
   const featured = BLUEPRINTS.filter((b) => b.featured).slice(0, 3);
   const myOrder = orders.find((o) => o.status === "terverifikasi") ?? orders[0];
   const mockB = myOrder ? bySlug(myOrder.blueprintSlug) : (BLUEPRINTS[0] as Blueprint);
@@ -1608,6 +1632,9 @@ function Home({
                   : "Masuk Akun Kasol dulu"}
             </span>
           </span>
+          <span className="mock-art" aria-hidden="true">
+            <img src={blueprintPackage3d} alt="" loading="eager" decoding="async" />
+          </span>
           <span className="mock-card">
             <h4>{mockB.title}</h4>
             <p>
@@ -1661,29 +1688,31 @@ function Home({
             <div className="no">01</div>
             <h4>Pilih ide sesuai modal</h4>
             <p>
-              Filter katalog dari modal dan kondisi kamu — dari rumah atau perlu tempat. Coba
-              kalkulator untungnya dulu, gratis.
+              Mulai dari yang kamu punya, bukan ikut-ikutan orang. Saring katalog
+              berdasarkan modal dan kondisimu — bisa dari rumah atau yang perlu tempat
+              usaha. Sebelum memutuskan, coba kalkulator untungnya dulu, gratis:
+              pilihanmu berdasarkan angka, bukan tebakan atau ikut tren.
             </p>
           </div>
           <div className="step">
             <div className="no">02</div>
             <h4>Belajar bab sesuai usaha</h4>
             <p>
-              Jumlah bab mengikuti jenis bisnisnya — riset, modal, SOP, marketing,
-              manajemen SDM, sampai target jalan. Tiap bab merujuk dokumen panduan
-              yang dipakai menjalankannya, ada checklist interaktif dan progress
-              tersimpan per akun.
+              Nggak ada materi generik yang asal tempel. Jumlah dan isi bab mengikuti
+              jenis usahamu — riset, modal, SOP, marketing, manajemen SDM, sampai
+              target jalan. Tiap bab merujuk dokumen panduan menjalankannya, ada
+              checklist interaktif dan progress tersimpan per akun.
             </p>
           </div>
           <div className="step">
             <div className="no">03</div>
             <h4>Jualan pakai app Kasol</h4>
             <p>
-              Ambil paket bundle: blueprint plus aplikasi Kasol pendukungnya. Paket
-              Template SOP menambah dokumen operasional dan SDM khusus jenis
-              usahanya — dokumen yang dirujuk bab materinya, termasuk fitur editnya
-              untuk menyimpan versi dokumenmu sendiri. Lisensi dan aktivasi
-              aplikasi bundle mengikuti ketentuan masing-masing aplikasi.
+              Belajar saja nggak cukup, langsung jualan. Ambil paket bundle: blueprint
+              plus aplikasi Kasol pendukungnya. Template SOP menambah dokumen
+              operasional dan SDM khas usaha yang dirujuk bab materinya dan bisa
+              diedit jadi versimu. Lisensi dan aktivasi mengikuti ketentuan tiap
+              aplikasi.
             </p>
           </div>
         </div>
@@ -1738,7 +1767,7 @@ function Home({
           <h3 className="sec" style={{ marginBottom: 14 }}>
             Sering ditanyakan
           </h3>
-          <FaqItem id="faq-pdf" question="Apakah dapat file PDF?" defaultOpen>
+          <FaqItem id="faq-pdf" question="Apakah dapat file PDF?" open={openFaq === "faq-pdf"} onToggle={() => toggleFaq("faq-pdf")}>
             <p>
               Tidak. Blueprint dipelajari langsung di web lewat akunmu, supaya selalu versi
               terbaru dan progress belajar tersimpan.
@@ -1747,13 +1776,15 @@ function Home({
           <FaqItem
             id="faq-akun-kaki5"
             question="Saya sudah punya akun kaki5, perlu daftar lagi?"
+            open={openFaq === "faq-akun-kaki5"}
+            onToggle={() => toggleFaq("faq-akun-kaki5")}
           >
             <p>
               Tidak perlu. IdeBisnis memakai Akun Kasol yang sama dengan kaki5 dan
               mitra — masuk saja dengan nomor WA dan PIN yang sama.
             </p>
           </FaqItem>
-          <FaqItem id="faq-bayar" question="Bagaimana cara bayarnya?">
+          <FaqItem id="faq-bayar" question="Bagaimana cara bayarnya?" open={openFaq === "faq-bayar"} onToggle={() => toggleFaq("faq-bayar")}>
             <p>
               QRIS atau transfer bank sesuai harga katalog saat checkout, lalu upload
               bukti bayarnya di dashboard Blueprint Saya dan admin memverifikasinya.
@@ -1761,14 +1792,14 @@ function Home({
               langsung terbuka di Blueprint Saya.
             </p>
           </FaqItem>
-          <FaqItem id="faq-bundle" question="Apa itu paket bundle?">
+          <FaqItem id="faq-bundle" question="Apa itu paket bundle?" open={openFaq === "faq-bundle"} onToggle={() => toggleFaq("faq-bundle")}>
             <p>
               Blueprint plus aplikasi Kasol yang cocok dengan jenis usahanya (mis. kaki5
               untuk kuliner). Lisensi dan aktivasi aplikasi bundle mengikuti ketentuan
               masing-masing aplikasi, jadi ketentuannya bisa berbeda antar aplikasi.
             </p>
           </FaqItem>
-          <FaqItem id="faq-template" question="Apa isi paket + Template SOP?">
+          <FaqItem id="faq-template" question="Apa isi paket + Template SOP?" open={openFaq === "faq-template"} onToggle={() => toggleFaq("faq-template")}>
             <p>
               Template SOP dan dokumen operasional di luar aplikasi, disesuaikan dengan
               konteks tiap blueprint — bukan satu template umum. Snack Box dapat SOP
@@ -2891,6 +2922,7 @@ function Learn({
   pending,
   progress,
   worksheet,
+  templateActive,
   pkg,
   initialChapter,
 }: {
@@ -2902,6 +2934,7 @@ function Learn({
   pending: boolean;
   progress: State["progress"];
   worksheet: State["worksheet"];
+  templateActive: boolean;
   pkg: PackageId;
   initialChapter?: number;
 }) {
@@ -2978,7 +3011,7 @@ function Learn({
           blueprintSlug: b.slug,
           entries: group.fields.map((field) => ({
             fieldKey: field.key,
-            value: draft[field.key] ?? "",
+            value: (draft[field.key] ?? "").slice(0, 500),
           })),
         });
       }
@@ -3871,10 +3904,1095 @@ function Learn({
           </div>
         </div>
       )}
+      <MentorAI
+        b={b}
+        chapter={chapter}
+        cur={cur}
+        account={account}
+        token={token}
+        active={active}
+        pending={pending}
+        unlocked={unlocked}
+        checklistLocked={checklistLocked}
+        prerequisite={prerequisite}
+        draft={draft}
+        setDraft={setDraft}
+        templateActive={templateActive}
+        go={go}
+        onJumpChapter={setChapter}
+      />
     </div>
   );
 }
 
+/* Mentor Kasol halaman belajar Ide Bisnis (konsep visual +
+   arsitektur final pemilik 2026-12-12): persona asisten nempel di
+   aplikasi ini dengan konteks blueprint/bab/worksheet/SOP,
+   sedangkan otaknya satu di Pengaturan Control global (provider
+   Gemini/NVIDIA, API key, model, gateway, kuota) yang dibaca
+   server lewat gateway AI bersama. Tombol melayang beravatar 3D
+   khas Kasol di halaman
+   belajar, panel bottom-sheet di HP (di atas bottom nav, tidak
+   menutupnya) dan panel kanan di desktop. Kepala panel menampilkan
+   konteks bab aktif, worksheet terkait, dan sisa kuota per Akun
+   Kasol; pertanyaan cepat mengikuti bab; jawaban AI berangkat dari
+   isi bab/blueprint aktif lewat aksi server mentorAsk (gateway AI
+   Control di produksi, model runtime di preview ini, bukan jawaban
+   statis). Tombol aksi di
+   bawah jawaban benar-benar bekerja: Masukkan ke worksheet
+   menerapkan saran terpilih lewat saveWorksheet yang sama dengan
+   wizard checklist, Buatkan SOP menyusun draf dokumen yang bisa
+   disimpan ke editor Template SOP lewat saveTemplateEdit (gerbang
+   paket +Template tetap), Jelaskan lebih sederhana menanyakan ulang
+   dengan mode sederhana. Gerbang bab/paket dan kuota ditegakkan
+   server; panel hanya menampilkan keadaannya dengan jujur,
+   termasuk "Mentor AI belum diaktifkan" bila konfigurasi AI global
+   di Pengaturan Control belum terpasang. */
+type MentorMode = "tanya" | "sederhana" | "worksheet" | "sop";
+type MentorSuggestion = { fieldKey: string; value: string; note: string };
+type MentorMsg = {
+  id: number;
+  role: "user" | "mentor";
+  text: string;
+  mode?: MentorMode;
+  nextStep?: string;
+  followUps?: string[];
+  suggestions?: MentorSuggestion[];
+  sop?: TemplateEditContent | null;
+};
+type MentorAskPayload = Parameters<typeof api.mentorAsk>[0];
+
+function MentorText({ text }: { text: string }) {
+  const blocks: ReactNode[] = [];
+  let bullets: string[] = [];
+  const flushBullets = (key: string) => {
+    if (bullets.length === 0) return;
+    const items = bullets;
+    bullets = [];
+    blocks.push(
+      <ul key={key} className="mentor-bullets">
+        {items.map((item, i) => (
+          <li key={i}>{mentorInline(item)}</li>
+        ))}
+      </ul>,
+    );
+  };
+  text.split("\n").forEach((rawLine, i) => {
+    const line = rawLine.trim();
+    if (!line) {
+      flushBullets(`b-${i}`);
+      return;
+    }
+    if (line.startsWith("- ") || line.startsWith("• ")) {
+      bullets.push(line.slice(2));
+      return;
+    }
+    flushBullets(`b-${i}`);
+    blocks.push(<p key={`p-${i}`}>{mentorInline(line)}</p>);
+  });
+  flushBullets("b-end");
+  return <div className="mentor-text">{blocks}</div>;
+}
+
+function mentorInline(text: string): ReactNode {
+  const parts = text.split(/\*\*(.+?)\*\*/g);
+  if (parts.length === 1) return text;
+  return parts.map((part, i) =>
+    i % 2 === 1 ? <b key={i}>{part}</b> : <span key={i}>{part}</span>,
+  );
+}
+
+function MentorAI({
+  b,
+  chapter,
+  cur,
+  account,
+  token,
+  active,
+  pending,
+  unlocked,
+  checklistLocked,
+  prerequisite,
+  draft,
+  setDraft,
+  templateActive,
+  go,
+  onJumpChapter,
+}: {
+  b: Blueprint;
+  chapter: number;
+  cur: Chapter;
+  account: Account | null;
+  token: string;
+  active: boolean;
+  pending: boolean;
+  unlocked: boolean;
+  checklistLocked: boolean;
+  prerequisite: number | undefined;
+  draft: Record<string, string>;
+  setDraft: (
+    updater: (prev: Record<string, string>) => Record<string, string>,
+  ) => void;
+  templateActive: boolean;
+  go: (v: View) => void;
+  onJumpChapter: (chapter: number) => void;
+}) {
+  const queryClient = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [input, setInput] = useState("");
+  const [messagesByChapter, setMessagesByChapter] = useState<
+    Record<number, MentorMsg[]>
+  >({});
+  const [error, setError] = useState("");
+  const [failedPayload, setFailedPayload] = useState<MentorAskPayload | null>(
+    null,
+  );
+  const [quotaOverride, setQuotaOverride] = useState<{
+    total: number;
+    used: number;
+    remaining: number;
+  } | null>(null);
+  const [suggestionChoice, setSuggestionChoice] = useState<
+    Record<string, boolean>
+  >({});
+  const [actionStatus, setActionStatus] = useState<Record<number, string>>({});
+  const [sopTarget, setSopTarget] = useState<Record<number, string>>({});
+  const [sopConfirm, setSopConfirm] = useState<number | null>(null);
+  const idRef = useRef(0);
+  const fabRef = useRef<HTMLButtonElement | null>(null);
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
+  const closeRef = useRef<HTMLButtonElement | null>(null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+
+  const messages = messagesByChapter[chapter] ?? [];
+  const isSnack = b.slug === "snack-box-rumahan";
+  const worksheetFields = isSnack
+    ? (SNACK_WORKSHEET[chapter] ?? []).flatMap((group) => group.fields)
+    : [];
+  const requiredFields = worksheetFields.filter((field) => field.required);
+  const filledRequired = requiredFields.filter((field) =>
+    (draft[field.key] ?? "").trim(),
+  ).length;
+  const referencedDocs = chapterTemplateDocuments(b.slug, cur.documents);
+  const sopTargetOptions =
+    referencedDocs.length > 0
+      ? referencedDocs.map(({ doc }) => ({ value: doc.id, label: doc.title }))
+      : templatesFor(b.slug).documents.map((doc) => ({
+          value: doc.id,
+          label: doc.title,
+        }));
+
+  const status = useQuery({
+    queryKey: ["mentor-status", token, b.slug, chapter],
+    queryFn: () =>
+      api.mentorStatus({
+        sessionToken: token,
+        blueprintSlug: b.slug,
+        chapterIndex: chapter,
+      }),
+    staleTime: 30_000,
+  });
+  const quota = quotaOverride ?? status.data?.quota ?? null;
+  const access = status.data?.access;
+  const canAsk = access === "ok" && unlocked;
+
+  const ask = useMutation({
+    mutationFn: async (payload: MentorAskPayload) => api.mentorAsk(payload),
+    onSuccess: (data, payload) => {
+      setError("");
+      setFailedPayload(null);
+      setQuotaOverride(data.quota);
+      idRef.current += 1;
+      const msg: MentorMsg = {
+        id: idRef.current,
+        role: "mentor",
+        text: data.answer,
+        mode: payload.mode,
+        nextStep: data.nextStep,
+        followUps: data.followUps,
+        suggestions: data.worksheetSuggestions,
+        sop: data.sop,
+      };
+      setMessagesByChapter((prev) => ({
+        ...prev,
+        [payload.chapterIndex]: [
+          ...(prev[payload.chapterIndex] ?? []),
+          msg,
+        ],
+      }));
+      queryClient.invalidateQueries({ queryKey: ["mentor-status"] });
+    },
+    onError: (err, payload) => {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Mentor AI lagi nggak bisa menjawab. Coba lagi sebentar ya.",
+      );
+      setFailedPayload(payload);
+      queryClient.invalidateQueries({ queryKey: ["mentor-status"] });
+    },
+  });
+
+  const applyWorksheet = useMutation({
+    mutationFn: async (vars: {
+      msgId: number;
+      entries: { fieldKey: string; value: string }[];
+    }) =>
+      api.saveWorksheet({
+        sessionToken: token,
+        blueprintSlug: b.slug,
+        entries: vars.entries,
+      }),
+    onSuccess: (_data, vars) => {
+      setDraft((prev) => {
+        const next = { ...prev };
+        for (const entry of vars.entries) next[entry.fieldKey] = entry.value;
+        return next;
+      });
+      setActionStatus((prev) => ({
+        ...prev,
+        [vars.msgId]: `✓ ${vars.entries.length} kolom worksheet tersimpan di Akun Kasolmu. Cek lagi isinya di checklist bab ini ya.`,
+      }));
+      queryClient.invalidateQueries({ queryKey: ["state"] });
+    },
+    onError: (err, vars) => {
+      setActionStatus((prev) => ({
+        ...prev,
+        [vars.msgId]:
+          err instanceof Error
+            ? err.message
+            : "Saran worksheet gagal disimpan. Coba lagi ya.",
+      }));
+    },
+  });
+
+  const saveSop = useMutation({
+    mutationFn: async (vars: {
+      msgId: number;
+      documentId: string;
+      content: TemplateEditContent;
+    }) =>
+      api.saveTemplateEdit({
+        sessionToken: token,
+        blueprintSlug: b.slug,
+        documentId: vars.documentId,
+        content: vars.content,
+      }),
+    onSuccess: (_data, vars) => {
+      setSopConfirm(null);
+      const title =
+        sopTargetOptions.find((option) => option.value === vars.documentId)
+          ?.label ?? "dokumen template";
+      setActionStatus((prev) => ({
+        ...prev,
+        [vars.msgId]: `✓ Draf SOP tersimpan sebagai versi kamu di “${title}”. Dokumen aslinya tidak berubah dan bisa dikembalikan ke asli kapan pun.`,
+      }));
+      queryClient.invalidateQueries({ queryKey: ["state"] });
+    },
+    onError: (err, vars) => {
+      setSopConfirm(null);
+      setActionStatus((prev) => ({
+        ...prev,
+        [vars.msgId]:
+          err instanceof Error
+            ? err.message
+            : "Draf SOP gagal disimpan. Coba lagi ya.",
+      }));
+    },
+  });
+
+  const buildPayload = (
+    question: string,
+    mode: MentorMode,
+  ): MentorAskPayload => {
+    const chapterText = (cur.sections ?? [])
+      .map((section) =>
+        [
+          section.heading,
+          ...(section.paragraphs ?? []),
+          ...(section.bullets ?? []).map((bullet) => `- ${bullet}`),
+          ...(section.note ? [section.note] : []),
+        ].join("\n"),
+      )
+      .join("\n\n")
+      .slice(0, 6000);
+    return {
+      sessionToken: token,
+      blueprintSlug: b.slug,
+      chapterIndex: chapter,
+      mode,
+      question,
+      context: {
+        blueprintTitle: b.title,
+        chapterTitle: cur.title,
+        chapterSubtitle: cur.subtitle,
+        chapterSummary: cur.summary,
+        chapterText,
+        checklist: cur.checklist,
+        templateDocs: referencedDocs.map(({ doc }) => ({
+          id: doc.id,
+          title: doc.title,
+        })),
+      },
+      worksheetFields: worksheetFields.map((field) => ({
+        key: field.key,
+        label: field.label,
+        type: field.type,
+        unit: field.unit ?? "",
+        required: field.required ?? false,
+        value: draft[field.key] ?? "",
+      })),
+      history: messages.slice(-4).map((msg) => ({
+        role: msg.role,
+        text: msg.text.slice(0, 1200),
+      })),
+    };
+  };
+
+  const send = (question: string, mode: MentorMode) => {
+    const trimmed = question.trim();
+    if (!trimmed || !canAsk || ask.isPending) return;
+    idRef.current += 1;
+    const userMsg: MentorMsg = {
+      id: idRef.current,
+      role: "user",
+      text: trimmed,
+      mode,
+    };
+    setMessagesByChapter((prev) => ({
+      ...prev,
+      [chapter]: [...(prev[chapter] ?? []), userMsg],
+    }));
+    setError("");
+    setFailedPayload(null);
+    ask.mutate(buildPayload(trimmed, mode));
+  };
+
+  const quickQuestions: { label: string; mode: MentorMode }[] = [
+    {
+      label: `Jelaskan inti Bab ${chapter + 1} ini dengan bahasa sederhana`,
+      mode: "tanya" as MentorMode,
+    },
+    ...(cur.checklist[0]
+      ? [
+          {
+            label: `Bantu aku mengerjakan checklist pertama: ${cur.checklist[0]}`,
+            mode: "tanya" as MentorMode,
+          },
+        ]
+      : []),
+    ...(worksheetFields.length > 0
+      ? [
+          {
+            label: "Bantu aku mengisi worksheet bab ini — mulai dari kolom mana?",
+            mode: "worksheet" as MentorMode,
+          },
+        ]
+      : []),
+    ...(referencedDocs[0]
+      ? [
+          {
+            label: `Dokumen SOP apa yang dipakai di bab ini dan kapan kupakai?`,
+            mode: "tanya" as MentorMode,
+          },
+        ]
+      : [
+          {
+            label: `Apa kesalahan paling sering di bab ${cur.title}?`,
+            mode: "tanya" as MentorMode,
+          },
+        ]),
+  ].slice(0, 4);
+
+  const lastMentorId = [...messages]
+    .reverse()
+    .find((msg) => msg.role === "mentor")?.id;
+
+  const openPanel = () => setOpen(true);
+  const closePanel = () => {
+    setOpen(false);
+    window.requestAnimationFrame(() => fabRef.current?.focus());
+  };
+
+  useEffect(() => {
+    if (!open) return;
+    const target = canAsk ? inputRef.current : closeRef.current;
+    window.requestAnimationFrame(() => target?.focus());
+    // Fokus hanya saat panel dibuka, bukan tiap status berubah.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    /* Panel baru dibuka mulai dari atas (konteks + gerbang/sapaan);
+       sesudah ada percakapan, ikuti pesan terakhir. */
+    if (el && open && (messages.length > 0 || ask.isPending)) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [messages.length, ask.isPending, open, chapter]);
+
+  const suggestionSelected = (msg: MentorMsg, suggestion: MentorSuggestion) => {
+    const key = `${msg.id}:${suggestion.fieldKey}`;
+    const chosen = suggestionChoice[key];
+    if (chosen !== undefined) return chosen;
+    return !(draft[suggestion.fieldKey] ?? "").trim();
+  };
+
+  const copySop = async (msg: MentorMsg) => {
+    if (!msg.sop) return;
+    const lines = [
+      msg.sop.title,
+      "",
+      `Tujuan: ${msg.sop.purpose}`,
+      `Kapan dipakai: ${msg.sop.useWhen}`,
+      ...msg.sop.sections.flatMap((section, si) => [
+        "",
+        `${si + 1}. ${section.heading}`,
+        ...section.items.map((item, ii) => `${si + 1}.${ii + 1} ${item}`),
+      ]),
+    ];
+    try {
+      await navigator.clipboard.writeText(lines.join("\n"));
+      setActionStatus((prev) => ({
+        ...prev,
+        [msg.id]: "✓ Draf SOP tersalin. Tempel di catatanmu ya.",
+      }));
+    } catch {
+      setActionStatus((prev) => ({
+        ...prev,
+        [msg.id]: "Gagal menyalin dari browser ini.",
+      }));
+    }
+  };
+
+  return (
+    <>
+      <button
+        ref={fabRef}
+        type="button"
+        className="mentor-fab"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-label={
+          open
+            ? "Tutup Mentor Kasol"
+            : `Buka Mentor Kasol — tanya soal Bab ${chapter + 1} ${cur.title}`
+        }
+        onClick={() => (open ? closePanel() : openPanel())}
+      >
+        <img src={mentorAvatar} alt="" draggable={false} />
+        <span className="mentor-fab-label">Mentor Kasol</span>
+        {quota && account && (
+          <span
+            className="mentor-fab-quota"
+            aria-label={`Sisa kuota ${quota.remaining} dari ${quota.total}`}
+          >
+            {quota.remaining}
+          </span>
+        )}
+      </button>
+      {open && (
+        <section
+          className="mentor-panel"
+          role="dialog"
+          aria-label={`Mentor Kasol — Bab ${chapter + 1} ${cur.title}`}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") closePanel();
+          }}
+        >
+          <div className="mentor-head">
+            <img
+              className="mentor-head-avatar"
+              src={mentorAvatar}
+              alt="Avatar Mentor Kasol"
+              draggable={false}
+            />
+            <div className="mentor-head-main">
+              <b>Mentor Kasol</b>
+              <span>
+                {status.isPending
+                  ? "Memeriksa status Mentor…"
+                  : status.data?.provider === "gateway"
+                    ? `Aktif · ${status.data.aiProvider === "nvidia" ? "NVIDIA" : status.data.aiProvider === "openai_compatible" ? "OpenAI-compatible" : status.data.aiProvider === "gemini" || !status.data.aiProvider ? "Gemini" : status.data.aiProvider}${status.data.aiTrial ? " trial" : ""} via Control`
+                    : status.data?.access === "login"
+                      ? "Masuk untuk memakai Mentor"
+                      : status.data?.enabled
+                        ? "Aktif · menemani bab ini"
+                        : "Belum diaktifkan"}
+              </span>
+            </div>
+            <button
+              ref={closeRef}
+              type="button"
+              className="mentor-close"
+              aria-label="Tutup Mentor Kasol"
+              onClick={closePanel}
+            >
+              ×
+            </button>
+          </div>
+          <div className="mentor-context" aria-label="Konteks Mentor Kasol">
+            <span className="mentor-chip mentor-chip-bab">
+              Bab {chapter + 1} · {cur.title}
+            </span>
+            <span className="mentor-chip">
+              {worksheetFields.length > 0
+                ? `Worksheet bab ini · ${filledRequired}/${requiredFields.length} kolom inti terisi`
+                : `Checklist bab ini · ${cur.checklist.length} langkah`}
+            </span>
+            <span
+              className={`mentor-chip mentor-chip-quota${
+                quota && quota.remaining <= Math.max(2, quota.total * 0.2)
+                  ? " mentor-chip-warn"
+                  : ""
+              }`}
+            >
+              {quota && account
+                ? `Sisa kuota ${quota.remaining}/${quota.total}${
+                    quota.remaining <= Math.max(2, quota.total * 0.2)
+                      ? " · mendekati limit"
+                      : ""
+                  }`
+                : "Kuota nempel Akun Kasol"}
+            </span>
+          </div>
+          <div className="mentor-scroll" ref={scrollRef}>
+            {status.isPending ? (
+              <p className="mentor-note" role="status">
+                Memeriksa status Mentor dan kuotamu…
+              </p>
+            ) : status.error ? (
+              <div className="mentor-gate" role="alert">
+                <b>Status Mentor gagal dibaca</b>
+                <p>Coba lagi sebentar ya — materi bab ini tetap bisa dibaca.</p>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => status.refetch()}
+                >
+                  Coba lagi
+                </button>
+              </div>
+            ) : access !== "ok" ? (
+              <div className="mentor-gate">
+                <b>
+                  {access === "inactive"
+                    ? "Mentor AI belum diaktifkan"
+                    : access === "login"
+                      ? "Masuk dulu ya"
+                      : access === "kuota_habis"
+                        ? "Kuota Mentor habis"
+                        : "Bab ini masih terkunci"}
+                </b>
+                <p>{status.data?.message}</p>
+                <div className="mentor-gate-actions">
+                  {access === "login" && (
+                    <button
+                      type="button"
+                      className="btn btn-lime btn-sm"
+                      onClick={() => go({ name: "mine" })}
+                    >
+                      Masuk · Akun Kasol
+                    </button>
+                  )}
+                  {access === "locked" && prerequisite !== undefined && (
+                    <button
+                      type="button"
+                      className="btn btn-lime btn-sm"
+                      onClick={() => onJumpChapter(prerequisite)}
+                    >
+                      Ke Bab {prerequisite + 1}
+                    </button>
+                  )}
+                  {access === "locked" && !active && (
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() =>
+                        go(
+                          pending
+                            ? { name: "mine" }
+                            : { name: "checkout", slug: b.slug, pkg: "blueprint_app" },
+                        )
+                      }
+                    >
+                      {pending ? "Lihat Status Pengajuan" : "Ajukan Pembelian"}
+                    </button>
+                  )}
+                </div>
+              </div>
+            ) : messages.length === 0 ? (
+              <div className="mentor-empty">
+                <p>
+                  Halo{account ? `, ${account.name.split(" ")[0]}` : ""}! Aku
+                  menemani <b>Bab {chapter + 1} · {cur.title}</b> blueprint{" "}
+                  {b.title}. Tanya apa saja soal bab ini, atau ketuk
+                  pertanyaan cepat di bawah.
+                </p>
+                <p className="mentor-empty-sub">
+                  Tiap pertanyaan memakai 1 kuota
+                  {quota ? ` (sisa ${quota.remaining} dari ${quota.total})` : ""}.
+                  Jawabanku berangkat dari materi bab ini
+                  {worksheetFields.length > 0
+                    ? " dan isian worksheet-mu"
+                    : ""}
+                  .
+                </p>
+              </div>
+            ) : null}
+
+            {messages.length === 0 && (
+              <div
+                className="mentor-quick"
+                role="group"
+                aria-label={`Pertanyaan cepat Bab ${chapter + 1}`}
+              >
+                {quickQuestions.map((quick) => (
+                  <button
+                    key={quick.label}
+                    type="button"
+                    className="mentor-quick-btn"
+                    disabled={!canAsk || ask.isPending}
+                    onClick={() => send(quick.label, quick.mode)}
+                  >
+                    {quick.label}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <div className="mentor-messages" role="log" aria-live="polite" aria-label="Percakapan dengan Mentor Kasol">
+              {messages.map((msg) =>
+                msg.role === "user" ? (
+                  <div key={msg.id} className="mentor-msg user">
+                    <p>{msg.text}</p>
+                  </div>
+                ) : (
+                  <div key={msg.id} className="mentor-msg mentor">
+                    <MentorText text={msg.text} />
+                    {msg.nextStep && (
+                      <p className="mentor-next">
+                        <b>Langkah berikutnya:</b> {msg.nextStep}
+                      </p>
+                    )}
+
+                    {msg.suggestions && msg.suggestions.length > 0 && (
+                      <div className="mentor-action-card">
+                        <b>Saran isian worksheet</b>
+                        <p className="mentor-action-sub">
+                          Periksa dulu sebelum diterapkan. Kolom yang sudah
+                          terisi tidak dipilih otomatis.
+                        </p>
+                        {msg.suggestions.map((suggestion) => {
+                          const field = worksheetFields.find(
+                            (item) => item.key === suggestion.fieldKey,
+                          );
+                          const oldValue = (draft[suggestion.fieldKey] ?? "").trim();
+                          const selected = suggestionSelected(msg, suggestion);
+                          const format = (value: string) =>
+                            field?.type === "number"
+                              ? parseNum(value).toLocaleString("id-ID")
+                              : value;
+                          return (
+                            <button
+                              key={suggestion.fieldKey}
+                              type="button"
+                              className={`mentor-suggestion${selected ? " on" : ""}`}
+                              aria-pressed={selected}
+                              aria-label={`${selected ? "Batalkan" : "Pilih"} saran kolom ${field?.label ?? suggestion.fieldKey}`}
+                              onClick={() =>
+                                setSuggestionChoice((prev) => ({
+                                  ...prev,
+                                  [`${msg.id}:${suggestion.fieldKey}`]: !selected,
+                                }))
+                              }
+                            >
+                              <span className="mentor-check" aria-hidden="true">
+                                {selected ? "✓" : ""}
+                              </span>
+                              <span className="mentor-suggestion-main">
+                                <b>
+                                  {field?.label ?? suggestion.fieldKey}
+                                  {field?.unit ? ` (${field.unit})` : ""}
+                                </b>
+                                <span>
+                                  {oldValue
+                                    ? `${format(oldValue)} → ${format(suggestion.value)}`
+                                    : format(suggestion.value)}
+                                </span>
+                                {suggestion.note && (
+                                  <small>{suggestion.note}</small>
+                                )}
+                              </span>
+                            </button>
+                          );
+                        })}
+                        {checklistLocked && prerequisite !== undefined ? (
+                          <p className="mentor-action-sub">
+                            Checklist bab ini masih terkunci sampai Bab{" "}
+                            {prerequisite + 1} penuh — saran ini bisa
+                            diterapkan sesudahnya.
+                          </p>
+                        ) : (
+                          <button
+                            type="button"
+                            className="btn btn-lime btn-sm mentor-apply"
+                            disabled={
+                              applyWorksheet.isPending ||
+                              !msg.suggestions.some((suggestion) =>
+                                suggestionSelected(msg, suggestion),
+                              )
+                            }
+                            onClick={() =>
+                              applyWorksheet.mutate({
+                                msgId: msg.id,
+                                entries: (msg.suggestions ?? [])
+                                  .filter((suggestion) =>
+                                    suggestionSelected(msg, suggestion),
+                                  )
+                                  .map((suggestion) => ({
+                                    fieldKey: suggestion.fieldKey,
+                                    value: suggestion.value,
+                                  })),
+                              })
+                            }
+                          >
+                            {applyWorksheet.isPending
+                              ? "Menyimpan…"
+                              : "Masukkan ke worksheet"}
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    {msg.sop && (
+                      <div className="mentor-action-card">
+                        <b>Draf SOP: {msg.sop.title}</b>
+                        <p className="mentor-action-sub">
+                          <b>Tujuan:</b> {msg.sop.purpose}
+                        </p>
+                        <p className="mentor-action-sub">
+                          <b>Kapan dipakai:</b> {msg.sop.useWhen}
+                        </p>
+                        {msg.sop.sections.map((section, si) => (
+                          <div key={si} className="mentor-sop-section">
+                            <b>
+                              {si + 1}. {section.heading}
+                            </b>
+                            <ol>
+                              {section.items.map((item, ii) => (
+                                <li key={ii}>{item}</li>
+                              ))}
+                            </ol>
+                          </div>
+                        ))}
+                        {templateActive ? (
+                          <>
+                            <span
+                              id={`mentor-sop-target-label-${msg.id}`}
+                              className="mentor-action-sub"
+                            >
+                              Simpan sebagai versi kamu di dokumen:
+                            </span>
+                            <CustomSelect
+                              id={`mentor-sop-target-${msg.id}`}
+                              labelId={`mentor-sop-target-label-${msg.id}`}
+                              value={
+                                sopTarget[msg.id] ??
+                                sopTargetOptions[0]?.value ??
+                                ""
+                              }
+                              options={sopTargetOptions}
+                              onChange={(value) =>
+                                setSopTarget((prev) => ({
+                                  ...prev,
+                                  [msg.id]: value,
+                                }))
+                              }
+                            />
+                            {sopConfirm === msg.id ? (
+                              <div className="mentor-confirm">
+                                <p>
+                                  Draf ini mengganti versi kamu untuk dokumen
+                                  terpilih. Dokumen aslinya tidak berubah dan
+                                  bisa dikembalikan ke asli kapan pun. Lanjut?
+                                </p>
+                                <div className="mentor-gate-actions">
+                                  <button
+                                    type="button"
+                                    className="btn btn-lime btn-sm"
+                                    disabled={saveSop.isPending || !msg.sop}
+                                    onClick={() =>
+                                      msg.sop &&
+                                      saveSop.mutate({
+                                        msgId: msg.id,
+                                        documentId:
+                                          sopTarget[msg.id] ??
+                                          sopTargetOptions[0]?.value ??
+                                          "",
+                                        content: msg.sop,
+                                      })
+                                    }
+                                  >
+                                    {saveSop.isPending
+                                      ? "Menyimpan…"
+                                      : "Ya, simpan SOP"}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="btn btn-ghost btn-sm"
+                                    disabled={saveSop.isPending}
+                                    onClick={() => setSopConfirm(null)}
+                                  >
+                                    Batal
+                                  </button>
+                                </div>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                className="btn btn-lime btn-sm mentor-apply"
+                                onClick={() => setSopConfirm(msg.id)}
+                              >
+                                Simpan ke Template SOP
+                              </button>
+                            )}
+                          </>
+                        ) : (
+                          <>
+                            <p className="mentor-action-sub">
+                              Menyimpan draf ini sebagai versi kamu di editor
+                              dokumen termasuk paket Blueprint + Aplikasi +
+                              Template SOP. Drafnya tetap bisa kamu salin
+                              sekarang.
+                            </p>
+                            <div className="mentor-gate-actions">
+                              <button
+                                type="button"
+                                className="btn btn-ghost btn-sm"
+                                onClick={() => copySop(msg)}
+                              >
+                                Salin draf SOP
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-lime btn-sm"
+                                onClick={() =>
+                                  go({
+                                    name: "checkout",
+                                    slug: b.slug,
+                                    pkg: "blueprint_app_template",
+                                  })
+                                }
+                              >
+                                Ambil Paket Template SOP
+                              </button>
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    )}
+
+                    {actionStatus[msg.id] && (
+                      <p className="mentor-action-status" role="status">
+                        {actionStatus[msg.id]}
+                      </p>
+                    )}
+
+                    {msg.id === lastMentorId && (
+                      <>
+                        <div
+                          className="mentor-actions"
+                          role="group"
+                          aria-label="Aksi dari jawaban Mentor"
+                        >
+                          {worksheetFields.length > 0 ? (
+                            <button
+                              type="button"
+                              className="mentor-action-btn"
+                              disabled={!canAsk || ask.isPending}
+                              onClick={() => {
+                                if (msg.suggestions && msg.suggestions.length > 0) {
+                                  scrollRef.current?.scrollTo({
+                                    top: scrollRef.current.scrollHeight,
+                                    behavior: "smooth",
+                                  });
+                                  return;
+                                }
+                                send(
+                                  "Bantu isi worksheet bab ini dari materi bab dan data yang sudah kuisi. Beri saran isian untuk kolom yang masih kosong atau lemah.",
+                                  "worksheet",
+                                );
+                              }}
+                            >
+                              Masukkan ke worksheet
+                              {!(msg.suggestions && msg.suggestions.length > 0) && (
+                                <small>1 kuota</small>
+                              )}
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              className="mentor-action-btn"
+                              disabled
+                              aria-label="Masukkan ke worksheet — worksheet interaktif baru tersedia untuk Snack Box Rumahan"
+                            >
+                              Masukkan ke worksheet
+                              <small>baru Snack Box</small>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className="mentor-action-btn"
+                            disabled={!canAsk || ask.isPending}
+                            onClick={() => {
+                              if (msg.sop) {
+                                scrollRef.current?.scrollTo({
+                                  top: scrollRef.current.scrollHeight,
+                                  behavior: "smooth",
+                                });
+                                return;
+                              }
+                              send(
+                                `Buatkan SOP siap pakai untuk Bab ${chapter + 1} ${cur.title} blueprint ${b.title}, mengikuti materi bab ini${referencedDocs[0] ? ` dan dokumen ${referencedDocs[0].doc.title}` : ""}.`,
+                                "sop",
+                              );
+                            }}
+                          >
+                            Buatkan SOP
+                            {!msg.sop && <small>1 kuota</small>}
+                          </button>
+                          <button
+                            type="button"
+                            className="mentor-action-btn"
+                            disabled={!canAsk || ask.isPending}
+                            onClick={() =>
+                              send(
+                                "Jelaskan jawaban terakhirmu lebih sederhana dengan bahasa sehari-hari.",
+                                "sederhana",
+                              )
+                            }
+                          >
+                            Jelaskan lebih sederhana
+                            <small>1 kuota</small>
+                          </button>
+                        </div>
+                        {msg.followUps && msg.followUps.length > 0 && (
+                          <div
+                            className="mentor-quick mentor-followups"
+                            role="group"
+                            aria-label="Pertanyaan lanjutan dari Mentor"
+                          >
+                            {msg.followUps.map((followUp) => (
+                              <button
+                                key={followUp}
+                                type="button"
+                                className="mentor-quick-btn"
+                                disabled={!canAsk || ask.isPending}
+                                onClick={() => send(followUp, "tanya")}
+                              >
+                                {followUp}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </div>
+                ),
+              )}
+              {ask.isPending && (
+                <div className="mentor-msg mentor mentor-thinking" role="status">
+                  <span>Mentor lagi mikir</span>
+                  <span className="mentor-dots" aria-hidden="true">
+                    <i />
+                    <i />
+                    <i />
+                  </span>
+                </div>
+              )}
+            </div>
+            {error && (
+              <div className="mentor-error" role="alert">
+                <p>{error}</p>
+                {failedPayload && (
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    disabled={ask.isPending}
+                    onClick={() => {
+                      setError("");
+                      ask.mutate(failedPayload);
+                    }}
+                  >
+                    Coba lagi
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+          <form
+            className="mentor-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!input.trim()) return;
+              send(input, "tanya");
+              setInput("");
+            }}
+          >
+            <label className="mentor-sr" htmlFor="mentor-question">
+              Tanya Mentor Kasol soal Bab {chapter + 1}
+            </label>
+            <textarea
+              ref={inputRef}
+              id="mentor-question"
+              className="mentor-input"
+              rows={2}
+              placeholder={
+                canAsk
+                  ? `Tanya soal Bab ${chapter + 1}…`
+                  : access === "inactive"
+                    ? "Mentor AI belum diaktifkan"
+                    : access === "login"
+                      ? "Masuk Akun Kasol dulu ya"
+                      : access === "kuota_habis"
+                        ? "Kuota Mentor habis"
+                        : "Mentor terkunci untuk bab ini"
+              }
+              value={input}
+              disabled={!canAsk || ask.isPending}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  if (input.trim() && canAsk && !ask.isPending) {
+                    send(input, "tanya");
+                    setInput("");
+                  }
+                }
+              }}
+              maxLength={FIELDS.mentorAsk.question.maxLength}
+            />
+            <button
+              type="submit"
+              className="mentor-send"
+              aria-label="Kirim pertanyaan ke Mentor Kasol"
+              disabled={!canAsk || ask.isPending || !input.trim()}
+            >
+              {ask.isPending ? "…" : "Kirim"}
+            </button>
+          </form>
+          <p className="mentor-privacy">
+            Pertanyaan + konteks bab &amp; worksheet dikirim ke layanan AI
+            untuk dijawab. Jangan tulis PIN atau data sensitif.
+            {input.length > 600 &&
+              ` ${input.length}/${FIELDS.mentorAsk.question.maxLength} huruf.`}
+          </p>
+        </section>
+      )}
+    </>
+  );
+}
 
 function WsFieldInput({
   field,
@@ -4581,26 +5699,6 @@ function ProofUpload({
   );
 }
 
-/* File -> base64 tanpa awalan data URI (bukti bayar ke Edge
-   Function ide-bisnis-orders). */
-function fileToBase64(
-  file: File,
-): Promise<{ dataBase64: string; mimeType: string }> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error("File gagal dibaca."));
-    reader.onload = () => {
-      const result = typeof reader.result === "string" ? reader.result : "";
-      const comma = result.indexOf(",");
-      resolve({
-        dataBase64: comma >= 0 ? result.slice(comma + 1) : "",
-        mimeType: file.type,
-      });
-    };
-    reader.readAsDataURL(file);
-  });
-}
-
 async function proofPayload(file: File) {
   const { dataBase64, mimeType } = await fileToBase64(file);
   return {
@@ -4621,11 +5719,8 @@ async function proofPayload(file: File) {
 
    Sesuaikan isi dokumen (permintaan pemilik 2026-12-11): yang
    diedit adalah SALINAN milik pengguna per akun+blueprint+dokumen
-   (salinan akun tersimpan di server mengikuti Akun Kasol lewat
-   api.saveTemplateEdit/resetTemplateEdit ke Edge Function
-   ide-bisnis-learning, gerbang paket +Template terverifikasi
-   ditegakkan server dari pesanan Control; salinan lokal lama
-   dimigrasikan sekali saat login bila server kosong) —
+   (tabel template_edits lewat aksi saveTemplateEdit/
+   resetTemplateEdit, mengikuti jalur akun/progress yang sama) —
    dokumen master tidak pernah berubah untuk pengguna lain dan
    selalu bisa dikembalikan ke asli. Fitur edit ini DIKUTKAN paket
    +Template (keputusan pemilik 2026-12-11, harga paket naik di
@@ -4764,9 +5859,7 @@ function mergedTemplateEdits(
     out[edit.documentId] = {
       content: edit.content,
       updatedAt: edit.updatedAt,
-      // Salinan lokal lama yang belum termigrasi tetap berlabel
-      // perangkat ini; salinan server mengikuti akun.
-      source: edit.source ?? "account",
+      source: "account",
     };
   }
   return out;

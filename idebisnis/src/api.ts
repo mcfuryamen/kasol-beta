@@ -1837,6 +1837,64 @@ export const api = {
     pruneLocalTemplateEdit(profile.gid, args.blueprintSlug, args.documentId);
     return { ok: true };
   },
+  /* Mentor Kasol: persona nempel di aplikasi ini, otaknya satu di
+     Pengaturan Control global lewat gateway AI bersama
+     multi-provider. Gateway itu belum terpasang di produksi, jadi
+     status jujur "belum diaktifkan" — tidak ada API key di website
+     dan tidak ada jawaban karangan. Begitu gateway Control hidup,
+     dua metode ini diarahkan ke sana. */
+  async mentorStatus(_args: {
+    sessionToken?: string;
+    blueprintSlug: string;
+    chapterIndex: number;
+  }): Promise<{
+    enabled: boolean;
+    provider: "gateway" | "runtime" | null;
+    aiProvider: string | null;
+    aiTrial: boolean;
+    aiModel: string | null;
+    access: "ok" | "login" | "locked" | "inactive" | "kuota_habis";
+    message: string;
+    quota: { total: number; used: number; remaining: number } | null;
+  }> {
+    return {
+      enabled: false,
+      provider: null,
+      aiProvider: null,
+      aiTrial: false,
+      aiModel: null,
+      access: "inactive",
+      message:
+        "Mentor AI belum diaktifkan. Materi, checklist, dan worksheet tetap bisa kamu kerjakan seperti biasa.",
+      quota: null,
+    };
+  },
+
+  async mentorAsk(_args: {
+    sessionToken?: string;
+    blueprintSlug: string;
+    chapterIndex: number;
+    mode: "tanya" | "sederhana" | "worksheet" | "sop";
+    question: string;
+    context: unknown;
+    worksheetFields: unknown[];
+    history: { role: "user" | "mentor"; text: string }[];
+  }): Promise<{
+    answer: string;
+    nextStep: string;
+    followUps: string[];
+    worksheetSuggestions: { fieldKey: string; value: string; note: string }[];
+    sop: TemplateEditContent | null;
+    quota: { total: number; used: number; remaining: number };
+    provider: "gateway" | "runtime";
+    aiProvider: string | null;
+    aiTrial: boolean;
+    aiModel: string | null;
+  }> {
+    throw new Error(
+      "Mentor AI belum diaktifkan. Materi, checklist, dan worksheet tetap bisa kamu kerjakan seperti biasa.",
+    );
+  },
 };
 
 export type ApiResponse<

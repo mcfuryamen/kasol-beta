@@ -156,6 +156,7 @@ const LEGAL_CONTENT: Record<
           "Data pesanan: blueprint dan paket yang dipilih, nominal, metode pembayaran, kode promo bila dipakai, catatan, kode referral bila diisi, serta status verifikasinya.",
           "Bukti bayar: gambar bukti pembayaran yang kamu upload.",
           "Data belajar: progress checklist, isian worksheet, dan salinan dokumen Template SOP yang kamu sesuaikan.",
+          "Data Mentor Kasol: pertanyaan yang kamu kirim ke Mentor AI di halaman belajar, beserta konteks bab dan isian worksheet yang relevan untuk menjawabnya. Isi pertanyaan dan jawaban tidak disimpan sebagai riwayat di server kami; yang dicatat hanya hitungan pemakaian kuota.",
           "Data di perangkatmu: pilihan tema terang/gelap, sesi masuk, pilihan blueprint yang dibandingkan, dan isian personalisasi dokumen (nama usaha, nomor WA, alamat, jam operasional) yang tersimpan di penyimpanan lokal browser perangkatmu.",
         ],
       },
@@ -165,6 +166,7 @@ const LEGAL_CONTENT: Record<
           "Membuat dan mengamankan akunmu, serta membuka akses sesuai paket yang terverifikasi.",
           "Memproses pesanan dan memverifikasi pembayaran manualmu.",
           "Menyimpan progress belajar, worksheet, dan salinan dokumenmu supaya mengikuti akunmu antarperangkat.",
+          "Menjawab pertanyaanmu lewat Mentor Kasol berdasarkan materi bab yang sedang kamu pelajari, termasuk menyusun saran isian worksheet dan draf SOP yang kamu minta.",
           "Menghubungi kamu terkait pesanan atau akunmu, misalnya lewat WhatsApp bila kamu mengonfirmasi pembayaran atau mengajukan pertanyaan.",
           "Menjaga keamanan layanan dan menyelesaikan perselisihan terkait pesanan.",
         ],
@@ -180,7 +182,8 @@ const LEGAL_CONTENT: Record<
       {
         heading: "4. Pihak yang memproses data",
         paragraphs: [
-          "Untuk menjalankan layanan ini, data diproses memakai layanan pihak ketiga secukupnya: Supabase untuk database, autentikasi akun, penyimpanan privat bukti bayar, dan fungsi server; Vercel untuk hosting web ini; serta WhatsApp (Meta) bila kamu menghubungi admin atau mengonfirmasi pembayaran lewat WhatsApp. Pembayaran QRIS dan transfer bank diproses oleh bank atau penyedia pembayaran yang kamu pakai.",
+          "Untuk menjalankan layanan ini, data diproses memakai layanan pihak ketiga secukupnya: Supabase untuk database, autentikasi akun, penyimpanan privat bukti bayar, dan fungsi server; Vercel untuk hosting web ini; WhatsApp (Meta) bila kamu menghubungi admin atau mengonfirmasi pembayaran lewat WhatsApp; serta penyedia layanan AI yang dikonfigurasi admin (misalnya Gemini, NVIDIA, atau penyedia OpenAI-compatible lain) lewat gateway AI KasirSolo, khusus untuk menjawab pertanyaan Mentor Kasol yang kamu kirim. Pembayaran QRIS dan transfer bank diproses oleh bank atau penyedia pembayaran yang kamu pakai.",
+          "Jangan menulis PIN, kata sandi, nomor rekening, atau data sensitif lain ke Mentor Kasol — Mentor tidak pernah membutuhkannya.",
           "Pihak-pihak tersebut memproses data hanya untuk menjalankan layanan di atas, sesuai ketentuan masing-masing.",
         ],
       },
