@@ -1,0 +1,552 @@
+/* Lapisan API desain Control untuk repo beta.
+   Semua data lewat login admin + proxy /api/rest yang sudah aman:
+   cookie sesi HttpOnly, token sesi hanya di memori, secret disamarkan
+   server-side. CRUD menulis Supabase produksi, bukan simpan lokal. */
+
+export type Row = Record<string, unknown>;
+
+export type Bootstrap = {
+  ok: boolean;
+  projectRef: string;
+  fetchedAt: string;
+  tables: { name: string; label: string; ok: boolean; count: number; error: string | null }[];
+  data: Record<string, Row[]>;
+};
+
+/* ---------- sesi admin ---------- */
+let token = "";
+let tokenExpiresAt = 0;
+let loginPromise: Promise<void> | null = null;
+
+function showAdminLogin(): Promise<void> {
+  if (loginPromise) return loginPromise;
+  loginPromise = new Promise((resolve) => {
+    const overlay = document.createElement("div");
+    overlay.style.cssText =
+      "position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:rgba(10,12,17,.78);backdrop-filter:blur(6px);padding:20px";
+    overlay.innerHTML = `
+      <form style="background:var(--surface,#fff);color:var(--ink,#14161d);border-radius:20px;padding:28px;max-width:360px;width:100%;box-shadow:0 24px 60px rgba(0,0,0,.4);font-family:inherit">
+        <h2 style="margin:0 0 6px;font-size:20px">Control KasirSolo</h2>
+        <p style="margin:0 0 18px;opacity:.72;font-size:14px">Masuk dengan kata sandi admin.</p>
+        <input type="password" autocomplete="current-password" placeholder="Kata sandi admin" required
+          style="width:100%;box-sizing:border-box;padding:13px 14px;border:1px solid var(--line,#dde1ea);border-radius:12px;font-size:16px;margin-bottom:12px;background:transparent;color:inherit">
+        <p data-err style="display:none;color:#c62f3b;font-size:13px;margin:0 0 12px"></p>
+        <button type="submit" style="width:100%;padding:13px;border:0;border-radius:12px;background:linear-gradient(135deg,#ff8a3d,#f25c05);color:#fff;font-weight:700;font-size:15px;cursor:pointer">Masuk</button>
+      </form>`;
+    document.body.appendChild(overlay);
+    const form = overlay.querySelector("form") as HTMLFormElement;
+    const input = overlay.querySelector("input") as HTMLInputElement;
+    const err = overlay.querySelector("[data-err]") as HTMLElement;
+    input.focus();
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      err.style.display = "none";
+      try {
+        const r = await fetch("/api/login", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ password: input.value }),
+        });
+        if (!r.ok) {
+          const b = (await r.json().catch(() => ({}))) as Row;
+          err.textContent =
+            b.error === "server_not_configured"
+              ? "Login admin belum dikonfigurasi di server."
+              : b.error === "too_many_attempts"
+                ? "Terlalu banyak percobaan. Coba lagi nanti."
+                : "Kata sandi salah.";
+          err.style.display = "block";
+          return;
+        }
+        overlay.remove();
+        loginPromise = null;
+        resolve();
+      } catch {
+        err.textContent = "Tidak bisa menghubungi server.";
+        err.style.display = "block";
+      }
+    });
+  });
+  return loginPromise;
+}
+
+async function refreshToken(force = false): Promise<void> {
+  if (!force && token && Date.now() < tokenExpiresAt - 5 * 60_000) return;
+  let r = await fetch("/api/token", { credentials: "same-origin", cache: "no-store" });
+  if (r.status === 401) {
+    await showAdminLogin();
+    r = await fetch("/api/token", { credentials: "same-origin", cache: "no-store" });
+  }
+  if (!r.ok) throw new Error(`Sesi admin belum bisa dibuat (HTTP ${r.status}).`);
+  const data = (await r.json()) as Row;
+  token = String(data.token ?? "");
+  tokenExpiresAt = Number(data.expiresAt ?? 0);
+  if (!token) throw new Error("Respons sesi admin tidak valid.");
+}
+
+export async function adminLogout(): Promise<void> {
+  token = "";
+  tokenExpiresAt = 0;
+  try {
+    await fetch("/api/logout", { method: "POST", credentials: "same-origin" });
+  } catch { /* abaikan */ }
+  location.reload();
+}
+
+/* ---------- proxy REST ---------- */
+async function rest(
+  method: string,
+  path: string,
+  data?: unknown,
+  headers?: Record<string, string>,
+): Promise<unknown> {
+  await refreshToken();
+  const call = () =>
+    fetch("/api/rest", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json", "x-session-key": token },
+      body: JSON.stringify({ method, path, data, headers }),
+    });
+  let r = await call();
+  if (r.status === 401) {
+    await refreshToken(true);
+    r = await call();
+  }
+  const text = await r.text();
+  let parsed: unknown = null;
+  try { parsed = text ? JSON.parse(text) : null; } catch { parsed = text; }
+  if (!r.ok) {
+    const msg =
+      parsed && typeof parsed === "object"
+        ? String((parsed as Row).message ?? (parsed as Row).error ?? `HTTP ${r.status}`)
+        : `HTTP ${r.status}`;
+    throw new Error(msg);
+  }
+  return parsed;
+}
+
+const getRows = async (path: string): Promise<Row[]> => {
+  const out = await rest("GET", path);
+  return Array.isArray(out) ? (out as Row[]) : [];
+};
+
+/* ---------- bootstrap ---------- */
+const TABLES: { name: string; label: string; select: string; limit: number }[] = [
+  { name: "products", label: "Produk", limit: 200, select: "id,app_type,name,tagline,description,price_label,price_before_label,features,icon,color,order_index,visible,status,kode_produk,tx_quota,store_url,vercel_url,active,max_devices,max_users,gate,created_at,updated_at" },
+  { name: "clients", label: "Klien", limit: 500, select: "id,app_type,nama_usaha,nama_pemilik,no_whatsapp,provinsi,kabkota,kecamatan,desa,alamat_detail,first_seen,last_seen,created_at,license_status,license_expires_at,lead_source,status,source,email,notes,verified_at,activated_at,device_type,os,tx_month,tx_used,global_identity_id,purchase_discount,price_paid,referred_by_code,device_code" },
+  { name: "crm_contacts", label: "Kontak klien & mitra", limit: 500, select: "identity_key,nama,wa,kota,provinsi,kinds,client_id,partner_id,status_klien,status_mitra,tier_mitra,kode_referral,app_type,app_types,nilai_klien,last_seen,global_identity_id" },
+  { name: "global_identities", label: "Akun Kasol", limit: 500, select: "id,phone_e164,display_name,status,created_at" },
+  { name: "licenses", label: "Lisensi", limit: 500, select: "id,global_identity_id,product_id,app_type,outlet_ref,plan,max_devices,status,expires_at,tx_month,tx_used,transfer_count,created_at" },
+  { name: "license_devices", label: "Perangkat lisensi", limit: 500, select: "id,license_id,device_code,device_label,status,activated_at,last_seen" },
+  { name: "app_memberships", label: "Peran aplikasi", limit: 500, select: "id,global_identity_id,app_key,role,outlet_ref,status,expires_at,created_at" },
+  { name: "license_codes", label: "Kode lisensi/diskon", limit: 500, select: "id,kind,app_type,discount_type,discount_value,discount_max_uses,discount_used_count,grant_plan,redeem_max_uses,redeem_used_count,status,expires_at,price_paid,created_at" },
+  { name: "code_redemptions", label: "Pemakaian kode", limit: 500, select: "id,channel,app_type,discount_value,points_awarded,status,created_at,referee_name,referee_city,referrer_partner_id,referrer_client_id" },
+  { name: "referral_partners", label: "Mitra", limit: 500, select: "id,code,app_type,global_identity_id,client_id,nama,no_whatsapp,email,kota,provinsi,status,tier,notes,approved_at,created_at,produk_interest,registered_via" },
+  { name: "referral_wallets", label: "Dompet mitra", limit: 500, select: "id,partner_id,client_id,app_type,points_balance,points_pending,points_earned,rupiah_balance,withdrawable,created_at,updated_at" },
+  { name: "payout_requests", label: "Pencairan mitra", limit: 200, select: "id,wallet_id,partner_id,client_id,amount_rupiah,points_used,payout_type,bank_name,status,admin_note,processed_at,paid_at,created_at" },
+  { name: "crm_whatsapp_messages", label: "Riwayat WA klien", limit: 200, select: "id,client_id,partner_id,contact_type,phone_e164,message_text,source,opened_whatsapp,created_at" },
+  { name: "outreach_contacts", label: "Outreach", limit: 1000, select: "id,nama,alamat,kategori,nomor_wa,status,catatan,sent_count,last_contact_at,source,created_at,updated_at" },
+  { name: "outreach_whatsapp_messages", label: "Riwayat WA outreach", limit: 200, select: "id,outreach_contact_id,phone_e164,message_text,source,opened_whatsapp,created_at" },
+  { name: "masjid_sites", label: "Situs masjid", limit: 200, select: "id,outlet_ref,slug,nama,status,created_at,updated_at" },
+  { name: "ide_bisnis_orders", label: "Pesanan Ide Bisnis", limit: 200, select: "id,created_at,updated_at,global_identity_id,buyer_name,buyer_wa,blueprint_key,blueprint_slug,package_key,bundle_app,amount,payment_method,referral_code,note,status,proof_uploaded_at,verified_at,promo_code,promo_discount,amount_before_discount" },
+  { name: "ide_bisnis_promos", label: "Promo Ide Bisnis", limit: 200, select: "id,code,description,discount_type,discount_value,max_discount,min_amount,starts_at,ends_at,quota,per_account_limit,used_count,active,blueprint_keys,package_keys,created_at,updated_at" },
+  { name: "ide_bisnis_cms_documents", label: "CMS blueprint", limit: 100, select: "id,slug,title,status,meta,created_at,updated_at" },
+  { name: "agent_tasks", label: "Tugas Agent AI", limit: 200, select: "id,agent,tipe,status,priority,attempts,max_attempts,last_error,claimed_at,finished_at,created_at,updated_at" },
+  { name: "agent_outputs", label: "Draft Agent AI", limit: 200, select: "id,task_id,agent,jenis,ref_table,judul,isi,model,status,review_note,reviewed_at,created_at,updated_at" },
+  { name: "social_posts", label: "Antrian posting Grow Up", limit: 200, select: "*" },
+  { name: "content_materials", label: "Bank materi", limit: 200, select: "id,kategori,judul,platform,dipakai,created_at" },
+  { name: "employees", label: "Pegawai", limit: 200, select: "*" },
+  { name: "job_openings", label: "Lowongan", limit: 200, select: "*" },
+  { name: "job_candidates", label: "Kandidat", limit: 200, select: "*" },
+  { name: "contact_inbox_messages", label: "Pesan masuk", limit: 200, select: "*" },
+  { name: "hardware_stock", label: "Stok hardware", limit: 200, select: "*" },
+  { name: "hardware_units", label: "Unit hardware", limit: 200, select: "*" },
+  { name: "service_schedules", label: "Jadwal jasa", limit: 200, select: "*" },
+  { name: "service_bookings", label: "Pemesanan jasa", limit: 200, select: "*" },
+  { name: "finance_transactions", label: "Transaksi keuangan", limit: 500, select: "*" },
+  { name: "admin_notifications", label: "Notifikasi admin", limit: 200, select: "*" },
+  { name: "sync_status", label: "Status sinkronisasi", limit: 100, select: "*" },
+  { name: "help_articles", label: "Artikel bantuan", limit: 200, select: "*" },
+  { name: "site_content", label: "Konten Web", limit: 100, select: "key,value,updated_at" },
+  { name: "settings", label: "Pengaturan", limit: 100, select: "key,value,updated_at" },
+];
+
+/* Samakan bentuk data server dengan yang dibaca desain:
+   - settings ai_providers/bank_info/qris_url: penanda configured
+   - promo: name/status dari code/active
+   - pegawai/kandidat/pesan: alias nama Indonesia untuk tampilan desain */
+function normalize(table: string, rowsIn: Row[]): Row[] {
+  if (table === "settings") {
+    return rowsIn.map((row) => {
+      const value = row.value;
+      if (row.key === "ai_providers" && Array.isArray(value)) {
+        return {
+          ...row,
+          value: value.map((p) => {
+            const prov = (p ?? {}) as Row;
+            return {
+              ...prov,
+              apiKeyConfigured: prov.apiKeySet === true || Boolean(prov.apiKeyMasked),
+              apiKeyMasked: prov.apiKeyMasked ?? "",
+            };
+          }),
+        };
+      }
+      if (row.key === "bank_info" && value && typeof value === "object" && !Array.isArray(value)) {
+        const bank = value as Row;
+        return {
+          ...row,
+          value: {
+            ...bank,
+            account_number_masked: bank.account_number_masked ?? "",
+            configured: bank.account_number_set === true || Boolean(bank.account_number_masked),
+          },
+        };
+      }
+      if (row.key === "qris_url" && value && typeof value === "object" && !Array.isArray(value)) {
+        const qris = value as Row;
+        return { ...row, value: { ...qris, configured: Boolean(qris.url) } };
+      }
+      return row;
+    });
+  }
+  if (table === "ide_bisnis_promos") {
+    return rowsIn.map((r) => ({
+      ...r,
+      name: r.code,
+      status: r.active === true ? "aktif" : "nonaktif",
+      discount_type: r.discount_type === "fixed" ? "nominal" : r.discount_type,
+    }));
+  }
+  if (table === "employees") {
+    return rowsIn.map((r) => ({
+      ...r,
+      nama: r.name, jabatan: r.role, peran: r.role, no_whatsapp: r.wa,
+      tanggal_mulai: r.joined_at, catatan: r.note,
+    }));
+  }
+  if (table === "job_openings") {
+    return rowsIn.map((r) => ({
+      ...r,
+      judul: r.title, lokasi: r.location, tipe: r.employment_type,
+      deskripsi: r.description,
+      status: r.status === "tayang" ? "dibuka" : r.status,
+    }));
+  }
+  if (table === "job_candidates") {
+    return rowsIn.map((r) => ({
+      ...r, nama: r.name, no_whatsapp: r.wa, catatan: r.note,
+    }));
+  }
+  if (table === "contact_inbox_messages") {
+    return rowsIn.map((r) => ({
+      ...r,
+      nama: r.name, subjek: r.subject, pesan: r.message,
+      sumber: r.source, no_whatsapp: r.contact,
+      status: r.status === "dibalas" ? "ditindaklanjuti" : r.status,
+    }));
+  }
+  return rowsIn;
+}
+
+async function controlBootstrap(): Promise<Bootstrap> {
+  await refreshToken();
+  const data: Record<string, Row[]> = {};
+  const tables: Bootstrap["tables"] = [];
+  await Promise.all(
+    TABLES.map(async (t) => {
+      try {
+        const rowsIn = await getRows(
+          `/rest/v1/${t.name}?select=${encodeURIComponent(t.select)}&limit=${t.limit}`,
+        );
+        data[t.name] = normalize(t.name, rowsIn);
+        tables.push({ name: t.name, label: t.label, ok: true, count: rowsIn.length, error: null });
+      } catch (e) {
+        data[t.name] = [];
+        tables.push({
+          name: t.name, label: t.label, ok: false, count: 0,
+          error: e instanceof Error ? e.message : "Gagal dimuat",
+        });
+      }
+    }),
+  );
+  // Alias nama tabel yang dipakai desain
+  data.candidates = data.job_candidates ?? [];
+  data.contact_messages = data.contact_inbox_messages ?? [];
+  tables.sort((a, b) => TABLES.findIndex((t) => t.name === a.name) - TABLES.findIndex((t) => t.name === b.name));
+  return {
+    ok: tables.some((t) => t.ok),
+    projectRef: "hhywrvedlwljawgxzpkq",
+    fetchedAt: new Date().toISOString(),
+    tables,
+    data,
+  };
+}
+
+/* ---------- CRUD menulis Supabase ---------- */
+type CrudArgs = { entity: string; externalId: string; origin: string; data: Row };
+
+const ENTITY_TABLE: Record<string, string> = {
+  product: "products",
+  license: "licenses",
+  promo: "ide_bisnis_promos",
+  outreach: "outreach_contacts",
+  order: "ide_bisnis_orders",
+  code: "license_codes",
+  payout: "payout_requests",
+  agentDraft: "agent_outputs",
+  agentTask: "agent_tasks",
+  material: "content_materials",
+  employee: "employees",
+  jobOpening: "job_openings",
+  candidate: "job_candidates",
+  inboxMessage: "contact_inbox_messages",
+  contentSection: "site_content",
+  setting: "settings",
+  socialPost: "social_posts",
+  finance: "finance_transactions",
+  hardwareStock: "hardware_stock",
+  hardwareUnit: "hardware_units",
+  serviceSchedule: "service_schedules",
+  serviceBooking: "service_bookings",
+  notification: "admin_notifications",
+  syncStatus: "sync_status",
+  helpArticle: "help_articles",
+};
+
+const READ_ONLY_ENTITIES = new Set(["contact", "payout"]);
+const DELETE_ENTITIES = new Set([
+  "product", "hardware", "service", "promo", "outreach", "code",
+  "agentDraft", "agentTask", "material", "employee", "jobOpening",
+  "candidate", "inboxMessage", "socialPost", "finance", "hardwareStock",
+  "hardwareUnit", "serviceSchedule", "serviceBooking", "notification",
+  "syncStatus", "helpArticle",
+]);
+
+const DROP_KEYS = new Set([
+  "_crud_origin", "_crud_updated_at", "created_at", "updated_at",
+  "current_serial_masked", "license_serial_masked", "code_masked",
+  "nama", "jabatan", "peran", "no_whatsapp", "tanggal_mulai", "catatan",
+  "judul", "lokasi", "tipe", "deskripsi", "subjek", "pesan", "sumber",
+  "name_status",
+]);
+
+function cleanData(entity: string, input: Row): Row {
+  const out: Row = {};
+  for (const [k, v] of Object.entries(input)) {
+    if (DROP_KEYS.has(k)) continue;
+    if (v === undefined) continue;
+    out[k] = v === "" ? null : v;
+  }
+  if (entity === "employee") {
+    out.name = input.nama ?? input.name;
+    out.wa = input.no_whatsapp ?? input.wa ?? null;
+    out.role = input.peran ?? input.role ?? "operator";
+    if (out.role === "pemilik") out.role = "owner";
+    if (out.role === "viewer") out.role = "support";
+    out.joined_at = input.tanggal_mulai ?? input.joined_at ?? null;
+    out.note = input.catatan ?? input.note ?? "";
+    if (out.status === "cuti") out.status = "percobaan";
+  }
+  if (entity === "jobOpening") {
+    out.title = input.judul ?? input.title;
+    out.location = input.lokasi ?? input.location ?? "";
+    out.employment_type = input.tipe ?? input.employment_type ?? "penuh_waktu";
+    out.description = input.deskripsi ?? input.description ?? "";
+    out.role = input.role ?? "operator";
+    if (out.status === "dibuka") out.status = "tayang";
+  }
+  if (entity === "candidate") {
+    out.name = input.nama ?? input.name;
+    out.wa = input.no_whatsapp ?? input.wa ?? null;
+    out.note = input.catatan ?? input.note ?? "";
+    out.cover_note = input.posisi ? `Posisi dilamar: ${String(input.posisi)}` : (input.cover_note ?? "");
+    delete out.posisi;
+  }
+  if (entity === "inboxMessage") {
+    out.name = input.nama ?? input.name ?? "";
+    out.contact = input.no_whatsapp ?? input.email ?? input.contact ?? "";
+    out.subject = input.subjek ?? input.subject ?? "";
+    out.message = input.pesan ?? input.message;
+    const sumber = String(input.sumber ?? input.source ?? "website");
+    out.source = ["website", "whatsapp", "email"].includes(sumber) ? sumber : "lainnya";
+    if (out.status === "ditindaklanjuti") out.status = "dibalas";
+    delete out.email;
+  }
+  if (entity === "promo") {
+    out.code = String(input.code ?? input.name ?? "").toUpperCase();
+    delete out.name;
+    out.active = input.status === "aktif" || input.active === true;
+    delete out.status;
+    if (out.discount_type === "nominal") out.discount_type = "fixed";
+    if (out.discount_type === "fixed") out.max_discount = null;
+    out.description = input.description ?? "";
+    out.min_amount = input.min_amount ?? 0;
+    out.per_account_limit = input.per_account_limit ?? 1;
+    out.blueprint_keys = input.blueprint_keys ?? [];
+    out.package_keys = input.package_keys ?? [];
+  }
+  if (entity === "order") {
+    if (out.payment_method === "transfer") out.payment_method = "transfer_bank";
+    if (out.status === "batal") out.status = "dibatalkan";
+    out.blueprint_key = input.blueprint_key ?? blueprintKeyFromSlug(String(input.blueprint_slug ?? ""));
+    out.bundle_app = input.bundle_app ?? null;
+  }
+  if (entity === "code") {
+    if (input.code_masked && !String(input.code_masked).includes("•")) out.code = input.code_masked;
+    if (out.discount_type === "nominal") out.discount_type = "fixed";
+    if (out.status === "aktif") out.status = "active";
+    if (out.status === "nonaktif") out.status = "inactive";
+    if (out.status === "kedaluwarsa") out.status = "expired";
+  }
+  if (entity === "license") {
+    delete out.product_id;
+    if (input.product_id) out.product_id = input.product_id;
+  }
+  return out;
+}
+
+function blueprintKeyFromSlug(slug: string): string | null {
+  const map: Record<string, string> = {
+    "snack-box": "IB-SNACK-BOX",
+    "dimsum-frozen": "IB-DIMSUM-FROZEN",
+    "kopi-gerobak": "IB-KOPI-GEROBAKAN",
+    "kopi-gerobakan": "IB-KOPI-GEROBAKAN",
+    "laundry-kiloan": "IB-LAUNDRY-KILOAN",
+    "toko-kelontong": "IB-TOKO-KELONTONG",
+    "agen-rosok": "IB-AGEN-ROSOK",
+  };
+  return map[slug] ?? null;
+}
+
+const isUuid = (v: string) =>
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
+
+async function saveSiteArray(key: string, externalId: string, item: Row | null): Promise<void> {
+  const rowsIn = await getRows(`/rest/v1/site_content?select=key,value&key=eq.${encodeURIComponent(key)}`);
+  const current = Array.isArray(rowsIn[0]?.value) ? (rowsIn[0].value as Row[]) : [];
+  const idx = current.findIndex((r) => String(r.id ?? "") === externalId);
+  let next: Row[];
+  if (item === null) {
+    next = current.filter((_, i) => i !== idx);
+  } else if (idx >= 0) {
+    next = current.map((r, i) => (i === idx ? { ...r, ...item, id: externalId } : r));
+  } else {
+    next = [...current, { ...item, id: externalId }];
+  }
+  if (rowsIn.length) {
+    await rest("PATCH", `/rest/v1/site_content?key=eq.${encodeURIComponent(key)}`, { value: next });
+  } else {
+    await rest("POST", "/rest/v1/site_content", [{ key, value: next }]);
+  }
+}
+
+async function saveCrudRecord(args: CrudArgs): Promise<{ ok: true; externalId: string; updatedAt: string }> {
+  const { entity, externalId } = args;
+  if (READ_ONLY_ENTITIES.has(entity)) {
+    throw new Error("Data ini dikelola dari sumber aslinya dan tidak diubah dari sini.");
+  }
+  const data = cleanData(entity, args.data);
+  if (entity === "hardware" || entity === "service") {
+    await saveSiteArray(entity === "hardware" ? "hardware" : "services", externalId, data);
+    return { ok: true, externalId, updatedAt: new Date().toISOString() };
+  }
+  const table = ENTITY_TABLE[entity];
+  if (!table) throw new Error(`Modul ${entity} belum tersambung.`);
+  const idField = entity === "contentSection" || entity === "setting" ? "key" : "id";
+  const existing = await getRows(
+    `/rest/v1/${table}?select=${idField}&${idField}=eq.${encodeURIComponent(externalId)}&limit=1`,
+  );
+  if (existing.length) {
+    const patch = { ...data };
+    delete patch[idField];
+    await rest("PATCH", `/rest/v1/${table}?${idField}=eq.${encodeURIComponent(externalId)}`, patch);
+  } else {
+    const insert = { ...data };
+    if (idField === "id" && isUuid(externalId)) insert.id = externalId;
+    if (idField === "key") insert.key = externalId;
+    const out = (await rest("POST", `/rest/v1/${table}`, [insert], {
+      Prefer: "return=representation",
+    })) as Row[];
+    const newId = Array.isArray(out) && out[0]?.id ? String(out[0].id) : externalId;
+    return { ok: true, externalId: newId, updatedAt: new Date().toISOString() };
+  }
+  return { ok: true, externalId, updatedAt: new Date().toISOString() };
+}
+
+async function deleteCrudRecord(args: { entity: string; externalId: string; origin: string }) {
+  const { entity, externalId } = args;
+  if (!DELETE_ENTITIES.has(entity)) {
+    throw new Error("Data ini tidak dihapus dari Control demi menjaga riwayat.");
+  }
+  if (entity === "hardware" || entity === "service") {
+    await saveSiteArray(entity === "hardware" ? "hardware" : "services", externalId, null);
+    return { ok: true as const, externalId };
+  }
+  const table = ENTITY_TABLE[entity];
+  if (!table) throw new Error(`Modul ${entity} belum tersambung.`);
+  await rest("DELETE", `/rest/v1/${table}?id=eq.${encodeURIComponent(externalId)}`);
+  return { ok: true as const, externalId };
+}
+
+/* ---------- CMS Kopi (privat, tayang diterbitkan) ---------- */
+const KOPI_SLUG = "kopi-gerobakan";
+const KOPI_PUBLIC_KEY = "ide_bisnis_cms_kopi_gerobakan";
+
+async function getKopiCms() {
+  const rowsIn = await getRows(
+    `/rest/v1/ide_bisnis_cms_documents?select=slug,title,status,content,meta,updated_at&slug=eq.${KOPI_SLUG}`,
+  );
+  const row = rowsIn[0];
+  if (!row) return { exists: false, status: "draf" as const, content: null, updatedAt: null };
+  const content = (row.content as Row)?.content ?? row.content;
+  return {
+    exists: true,
+    status: row.status === "published" ? ("tayang" as const) : ("draf" as const),
+    content,
+    updatedAt: (row.updated_at as string) ?? null,
+  };
+}
+
+async function saveKopiCms(args: { status: string; content: unknown }) {
+  const status = args.status === "tayang" ? "published" : "draft";
+  const now = new Date().toISOString();
+  await rest(
+    "POST",
+    "/rest/v1/ide_bisnis_cms_documents?on_conflict=slug",
+    [{
+      slug: KOPI_SLUG,
+      title: "Kopi Gerobakan",
+      status,
+      content: args.content,
+      meta: { public_key: KOPI_PUBLIC_KEY, ...(status === "published" ? { published_at: now } : {}) },
+      updated_at: now,
+    }],
+    { Prefer: "resolution=merge-duplicates,return=representation" },
+  );
+  if (status === "published") {
+    const value = { status: "tayang", content: args.content, updatedAt: now };
+    const existing = await getRows(
+      `/rest/v1/site_content?select=key&key=eq.${KOPI_PUBLIC_KEY}`,
+    );
+    if (existing.length) {
+      await rest("PATCH", `/rest/v1/site_content?key=eq.${KOPI_PUBLIC_KEY}`, { value });
+    } else {
+      await rest("POST", "/rest/v1/site_content", [{ key: KOPI_PUBLIC_KEY, value }]);
+    }
+  }
+  return { ok: true as const, updatedAt: now };
+}
+
+export const api = {
+  controlBootstrap: (_args: Record<string, never>) => controlBootstrap(),
+  saveCrudRecord,
+  deleteCrudRecord,
+  getKopiCms: (_args: Record<string, never>) => getKopiCms(),
+  saveKopiCms,
+  adminLogout,
+};
+
+export type ApiResponse<T, K extends keyof T> = Awaited<ReturnType<T[K]>>;

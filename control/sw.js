@@ -12,35 +12,13 @@
 // Network-first SEMUA aset — cache lama tak menghalangi update (env-loader.js
 // yang digenerate ulang tiap build).
 
-const CACHE_NAME = 'kasir-control-v48';
+const CACHE_NAME = 'kasir-control-v49';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
-  '/style.css',
-  '/manifest.json',
-  '/js/app.js',
-  '/js/app-state.js',
-  '/js/storage.js',
-  '/js/utils.js',
-  '/js/toast.js',
-  '/js/auth.js',
-  '/js/navigation.js',
-  '/js/dashboard.js',
-  '/js/catalog.js',
-  '/js/clients.js',
-  '/js/outreach.js',
-  '/js/icons.js',
-  '/js/content.js',
-  '/js/emoji-picker.js',
-  '/js/overlay-a11y.js',
-  '/js/settings.js',
-  '/js/api.js',
-  '/js/env-loader.js',
-  '/js/license-core.js',
-  '/js/agents.js',
-  '/js/agent-draft.js',
-  '/js/agent-draft-ui.js',
-  '/js/sosmed.js'
+  '/design/theme.css',
+  '/design/app.js',
+  '/manifest.json'
 ];
 
 // Install - precache static assets (offline-ready)
