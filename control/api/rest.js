@@ -212,7 +212,7 @@ export default async function handler(req, res) {
       return res.status(403).json({ error: 'read_only_table', table });
     }
     // DELETE hanya untuk tabel yang memang punya aksi hapus di UI.
-    const DELETE_ALLOWED = new Set(['social_posts', 'products', 'ide_bisnis_promos', 'content_materials', 'outreach_contacts', 'license_codes', 'agent_tasks', 'agent_outputs']);
+    const DELETE_ALLOWED = new Set(['social_posts', 'products', 'ide_bisnis_promos', 'content_materials', 'outreach_contacts', 'license_codes', 'agent_tasks', 'agent_outputs', 'employees', 'job_openings', 'job_candidates', 'contact_inbox_messages', 'hardware_stock', 'hardware_units', 'service_schedules', 'service_bookings', 'finance_transactions', 'admin_notifications', 'sync_status', 'help_articles']);
     if (m === 'DELETE' && !DELETE_ALLOWED.has(table)) {
       return res.status(403).json({ error: 'delete_not_allowed', table });
     }
