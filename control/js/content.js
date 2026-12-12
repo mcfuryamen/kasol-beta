@@ -17,6 +17,7 @@
 
 import { supabaseFetch } from './api.js';
 import { showToast } from './toast.js';
+import { confirmDialog } from './dialog.js';
 import { escapeHtml } from './utils.js';
 
 const TABS = [
@@ -276,13 +277,13 @@ function saveContentItem() {
   });
 }
 
-function deleteContentItem() {
+async function deleteContentItem() {
   const body = document.getElementById('contentBody');
   if (!body || !itemEdit) return;
   const { key, idx } = itemEdit;
   const arr = Array.isArray(cache[key]) ? [...cache[key]] : [];
   const name = listHeadline(key, arr[idx] || {});
-  if (!confirm(`Hapus "${name}" dari ${labelFor(key)}?\nTersimpan permanen ke Supabase.`)) return;
+  if (!(await confirmDialog(`Hapus "${name}" dari ${labelFor(key)}?\nTersimpan permanen ke Supabase.`))) return;
   arr.splice(idx, 1);
   const btn = document.querySelector('.cd-actionbar .btn-danger');
   if (btn) btn.disabled = true;

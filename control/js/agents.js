@@ -22,6 +22,7 @@
  */
 
 import { showToast } from './toast.js';
+import { confirmDialog } from './dialog.js';
 import { escapeHtml } from './utils.js';
 import { supabaseFetch, controlApi } from './api.js';
 
@@ -253,7 +254,7 @@ window.simpanAgent = async function () {
 window.hapusAgent = async function (id) {
   const a = agentAktif(id);
   if (!a) return;
-  if (!confirm(`Hapus karakter agent "${a.nama}"?`)) return;
+  if (!(await confirmDialog(`Hapus karakter agent "${a.nama}"?`))) return;
   const daftar = agents.filter((x) => x.id !== id);
   try {
     const res = await supabaseFetch('/rest/v1/settings?on_conflict=key', {
@@ -530,7 +531,7 @@ window.hapusProvider = async function (id) {
   const p = providers.find((x) => x.id === id);
   if (!p) return;
   const prefix = id + '::';
-  if (!confirm(`Hapus provider "${p.nama || id}"?\n\nModel di agent/global yang memakai provider ini otomatis dikosongkan (ikut global).`)) return;
+  if (!(await confirmDialog(`Hapus provider "${p.nama || id}"?\n\nModel di agent/global yang memakai provider ini otomatis dikosongkan (ikut global).`))) return;
   const daftar = providers.filter((x) => x.id !== id);
 
   // Auto-bersih referensi model provider yang dihapus — kosong = ikut global;

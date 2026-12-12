@@ -1,8 +1,8 @@
 /**
  * Vercel Serverless — api/token.js
  * =============================================================================
- * Endpoint publik untuk minta session token (pengganti ADMIN_API_KEY di browser).
- * Tidak perlu autentikasi (login admin masih di-bypass untuk kecepatan akses).
+ * Endpoint session token — HANYA untuk admin yang sudah login
+ * (cookie sesi dari POST /api/login). Tanpa login: 401.
  *
  * Flow browser:
  *   GET /api/token
@@ -17,6 +17,7 @@
  */
 
 import { mintSessionToken } from './_token.js';
+import { checkSessionCookie } from './_auth.js';
 
 export default async function handler(req, res) {
   // Hanya GET (simple, tanpa body; mudah dipanggil awal dari browser)
@@ -40,6 +41,13 @@ export default async function handler(req, res) {
     } catch {
       return res.status(403).json({ error: 'origin_not_allowed' });
     }
+  }
+
+  // WAJIB sudah login admin (cookie sesi HttpOnly dari POST /api/login).
+  // Tanpa sesi, token TIDAK dimint — endpoint ini bukan lagi publik.
+  const session = checkSessionCookie(req);
+  if (!session.ok) {
+    return res.status(401).json({ error: 'unauthorized' });
   }
 
   // ADMIN_API_KEY harus ada di env — fail-closed (sama gate lain)

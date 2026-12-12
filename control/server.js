@@ -7,6 +7,8 @@ import { makeSocialFbCore } from './api/_social-fb-core.js';
 import { makeSocialOauthCore, oauthCallbackHtml } from './api/_social-oauth-core.js';
 import { makeAiVariasiCore } from './api/_ai-variasi-core.js';
 import { buktiObjectPath, buktiPathForUnit, buktiPathForIdeOrder } from './api/_receipt-path.js';
+import { mintSessionToken, validateSessionToken } from './api/_token.js';
+import { checkAdminPassword, adminPasswordConfigured, mintAdminSession, sessionCookieHeader, clearCookieHeader, checkSessionCookie, originAllowed, loginRateLimited, loginSucceeded } from './api/_auth.js';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 
@@ -27,48 +29,6 @@ loadEnv(path.join(root, '.env.local'));
 loadEnv(path.join(root, '..', '.secure.env'));
 
 const adminKey = process.env.ADMIN_API_KEY || '';
-
-// Session token helpers (sama spec dengan api/_token.js agar kompatibel)
-const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
-
-function signPayload(adminKey, payload) {
-  return createHmac('sha256', adminKey)
-    .update(JSON.stringify(payload))
-    .digest('base64url');
-}
-
-function mintSessionToken(adminKey, ttlMs = SESSION_TTL_MS) {
-  const now = Date.now();
-  const tokenId = randomUUID();
-  const payload = { id: tokenId, iat: now, exp: now + ttlMs };
-  const signature = signPayload(adminKey, payload);
-  const token = Buffer.from(JSON.stringify({ ...payload, token: signature })).toString('base64url');
-  return { token, expiresAt: now + ttlMs };
-}
-
-function validateSessionToken(adminKey, tokenB64url) {
-  if (!adminKey || !tokenB64url || typeof tokenB64url !== 'string' || tokenB64url.length < 20) {
-    return { ok: false };
-  }
-  try {
-    const b64 = tokenB64url.replace(/-/g, '+').replace(/_/g, '/');
-    const padded = b64 + '='.repeat((4 - (b64.length % 4)) % 4);
-    const decoded = JSON.parse(Buffer.from(padded, 'base64').toString('utf8'));
-    const { id, iat, exp, token: suppliedSig } = decoded;
-    if (!id || typeof iat !== 'number' || typeof exp !== 'number' || !suppliedSig) {
-      return { ok: false };
-    }
-    if (Date.now() > exp) return { ok: false, error: 'token_expired' };
-    const expectedSig = signPayload(adminKey, { id, iat, exp });
-    const a = Buffer.from(suppliedSig, 'base64url');
-    const b = Buffer.from(expectedSig, 'base64url');
-    const equal = a.length === b.length && timingSafeEqual(a, b);
-    if (!equal) return { ok: false };
-    return { ok: true, expiresAt: exp };
-  } catch {
-    return { ok: false };
-  }
-}
 
 const allowedTables = new Set([
   'clients', 'products', 'settings', 'site_content', 'outreach_contacts',
@@ -123,25 +83,18 @@ function timingSafeEqual(a, b) {
 }
 
 async function proxy(req, res) {
-  // Gate: prioritas x-session-key (time-limited) → fallback x-admin-key (legacy)
-  let authed = false;
-
-  const sessionKey = req.headers['x-session-key'];
-  if (typeof sessionKey === 'string' && sessionKey.length > 0) {
-    const v = validateSessionToken(adminKey, sessionKey);
-    if (v.ok) authed = true;
-    else if (v.error === 'token_expired') return json(res, 401, { error: 'token_expired', refresh: true });
-  }
-
+  // Gate: cookie sesi login admin atau x-session-key turunannya.
+  // x-admin-key tidak lagi diterima dari klien.
+  if (!adminKey) return json(res, 503, { error: 'server_not_configured' });
+  let authed = checkSessionCookie(req).ok;
   if (!authed) {
-    const supplied = req.headers['x-admin-key'];
-    if (typeof supplied === 'string' && supplied.length > 0) {
-      const a = Buffer.from(supplied, 'utf8');
-      const b = Buffer.from(adminKey, 'utf8');
-      authed = a.length === b.length && timingSafeEqual(a, b);
+    const sessionKey = req.headers['x-session-key'];
+    if (typeof sessionKey === 'string' && sessionKey.length > 0) {
+      const v = validateSessionToken(adminKey, sessionKey);
+      if (v.ok) authed = true;
+      else if (v.error === 'token_expired') return json(res, 401, { error: 'token_expired', refresh: true });
     }
   }
-
   if (!authed) return json(res, 401, { error: 'unauthorized' });
 
   if (req.method !== 'POST') return json(res, 405, { error: 'method_not_allowed' });
@@ -207,14 +160,18 @@ async function proxy(req, res) {
       const table = targetPath.slice(9).split('?')[0].split('/')[0];
       if (!allowedTables.has(table)) return json(res, 403, { error: 'forbidden_table' });
       const requestedMethod = String(body.method || 'GET').toUpperCase();
-      if ((table === 'masjid_sites' || table === 'masjid_website') && !['GET', 'HEAD'].includes(requestedMethod)) return json(res, 403, { error: 'read_only_table' });
+      if (!['GET', 'HEAD', 'POST', 'PATCH', 'DELETE'].includes(requestedMethod)) return json(res, 403, { error: 'forbidden_method' });
+      const READ_ONLY = new Set(['masjid_sites', 'masjid_website', 'crm_contacts', 'code_redemptions', 'referral_wallets', 'payout_requests']);
+      if (READ_ONLY.has(table) && !['GET', 'HEAD'].includes(requestedMethod)) return json(res, 403, { error: 'read_only_table' });
+      const DELETE_ALLOWED = new Set(['social_posts', 'products', 'ide_bisnis_promos', 'content_materials', 'outreach_contacts', 'license_codes', 'agent_tasks', 'agent_outputs']);
+      if (requestedMethod === 'DELETE' && !DELETE_ALLOWED.has(table)) return json(res, 403, { error: 'delete_not_allowed' });
     } else if (targetPath.startsWith('/functions/v1/')) {
       const fn = targetPath.slice(14).split('?')[0].split('/')[0];
       if (!allowedFunctions.has(fn)) return json(res, 403, { error: 'forbidden_function' });
     } else return json(res, 400, { error: 'forbidden_path' });
     const method = body.method || 'GET';
     target = base + targetPath;
-    options = { method, headers: { ...(body.headers || {}), apikey: svc, Authorization: `Bearer ${svc}`, ...(method === 'GET' ? {} : { 'Content-Type': 'application/json' }) }, body: method === 'GET' ? undefined : JSON.stringify(body.data) };
+    options = { method, headers: { ...(body.headers && body.headers.Prefer ? { Prefer: String(body.headers.Prefer).slice(0, 200) } : {}), apikey: svc, Authorization: `Bearer ${svc}`, ...(method === 'GET' ? {} : { 'Content-Type': 'application/json' }) }, body: method === 'GET' ? undefined : JSON.stringify(body.data) };
   }
   const upstream = await fetch(target, options);
   const text = await upstream.text();
@@ -239,27 +196,41 @@ function getSaltMap() {
 }
 
 function checkAdminGate(req) {
+  if (!adminKey) return { ok: false, code: 503, error: 'server_not_configured' };
+  if (checkSessionCookie(req).ok) return { ok: true };
   const sessionKey = req.headers['x-session-key'];
   if (typeof sessionKey === 'string' && sessionKey.length > 0) {
     const v = validateSessionToken(adminKey, sessionKey);
     if (v.ok) return { ok: true };
-    if (v.error === 'token_expired') return { ok: false, code: 401, error: 'token_expired' };
-    return v;
+    if (v.error === 'token_expired') return { ok: false, code: 401, error: 'token_expired', refresh: true };
+    return { ok: false, code: 401, error: 'token_unauthorized', refresh: true };
   }
-  const supplied = req.headers['x-admin-key'];
-  if (typeof supplied === 'string' && supplied.length > 0) {
-    const a = Buffer.from(supplied, 'utf8');
-    const b = Buffer.from(adminKey, 'utf8');
-    if (a.length === b.length && timingSafeEqual(a, b)) return { ok: true };
-  }
-  return { ok: false, code: 401, error: 'unauthorized' }
+  return { ok: false, code: 401, error: 'unauthorized' };
 }
 
 const server = http.createServer(async (req, res) => {
   try {
     const urlPath = decodeURIComponent(req.url.split('?')[0]);
 
-    // GET /api/token — mint session token untuk browser (dev local)
+    // POST /api/login — login admin (dev local; mirror api/login.js)
+    if (req.method === 'POST' && urlPath === '/api/login') {
+      if (!originAllowed(req)) return json(res, 403, { error: 'origin_not_allowed' });
+      if (!adminKey || !adminPasswordConfigured()) return json(res, 503, { error: 'server_not_configured' });
+      if (loginRateLimited(req)) return json(res, 429, { error: 'too_many_attempts' });
+      let body;
+      try { body = await readBody(req); } catch { return json(res, 400, { error: 'bad_json' }); }
+      if (!checkAdminPassword(body.password)) return json(res, 401, { error: 'invalid_credentials' });
+      loginSucceeded(req);
+      const { token, expiresAt } = mintAdminSession();
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Set-Cookie': sessionCookieHeader(req, token) });
+      return res.end(JSON.stringify({ ok: true, expiresAt }));
+    }
+    if (req.method === 'POST' && urlPath === '/api/logout') {
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Set-Cookie': clearCookieHeader(req) });
+      return res.end(JSON.stringify({ ok: true }));
+    }
+
+    // GET /api/token — mint session token HANYA untuk admin yang sudah login
     if (req.method === 'GET' && urlPath === '/api/token') {
       const origin = req.headers.origin;
       if (origin) {
@@ -277,6 +248,7 @@ const server = http.createServer(async (req, res) => {
         }
       }
       if (!adminKey) return json(res, 503, { error: 'server_not_configured' });
+      if (!checkSessionCookie(req).ok) return json(res, 401, { error: 'unauthorized' });
       const { token, expiresAt } = mintSessionToken(adminKey);
       res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
       res.end(JSON.stringify({ token, expiresIn: Math.round((expiresAt - Date.now()) / 1000), expiresAt }));

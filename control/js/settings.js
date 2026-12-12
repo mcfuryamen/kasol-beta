@@ -8,6 +8,7 @@
 import { STATE, subscribe, setState } from './app-state.js';
 import { storage } from './storage.js';
 import { showToast } from './toast.js';
+import { confirmDialog } from './dialog.js';
 import { supabaseFetch, supabaseStorageUpload } from './api.js';
 import { normalizePhone } from './utils.js';
 
@@ -387,8 +388,8 @@ window.importAdminBackup = async function(event) {
 /**
  * Confirm reset all admin data
  */
-window.confirmResetAdminData = function() {
-  if (confirm('⚠️ PERINGATAN: Akan menghapus SEMUA data admin (leads, katalog, settings, produk lisensi). Tindakan ini TIDAK DAPAT DIBATALKAN.\n\nLanjutkan?')) {
+window.confirmResetAdminData = async function() {
+  if (await confirmDialog('⚠️ PERINGATAN: Akan menghapus SEMUA data admin (leads, katalog, settings, produk lisensi). Tindakan ini TIDAK DAPAT DIBATALKAN.\n\nLanjutkan?')) {
     resetAdminData();
   }
 };

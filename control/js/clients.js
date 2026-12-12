@@ -10,6 +10,7 @@
  */
 
 import { showToast } from './toast.js';
+import { confirmDialog, promptDialog } from './dialog.js';
 import { escapeHtml, formatRelativeTime, formatDate, normalizePhone } from './utils.js';
 import { STATE, setState, subscribe } from './app-state.js';
 import { supabaseFetch, supabaseStorageSign, licenseApi } from './api.js';
@@ -267,7 +268,7 @@ async function updateClientStatus(id, status) {
 async function revokeClientLicense(id) {
   const c = clients.find((x) => x.id === id);
   if (!c) return;
-  const danger = confirm('Revoke lisensi untuk "' + (c.nama_usaha || c.nama_pemilik || c.device_code || 'klien ini') + '"?\n\nLisensi akan dicabut, perangkat akan terkunci, dan klien tidak bisa memakai aplikasi sampai dipulihkan. Lanjutkan?');
+  const danger = await confirmDialog('Revoke lisensi untuk "' + (c.nama_usaha || c.nama_pemilik || c.device_code || 'klien ini') + '"?\n\nLisensi akan dicabut, perangkat akan terkunci, dan klien tidak bisa memakai aplikasi sampai dipulihkan. Lanjutkan?');
   if (!danger) return;
 
   // optimistic update supaya UI langsung merespon
@@ -313,7 +314,7 @@ async function revokeClientLicense(id) {
 window.archiveClient = async function (id) {
   const c = clients.find((x) => x.id === id);
   if (!c) return;
-  const ok = confirm('Arsipkan "' + (c.nama_usaha || c.nama_pemilik || c.device_code || 'klien ini') + '"?\n\nKlien keluar dari pipeline aktif tapi tidak dihapus — bisa dikeluarkan dari arsip kapan saja. Lanjutkan?');
+  const ok = await confirmDialog('Arsipkan "' + (c.nama_usaha || c.nama_pemilik || c.device_code || 'klien ini') + '"?\n\nKlien keluar dari pipeline aktif tapi tidak dihapus — bisa dikeluarkan dari arsip kapan saja. Lanjutkan?');
   if (!ok) return;
 
   const prev = { ...c };
@@ -473,7 +474,7 @@ async function reassignClientUnit(id) {
 
   const curUnit = row.unit_id || '';
   const curDevice = row.device_code || '';
-  const newUnit = prompt(
+  const newUnit = await promptDialog(
     'Reassign unit untuk "' + (row.nama_usaha || row.nama_pemilik || curDevice || 'klien ini') + '".\n\n'
     + 'Aturan (Opsi 3): 1 serial → 1 unit_id → 1 profil.\n'
     + 'Mengubah unit_id di sini TIDAK mengubah serial/js aktivasi.\n\n'
@@ -803,12 +804,20 @@ function buildAccounts() {
     g.clients.forEach((c) => apps.set(c.app_type, (apps.get(c.app_type) || 0) + 1));
     licenses.forEach((l) => { if (!apps.has(l.app_type)) apps.set(l.app_type, 0); });
 
-    // Nama akun harus DETERMINISTIK. Urutan `clients` berubah-ubah (last_seen),
-    // jadi "ambil yang pertama" bikin nama akun melompat tiap ada perangkat
-    // yang heartbeat — admin mengira akun berbeda. Prioritas:
-    //   1) outlet pemilik lisensi aktif (yang bayar) — paling representatif
-    //   2) nama usaha pertama, diurutkan stabil (unit_id)
-    //   3) nama pemilik → 4) nama identitas HUB → 5) nomor WA → 6) "Tanpa nama"
+    // Nama akun harus DETERMINISTIK dan SINKRON dengan Akun Kasol.
+    // Urutan `clients` berubah-ubah (last_seen), jadi "ambil yang pertama"
+    // bikin nama akun melompat tiap ada perangkat yang heartbeat. Dan
+    // nama usaha outlet (mis. "Warung mcfury pc" dari Kaki5) BUKAN nama
+    // akun — aplikasi lain (KamarKos, Masjid) menampilkan nama Akun
+    // Kasol (`global_identities.display_name`, mis. "amin maghfuri"),
+    // jadi Control harus menampilkan nama yang sama untuk WA yang sama
+    // (laporan 2026-12-11). Nama usaha tetap tampil di baris
+    // Perangkat & Outlet dan baris Usaha/outlet di detail akun.
+    // Prioritas:
+    //   1) nama Akun Kasol (identitas HUB) bila akun sudah diklaim
+    //   2) outlet pemilik lisensi aktif (yang bayar)
+    //   3) nama usaha pertama, diurutkan stabil (unit_id)
+    //   4) nama pemilik → 5) nomor WA → 6) "Tanpa nama"
     const identity = g.gid ? (identById.get(g.gid) || null) : null;
     const byUnit = [...g.clients].sort((x, y) =>
       String(x.unit_id || '').localeCompare(String(y.unit_id || ''), 'id'));
@@ -819,9 +828,9 @@ function buildAccounts() {
       .find((c) => c && (c.nama_usaha || '').trim());
     const withUsaha = licOwner || byUnit.find((c) => (c.nama_usaha || '').trim());
     const withPemilik = byUnit.find((c) => (c.nama_pemilik || '').trim());
-    const nama = (withUsaha && withUsaha.nama_usaha)
+    const nama = (identity && (identity.display_name || '').trim())
+      || (withUsaha && withUsaha.nama_usaha)
       || (withPemilik && withPemilik.nama_pemilik)
-      || (identity && identity.display_name)
       || g.wa
       || 'Tanpa nama';
 
@@ -1141,17 +1150,49 @@ function renderAccountPage() {
     // menolak aktivasi karena jumlah perangkat. Tombol nonaktif/aktif di sini
     // tetap berguna untuk mematikan perangkat yang hilang/rusak (memaksa login
     // ulang dari perangkat itu), bukan lagi untuk membebaskan slot kuota.
-    const devHtml = devs.length
-      ? devs.map((d) => {
-          const aktif = d.status === 'active';
-          return `
-          <span class="hub-dev ${esc(d.status)}" title="${esc(aktif ? 'Perangkat aktif' : 'Perangkat nonaktif')}">
+    const devChip = (d) => {
+      const aktif = d.status === 'active';
+      const seen = d.last_seen || d.activated_at;
+      const title = (aktif ? 'Perangkat aktif' : 'Perangkat nonaktif')
+        + (seen ? ' · terakhir terlihat ' + formatRelativeTime(seen) : '');
+      return `
+          <span class="hub-dev ${esc(d.status)}" title="${esc(title)}">
             ${aktif ? '●' : '○'} ${esc(d.device_code)}${d.device_label ? ' · ' + esc(d.device_label) : ''}
             <button type="button" class="dev-toggle" data-lic-dev-toggle="${esc(d.id)}"
                     data-next-status="${aktif ? 'revoked' : 'active'}"
                     title="${aktif ? 'Nonaktifkan perangkat ini' : 'Aktifkan kembali perangkat'}"
                     aria-label="${aktif ? 'Nonaktifkan' : 'Aktifkan'} ${esc(d.device_code)}">${aktif ? '✕' : '↺'}</button>
           </span>`;
+    };
+    // Dedupe TAMPILAN (2026-12-11): aplikasi web/preview yang kode
+    // perangkatnya acak per sesi (mis. masjid-neon-<acak16> dari
+    // localStorage yang selalu baru di browser audit/preview) melahirkan
+    // banyak baris untuk PC yang sama. Baris dengan status + label +
+    // awalan kode yang sama dilipat jadi satu chip berisi jumlah baris
+    // dan terakhir terlihat; ketuk ▾ untuk melihat/menonaktifkan per
+    // baris. Data di database TIDAK dihapus atau digabung dari sini.
+    const devGroups = new Map();
+    for (const d of devs) {
+      const code = String(d.device_code || '');
+      const prefix = code.replace(/-[0-9a-f]{8,}$/i, '');
+      const key = [d.status, d.device_label || '', prefix].join('|');
+      if (!devGroups.has(key)) {
+        devGroups.set(key, { prefix, label: d.device_label || '', status: d.status, items: [] });
+      }
+      devGroups.get(key).items.push(d);
+    }
+    const devHtml = devs.length
+      ? [...devGroups.values()].map((g) => {
+          if (g.items.length === 1) return devChip(g.items[0]);
+          const aktif = g.status === 'active';
+          const last = g.items.map((d) => d.last_seen || d.activated_at || '').sort().pop();
+          return `
+          <span class="hub-dev hub-dev-group ${esc(g.status)}" title="${esc(g.items.length + ' baris perangkat dengan awalan kode dan label yang sama — biasanya sesi preview/audit dari perangkat yang sama, bukan ' + g.items.length + ' perangkat berbeda')}">
+            ${aktif ? '●' : '○'} ${esc(g.prefix)}${g.label ? ' · ' + esc(g.label) : ''} · ${g.items.length} baris${last ? ' · terakhir ' + esc(formatRelativeTime(last)) : ''}
+            <button type="button" class="dev-toggle" data-dev-group-toggle aria-expanded="false"
+                    title="Lihat ${g.items.length} baris perangkat ini"
+                    aria-label="Lihat ${g.items.length} baris perangkat ${esc(g.prefix)}">▾</button>
+          </span><span class="hub-dev-sub" hidden>${g.items.map(devChip).join('')}</span>`;
         }).join('')
       : '<span class="muted">Belum ada perangkat terdaftar</span>';
     return `
@@ -1224,6 +1265,16 @@ function renderAccountPage() {
       <div class="cd-sec-t">Akun</div>
       <div class="sheet-info">
         <div class="sheet-info-r"><span class="sheet-info-l">Nama</span><span class="sheet-info-v">${esc(a.nama)}</span></div>
+        ${(() => {
+          // Nama usaha/outlet per aplikasi (mis. Warung mcfury pc di Kaki5,
+          // Kos Melati di KamarKos) — bukan nama akun; nama akun di atas
+          // mengikuti Akun Kasol supaya sinkron antar-aplikasi.
+          const usaha = [...new Set(a.clients.map((c) => (c.nama_usaha || '').trim()).filter(Boolean))]
+            .filter((u) => u !== a.nama);
+          return usaha.length
+            ? `<div class="sheet-info-r"><span class="sheet-info-l">Usaha/outlet</span><span class="sheet-info-v">${esc(usaha.join(', '))}</span></div>`
+            : '';
+        })()}
         <div class="sheet-info-r"><span class="sheet-info-l">WhatsApp</span><span class="sheet-info-v">${esc(a.wa || '—')}</span></div>
         <div class="sheet-info-r"><span class="sheet-info-l">Global ID</span><span class="sheet-info-v mono">${esc(a.gid || '— belum ada akun —')}</span></div>
         <div class="sheet-info-r"><span class="sheet-info-l">Status login</span><span class="sheet-info-v">${esc(
@@ -1312,6 +1363,19 @@ function renderAccountPage() {
   // klien lewat `app_add_member`. Kuota perangkat sudah dihapus. Di kartu Klien
   // hanya tersisa aksi nonaktif/aktifkan perangkat.
 
+  // Buka/tutup lipatan baris perangkat sejenis (dedupe tampilan di atas).
+  page.querySelectorAll('[data-dev-group-toggle]').forEach((el) => {
+    el.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const sub = el.closest('.hub-dev-group')?.nextElementSibling;
+      if (!sub) return;
+      const open = sub.hidden;
+      sub.hidden = !open;
+      el.setAttribute('aria-expanded', String(open));
+      el.textContent = open ? '▴' : '▾';
+    });
+  });
+
   // Aksi Fase B1: nonaktifkan / aktifkan kembali perangkat pada lisensi akun.
   page.querySelectorAll('[data-lic-dev-toggle]').forEach((el) => {
     el.addEventListener('click', (e) => {
@@ -1362,7 +1426,7 @@ window.createHubAccount = async function (key) {
     return;
   }
   const defaultName = a.nama || a.wa;
-  const input = prompt(
+  const input = await promptDialog(
     'Buat Akun Hub untuk ' + a.wa + '\n\n'
     + 'Nama ini yang akan tampil di aplikasi Kasol.\n'
     + 'Akun ini menggabungkan semua aplikasi milik nomor tersebut.',
@@ -1483,7 +1547,7 @@ window.prepareAccountLogin = async function (key) {
 
   // PIN awal 6 digit. Admin boleh mengedit sebelum konfirmasi.
   const pinAcak = String(Math.floor(100000 + Math.random() * 900000));
-  const input = prompt(
+  const input = await promptDialog(
     'Siapkan login untuk ' + a.wa + '\n\n'
     + 'Buat PIN 6 digit untuk masuk di semua aplikasi Kasol.\n'
     + 'PIN ini yang dipakai pelanggan — serahkan lewat WhatsApp.\n'
@@ -1565,10 +1629,10 @@ async function setLicenseDeviceStatus(deviceId, nextStatus) {
   const status = nextStatus === 'active' ? 'active' : 'revoked';
   const label = status === 'active' ? 'mengaktifkan kembali' : 'menonaktifkan';
   if (!deviceId) return;
-  if (!confirm(`${status === 'active' ? 'Aktifkan kembali' : 'Nonaktifkan'} perangkat ini?\n\n`
+  if (!(await confirmDialog(`${status === 'active' ? 'Aktifkan kembali' : 'Nonaktifkan'} perangkat ini?\n\n`
     + (status === 'active'
       ? 'Perangkat ini boleh memakai lisensi akun lagi.'
-      : 'Perangkat ini tidak bisa memakai lisensi akun lagi sampai diaktifkan ulang di sini atau login ulang dari perangkat itu.'))) return;
+      : 'Perangkat ini tidak bisa memakai lisensi akun lagi sampai diaktifkan ulang di sini atau login ulang dari perangkat itu.')))) return;
   try {
     const res = await supabaseFetch(`/rest/v1/license_devices?id=eq.${encodeURIComponent(deviceId)}`, {
       method: 'PATCH',
@@ -1606,11 +1670,11 @@ async function syncLicenseOutlet(licenseId, accountOutlet) {
   const a = accounts.find((x) => x.key === pageAccountKey);
   const l = a && a.licenses.find((x) => x.id === licenseId);
   if (!l || !accountOutlet) return;
-  if (!confirm('Samakan outlet lisensi ini dengan outlet akun?\n\n'
+  if (!(await confirmDialog('Samakan outlet lisensi ini dengan outlet akun?\n\n'
     + 'Outlet lisensi : ' + (l.outlet_ref || '—') + '\n'
     + 'Outlet akun    : ' + accountOutlet + '\n\n'
     + 'Setelah disamakan, app klien bisa menemukan lisensi ini. Sebelumnya app '
-    + 'membalas "Belum ada lisensi aktif" walau lisensinya aktif.')) return;
+    + 'membalas "Belum ada lisensi aktif" walau lisensinya aktif.'))) return;
   try {
     const res = await supabaseFetch(`/rest/v1/licenses?id=eq.${encodeURIComponent(licenseId)}`, {
       method: 'PATCH',
@@ -1978,7 +2042,7 @@ window.adjustTxQuota = async function (id, delta) {
 window.resetTxUsage = async function (id) {
   const c = clients.find((x) => x.id === id);
   if (!c) return;
-  if (!confirm('Reset penghitung transaksi bulan ini ke 0 untuk klien ini?')) return;
+  if (!(await confirmDialog('Reset penghitung transaksi bulan ini ke 0 untuk klien ini?'))) return;
   try {
     const res = await supabaseFetch(`/rest/v1/clients?id=eq.${encodeURIComponent(id)}`, {
       method: 'PATCH',

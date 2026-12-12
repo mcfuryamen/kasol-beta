@@ -20,6 +20,7 @@
 import { STATE } from './app-state.js';
 import { formatRupiah, formatDate, escapeHtml } from './utils.js';
 import { showToast } from './toast.js';
+import { confirmDialog } from './dialog.js';
 import { supabaseFetch } from './api.js';
 import { icon } from './icons.js';
 
@@ -539,7 +540,7 @@ window.toggleCodeStatus = async function (viewIdx) {
   const c = codeView[viewIdx];
   if (!c) return;
   const next = codeStatus(c) === 'aktif' ? 'dibatalkan' : 'aktif';
-  if (next === 'dibatalkan' && !confirm('Batalkan kode ' + c.code + '? Pemegang tidak bisa memakainya lagi.')) return;
+  if (next === 'dibatalkan' && !(await confirmDialog('Batalkan kode ' + c.code + '? Pemegang tidak bisa memakainya lagi.'))) return;
   try {
     const res = await supabaseFetch('/rest/v1/license_codes?id=eq.' + c.id, {
       method: 'PATCH',

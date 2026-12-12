@@ -185,6 +185,9 @@ export default async function handler(req, res) {
     // RPC Postgres — dicek TERLEBIH DAHULU, karena prefix '/rest/v1/' juga
     // akan cocok dengan '/rest/v1/rpc/...' (nama tabelnya jadi 'rpc').
     const fn = path.slice('/rest/v1/rpc/'.length).split('?')[0].split('/')[0];
+    if (String(method).toUpperCase() !== 'POST') {
+      return res.status(403).json({ error: 'forbidden_method' });
+    }
     if (!ALLOWED_RPCS.has(fn)) {
       return res.status(403).json({ error: 'forbidden_rpc', fn });
     }
@@ -193,11 +196,25 @@ export default async function handler(req, res) {
     if (!ALLOWED_REST_TABLES.has(table)) {
       return res.status(403).json({ error: 'forbidden_table', table });
     }
-    if ((table === 'masjid_sites' || table === 'masjid_website') && !['GET', 'HEAD'].includes(String(method).toUpperCase())) {
+    const m = String(method).toUpperCase();
+    if (!['GET', 'HEAD', 'POST', 'PATCH', 'DELETE'].includes(m)) {
+      return res.status(403).json({ error: 'forbidden_method', method: m });
+    }
+    // Tabel/view yang di UI hanya dibaca — tulis ditolak di proxy.
+    const READ_ONLY = new Set(['masjid_sites', 'masjid_website', 'crm_contacts', 'code_redemptions', 'referral_wallets', 'payout_requests']);
+    if (READ_ONLY.has(table) && !['GET', 'HEAD'].includes(m)) {
       return res.status(403).json({ error: 'read_only_table', table });
+    }
+    // DELETE hanya untuk tabel yang memang punya aksi hapus di UI.
+    const DELETE_ALLOWED = new Set(['social_posts', 'products', 'ide_bisnis_promos', 'content_materials', 'outreach_contacts', 'license_codes', 'agent_tasks', 'agent_outputs']);
+    if (m === 'DELETE' && !DELETE_ALLOWED.has(table)) {
+      return res.status(403).json({ error: 'delete_not_allowed', table });
     }
   } else if (path.startsWith('/functions/v1/')) {
     const fn = path.slice('/functions/v1/'.length).split('?')[0].split('/')[0];
+    if (String(method).toUpperCase() !== 'POST') {
+      return res.status(403).json({ error: 'forbidden_method' });
+    }
     if (!ALLOWED_FUNCTIONS.has(fn)) {
       return res.status(403).json({ error: 'forbidden_function', fn });
     }
@@ -218,7 +235,7 @@ export default async function handler(req, res) {
     const upstream = await fetch(target, {
       method,
       headers: {
-        ...(headers || {}),
+        ...(headers && headers.Prefer ? { Prefer: String(headers.Prefer).slice(0, 200) } : {}),
         'apikey': svc,
         'Authorization': 'Bearer ' + svc,
         ...(hasBody ? { 'Content-Type': 'application/json' } : {})

@@ -7,10 +7,12 @@
 import { STATE, subscribe, setState } from './app-state.js';
 import { formatRupiah, escapeHtml } from './utils.js';
 import { showToast } from './toast.js';
+import { confirmDialog } from './dialog.js';
 import { supabaseFetch, supabaseStorageSign } from './api.js';
 import { updateSidebarBadges } from './navigation.js';
 import { icon, appIcon } from './icons.js';
 import { initCodesTab, refreshCodesUI, getCodesCount, getCodesLine, renderProductCodeSummary } from './codes.js';
+import { openKopiCms } from './kopi-cms.js';
 
 let catalogGrid = null;
 let catalogEmpty = null;
@@ -123,10 +125,11 @@ function maxUsersLabel(n) {
  * sejajar produk software lain (tab Software). Daftar blueprint, editor
  * harga/status, pesanan masuk & verifikasi pembayaran berada DI DALAM
  * detail produk "Ide Bisnis" ini — bukan kartu/panel terpisah di luar
- * daftar produk. Bila baris products Ide Bisnis belum tersimpan di
- * produksi, baris produknya ditampilkan dari definisi lokal di bawah ini
- * (tanpa menulis produksi dan tanpa harga karangan); nobi menyimpannya
- * menjadi baris products dari tombol Simpan di detail produk. */
+ * daftar produk. Produk ini hanya tampil dan terhitung bila barisnya
+ * benar-benar ada di tabel products Supabase: tidak ada baris sintetis/
+ * seed lokal yang ditampilkan atau dihitung sebagai data (badge katalog
+ * pernah menunjukkan 1 padahal Supabase belum tersambung, 2026-12-11).
+ * Definisi lokal di bawah hanya template form detail produk. */
 const IDE_PRODUCT_APP_TYPE = 'idebisnis';
 function isIdeProduct(app) {
   return !!app && (app.appType === IDE_PRODUCT_APP_TYPE || app.kodeProduk === 'IDB');
@@ -145,16 +148,16 @@ function ideProductApp() {
     isIdeProduct: true, ideSynthetic: true
   };
 }
-/* Daftar produk tab Software selalu memuat produk Ide Bisnis tepat satu:
-   baris products aslinya bila sudah tersimpan, definisi lokal bila belum. */
+/* Daftar produk tab Software = baris products dari Supabase apa adanya.
+   Baris Ide Bisnis ditandai bila ada; bila belum ada/datanya belum masuk,
+   tidak ada produk karangan yang ditambahkan — daftar dan badge jujur
+   kosong sampai data Supabase masuk. */
 function catalogAppsWithIde() {
-  const apps = (STATE.catalog || []).map((a) => (isIdeProduct(a) ? { ...a, isIdeProduct: true, ideSynthetic: false } : a));
-  if (!apps.some(isIdeProduct)) apps.push(ideProductApp());
-  return apps;
+  return (STATE.catalog || []).map((a) => (isIdeProduct(a) ? { ...a, isIdeProduct: true, ideSynthetic: false } : a));
 }
 function ideProductSummaryLabel() {
   const tampil = ideItems.filter((x) => x.status === 'tampil').length;
-  return `${ideItems.length || 6} blueprint · ${tampil} tampil`;
+  return `${ideItems.length} blueprint · ${tampil} tampil`;
 }
 
 /**
@@ -172,7 +175,7 @@ export async function initCatalog() {
   setState('catalog', products);
 
     // Update sidebar badge count
-    updateSidebarBadges({ catalog: products.length + (products.some(isIdeProduct) ? 0 : 1) });
+    updateSidebarBadges({ catalog: products.length });
 
   // Subscribe to catalog changes
   subscribe('catalog', renderCatalog);
@@ -193,10 +196,16 @@ export async function initCatalog() {
 }
 
 window.refreshCatalog = async function () {
-  const products = await fetchProductsFromSupabase();
+  // Refresh katalog = tarik ulang SEMUA data katalog dari Supabase
+  // (produk, hardware, layanan, blueprint + promo + pesanan Ide Bisnis),
+  // bukan produk saja — biar yang tampil selalu sama dengan database.
+  const [products] = await Promise.all([
+    fetchProductsFromSupabase(), loadHw(), loadSvc(), loadIde()
+  ]);
   if (!catalogGrid) return;
   setState('catalog', products);
-  updateSidebarBadges({ catalog: products.length + (products.some(isIdeProduct) ? 0 : 1) });
+  updateSidebarBadges({ catalog: products.length });
+  renderCatalog();
   showToast('Katalog diperbarui', 2000, 'success');
 };
 
@@ -705,7 +714,7 @@ window.saveCatalogApp = async function(idx = null) {
       '• Mengosongkan → tanpa batas, berapa pun pegawai boleh ditambahkan.\n' +
       '• Akun yang lisensinya belum aktif tetap hanya 1 orang (pemilik), berapa pun angkanya.\n\n' +
       'Lanjutkan simpan?';
-    if (!window.confirm(pesan)) {
+    if (!(await confirmDialog(pesan))) {
       // Pulihkan HANYA field batas supaya tidak tersimpan tanpa sengaja pada
       // percobaan simpan berikutnya; edit field lain tetap utuh di form.
       const inp = document.getElementById('catMaxUsers');
@@ -794,7 +803,7 @@ window.saveCatalogApp = async function(idx = null) {
  * Delete catalog app → Supabase
  */
 window.deleteCatalogApp = async function(idx) {
-  if (!confirm('Hapus aplikasi ini dari katalog?')) return;
+  if (!(await confirmDialog('Hapus aplikasi ini dari katalog?'))) return;
 
   const apps = STATE.catalog || [];
   if (!apps[idx]) return;
@@ -1117,7 +1126,7 @@ window.saveHw = async function (idx = null) {
 window.deleteHw = async function (idx) {
   const p = hwItems[idx];
   if (!p) return;
-  if (!confirm(`Hapus produk hardware "${p.name}"? Halaman /hardware akan berubah setelah deploy ulang.`)) return;
+  if (!(await confirmDialog(`Hapus produk hardware "${p.name}"? Halaman /hardware akan berubah setelah deploy ulang.`))) return;
   const snapshot = [...hwItems];
   hwItems.splice(idx, 1);
   renderHw();
@@ -1282,7 +1291,7 @@ window.saveSvc = async function (idx = null) {
 window.deleteSvc = async function (idx) {
   const s = svcItems[idx];
   if (!s) return;
-  if (!confirm(`Hapus layanan "${s.title}"? Section Jasa Digital akan berubah setelah deploy ulang.`)) return;
+  if (!(await confirmDialog(`Hapus layanan "${s.title}"? Section Jasa Digital akan berubah setelah deploy ulang.`))) return;
   const snapshot = [...svcItems];
   svcItems.splice(idx, 1);
   renderSvc();
@@ -1404,6 +1413,11 @@ async function loadIde() {
   }
   renderIde();
   renderTabCounts();
+  // Daftar produk dirender sebelum data blueprint selesai dimuat, jadi
+  // ringkasan baris Ide Bisnis ("6 blueprint · N tampil") masih basi
+  // (0 tampil) walau database bilang tampil. Render ulang daftarnya
+  // sekarang agar labelnya sama persis dengan Supabase.
+  if (catalogGrid) renderCatalog();
   loadIdePromos();
   loadIdeOrders();
 }
@@ -1439,7 +1453,7 @@ function renderIde() {
       <td>${s.chapterCount} bab</td>
       <td class="ct-price">${escapeHtml(idePriceSummary(s))}</td>
       <td>${ideStatusChip(s)}</td>
-      <td class="ct-actions"><button type="button" class="btn btn-outline btn-sm" onclick="event.stopPropagation(); openIdePage(${i})" aria-label="Edit ${escapeHtml(s.name)}" title="Edit">${icon('pencil', 14)}</button></td>
+      <td class="ct-actions">${s.key === 'IB-KOPI-GEROBAKAN' ? `<button type="button" class="btn btn-outline btn-sm" onclick="event.stopPropagation(); openKopiCmsPage()" aria-label="CMS konten ${escapeHtml(s.name)}" title="CMS konten">CMS</button> ` : ''}<button type="button" class="btn btn-outline btn-sm" onclick="event.stopPropagation(); openIdePage(${i})" aria-label="Edit ${escapeHtml(s.name)}" title="Edit">${icon('pencil', 14)}</button></td>
     </tr>`).join('');
   tbody.querySelectorAll('tr').forEach((tr) => tr.addEventListener('click', () => openIdePage(parseInt(tr.dataset.idx))));
   grid.innerHTML = ideItems.map((s, i) => `
@@ -1447,7 +1461,7 @@ function renderIde() {
       <div class="oc-ava">💡</div>
       <div class="oc-main"><div class="oc-name">${escapeHtml(s.name)}</div>
       <div class="oc-sub">${escapeHtml(s.key)} · bundle ${escapeHtml(s.bundleApp)} sekali bayar seumur hidup · ${s.chapterCount} bab · ${escapeHtml(idePriceSummary(s))}</div></div>
-      <div class="oc-side">${ideStatusChip(s)}</div>
+      <div class="oc-side">${ideStatusChip(s)}${s.key === 'IB-KOPI-GEROBAKAN' ? ` <button type="button" class="btn btn-outline btn-sm" onclick="event.stopPropagation(); openKopiCmsPage()">CMS</button>` : ''}</div>
     </div>`).join('');
   grid.querySelectorAll('.oc-row').forEach((card) => card.addEventListener('click', () => openIdePage(parseInt(card.dataset.idx))));
 }
@@ -1657,6 +1671,8 @@ window.openIdeProductPage = function () {
       <div id="ideEditor" hidden></div>
     </div>
 
+    <div class="cd-sec" id="ideCmsWrap" hidden></div>
+
     <div class="cd-sec" id="idePromosWrap">
       <div class="cd-sec-t">Kode promo</div>
       <small class="field-hint">Kode promo checkout web Ide Bisnis dikelola di dalam produk ini. Validasi dan hitung diskon dilakukan server saat checkout; kode nonaktif, kedaluwarsa, di luar cakupan, atau kuotanya habis ditolak generik.</small>
@@ -1694,6 +1710,16 @@ window.openIdeProductPage = function () {
 /* Simpan identitas produk Ide Bisnis sebagai baris products (hanya saat
    nobi menekan tombolnya). Harga produk tidak dikirim/dikarang: harga
    jualan adalah harga paket per blueprint di koleksi katalog. */
+/* CMS konten Kopi Gerobakan: dibuka dari tombol CMS di baris blueprint
+   Kopi, tampil di dalam produk Ide Bisnis ini juga. */
+window.openKopiCmsPage = function () {
+  const wrap = document.getElementById('ideCmsWrap');
+  if (!wrap) { openIdeProductPage(); requestAnimationFrame(() => window.openKopiCmsPage()); return; }
+  wrap.hidden = false;
+  openKopiCms(wrap, () => { wrap.hidden = true; wrap.innerHTML = ''; });
+  wrap.scrollIntoView({ behavior: 'smooth', block: 'start' });
+};
+
 window.saveIdeProduct = async function () {
   const app = ideProductApp();
   const name = document.getElementById('ideProdName')?.value.trim() || 'Ide Bisnis';
@@ -1729,7 +1755,7 @@ window.saveIdeProduct = async function () {
     }
     const products = await fetchProductsFromSupabase();
     setState('catalog', products);
-    updateSidebarBadges({ catalog: products.length + (products.some(isIdeProduct) ? 0 : 1) });
+    updateSidebarBadges({ catalog: products.length });
     showToast('Produk Ide Bisnis tersimpan di katalog Control', 2500, 'success');
     openIdeProductPage();
   } catch (e) {
@@ -2188,12 +2214,21 @@ window.ideOrderProof = async function (idx, btn) {
   const o = ideOrders[idx];
   if (!o || !o.proof_path) return;
   const label = btn.textContent;
+  // Buka tab SEKARANG, selagi masih dalam gestur klik: window.open sesudah
+  // await fetch signed URL diblokir popup blocker browser (terutama Safari/
+  // HP), jadi foto bukti tidak pernah tampil walau signed URL-nya valid.
+  const win = window.open('', '_blank');
+  if (win) {
+    try { win.document.write('<!doctype html><title>Bukti bayar</title><p style="font-family:sans-serif">Membuka bukti bayar…</p>'); } catch (e) { /* abaikan */ }
+  }
   btn.disabled = true; btn.textContent = 'Membuka…';
   try {
     const signed = await supabaseStorageSign('bukti', o.proof_path, '', o.id);
     if (!signed.ok || !signed.data?.url) throw new Error('Gagal membuat link bukti');
-    window.open(signed.data.url, '_blank', 'noopener');
+    if (win) { win.opener = null; win.location.replace(signed.data.url); }
+    else window.location.assign(signed.data.url);
   } catch (e) {
+    if (win) win.close();
     showToast(e.message || 'Foto bukti tidak dapat dibuka', 2500, 'error');
   } finally {
     btn.disabled = false; btn.textContent = label;

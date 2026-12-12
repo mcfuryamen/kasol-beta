@@ -104,7 +104,7 @@ export function initNavigation({ processInitialHash = true } = {}) {
   subscribe('isLoading', (loading) => {
     const syncStatus = document.getElementById('syncStatus');
     if (syncStatus) {
-      syncStatus.textContent = loading ? 'Memuat data…' : `Tersinkron • ${new Date().toLocaleTimeString('id-ID')}`;
+      syncStatus.textContent = loading ? 'Memuat data…' : `Siap • ${new Date().toLocaleTimeString('id-ID')}`;
     }
   });
 

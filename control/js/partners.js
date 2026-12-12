@@ -25,6 +25,7 @@
 
 import { escapeHtml, formatDate, formatRupiah } from './utils.js';
 import { showToast } from './toast.js';
+import { confirmDialog } from './dialog.js';
 import { supabaseFetch } from './api.js';
 
 let partners = [];
@@ -413,7 +414,7 @@ window.partnerSetStatus = async function (partnerId, action) {
     reject: `Tolak ${p.nama}? Token portal-nya dicabut.`,
     suspend: `Suspend ${p.nama}? Kode referral-nya ikut dibatalkan.`,
   };
-  if (!confirm(labels[action] || action)) return;
+  if (!(await confirmDialog(labels[action] || action))) return;
 
   try {
     const result = await callRpc('partner_approve', { p_partner_id: partnerId, p_action: action, p_note: note });
@@ -436,7 +437,7 @@ window.partnerSetStatus = async function (partnerId, action) {
 window.partnerIssueToken = async function (partnerId) {
   const p = partners.find((x) => x.id === partnerId);
   if (!p) return;
-  const days = confirm('Terbitkan token portal 30 hari? (Cancel = 365 hari)') ? 30 : 365;
+  const days = (await confirmDialog('Terbitkan token portal berapa lama?', { confirmText: '30 hari', cancelText: '365 hari' })) ? 30 : 365;
   try {
     const result = await callRpc('partner_issue_token', { p_partner_id: partnerId, p_days: days });
     if (!result?.ok) throw new Error(result?.reason || 'Gagal terbitkan token');
@@ -449,7 +450,7 @@ window.partnerIssueToken = async function (partnerId) {
 };
 
 window.partnerResolvePending = async function () {
-  if (!confirm('Lepas poin pending yang sudah lewat siklus payout? Dijalankan juga otomatis oleh cron.')) return;
+  if (!(await confirmDialog('Lepas poin pending yang sudah lewat siklus payout? Dijalankan juga otomatis oleh cron.'))) return;
   try {
     const result = await callRpc('referral_resolve_pending', {});
     const n = typeof result === 'object' && result !== null
