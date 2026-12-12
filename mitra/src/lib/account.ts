@@ -666,3 +666,14 @@ export async function appLinks(): Promise<Record<string, string>> {
     return {};
   }
 }
+export interface IdeReferral { code:string; sales:number; tierPct:number; nextTierAt:number|null; feeTotal:number; feeReady:number; payoutMin:number; orders:Array<{blueprint:string;amount:number;fee:number;tierPct:number;saleNo:number;readyAt:string;paidAt:string}> }
+export async function ideReferral(): Promise<IdeReferral|null> {
+  const sb = accountClient(); if (!sb) return null;
+  const { data, error } = await sb.rpc('account_my_ide_referral');
+  if (error || !data || (data as {ok?:boolean}).ok === false) return null;
+  const d = data as Record<string, unknown>;
+  return { code:String(d.code||''), sales:Number(d.sales||0), tierPct:Number(d.tier_pct||8),
+    nextTierAt: d.next_tier_at==null?null:Number(d.next_tier_at), feeTotal:Number(d.fee_total||0),
+    feeReady:Number(d.fee_ready||0), payoutMin:Number(d.payout_min||100000),
+    orders: Array.isArray(d.orders)?(d.orders as Array<Record<string,unknown>>).map(o=>({blueprint:String(o.blueprint||''),amount:Number(o.amount||0),fee:Number(o.fee||0),tierPct:Number(o.tier_pct||0),saleNo:Number(o.sale_no||0),readyAt:String(o.ready_at||''),paidAt:String(o.paid_at||'')})):[] };
+}

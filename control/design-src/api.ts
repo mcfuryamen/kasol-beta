@@ -150,7 +150,7 @@ const TABLES: { name: string; label: string; select: string; limit: number }[] =
   { name: "outreach_contacts", label: "Outreach", limit: 1000, select: "id,nama,alamat,kategori,nomor_wa,status,catatan,sent_count,last_contact_at,source,created_at,updated_at" },
   { name: "outreach_whatsapp_messages", label: "Riwayat WA outreach", limit: 200, select: "id,outreach_contact_id,phone_e164,message_text,source,opened_whatsapp,created_at" },
   { name: "masjid_sites", label: "Situs masjid", limit: 200, select: "id,outlet_ref,slug,nama,status,created_at,updated_at" },
-  { name: "ide_bisnis_orders", label: "Pesanan Ide Bisnis", limit: 200, select: "id,created_at,updated_at,global_identity_id,buyer_name,buyer_wa,blueprint_key,blueprint_slug,package_key,bundle_app,amount,payment_method,referral_code,note,status,proof_uploaded_at,verified_at,promo_code,promo_discount,amount_before_discount" },
+  { name: "ide_bisnis_orders", label: "Pesanan Ide Bisnis", limit: 200, select: "id,created_at,updated_at,global_identity_id,buyer_name,buyer_wa,blueprint_key,blueprint_slug,package_key,bundle_app,amount,payment_method,referral_code,note,status,proof_uploaded_at,verified_at,promo_code,promo_discount,amount_before_discount,referral_fee,referral_tier_pct,referral_sale_no,referral_ready_at,referral_paid_at" },
   { name: "ide_bisnis_promos", label: "Promo Ide Bisnis", limit: 200, select: "id,code,description,discount_type,discount_value,max_discount,min_amount,starts_at,ends_at,quota,per_account_limit,used_count,active,blueprint_keys,package_keys,created_at,updated_at" },
   { name: "ide_bisnis_cms_documents", label: "CMS blueprint", limit: 100, select: "id,slug,title,status,meta,created_at,updated_at" },
   { name: "agent_tasks", label: "Tugas Agent AI", limit: 200, select: "id,agent,tipe,status,priority,attempts,max_attempts,last_error,claimed_at,finished_at,created_at,updated_at" },
@@ -316,13 +316,13 @@ const ENTITY_TABLE: Record<string, string> = {
   helpArticle: "help_articles",
 };
 
-const READ_ONLY_ENTITIES = new Set(["contact", "payout"]);
+const READ_ONLY_ENTITIES = new Set(["payout"]);
 const DELETE_ENTITIES = new Set([
   "product", "hardware", "service", "promo", "outreach", "code",
   "agentDraft", "agentTask", "material", "employee", "jobOpening",
   "candidate", "inboxMessage", "socialPost", "finance", "hardwareStock",
   "hardwareUnit", "serviceSchedule", "serviceBooking", "notification",
-  "syncStatus", "helpArticle",
+  "syncStatus", "helpArticle", "contact",
 ]);
 
 const DROP_KEYS = new Set([
@@ -443,11 +443,167 @@ async function saveSiteArray(key: string, externalId: string, item: Row | null):
   }
 }
 
+
+/* ---------- CRUD Klien & Mitra (hybrid) ----------
+   Daftar membaca view crm_contacts (gabungan clients + referral_partners).
+   Tulis selalu ke tabel sumbernya lewat proxy login admin; hapus = arsip
+   (clients.status='arsip', referral_partners.status='nonaktif') supaya
+   lisensi, pesanan, dompet, dan riwayat yang berelasi tidak ikut hilang. */
+const digitsOf = (v: unknown) => String(v ?? "").replace(/\D/g, "");
+const randCode = (prefix: string) =>
+  `${prefix}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
+
+async function findContact(identityKey: string): Promise<Row | null> {
+  if (!identityKey) return null;
+  const found = await getRows(
+    `/rest/v1/crm_contacts?select=identity_key,nama,wa,kinds,client_id,partner_id,status_klien,status_mitra,global_identity_id&identity_key=eq.${encodeURIComponent(identityKey)}&limit=1`,
+  );
+  return found[0] ?? null;
+}
+
+async function saveContact(args: CrudArgs): Promise<{ ok: true; externalId: string; updatedAt: string }> {
+  const input = args.data;
+  const nama = String(input.nama ?? "").trim();
+  const wa = String(input.wa ?? "").trim();
+  const waDigits = digitsOf(wa);
+  const kinds = Array.isArray(input.kinds) ? input.kinds.map(String) : [];
+  if (!nama) throw new Error("Nama kontak wajib diisi.");
+  if (waDigits.length < 9) throw new Error("Nomor WhatsApp belum valid.");
+  if (!kinds.includes("klien") && !kinds.includes("mitra")) {
+    throw new Error("Pilih minimal satu peran: Klien atau Mitra.");
+  }
+  const kota = String(input.kota ?? "").trim() || null;
+  const provinsi = String(input.provinsi ?? "").trim() || null;
+  const appTypes = Array.isArray(input.app_types) ? input.app_types.map(String).filter(Boolean) : [];
+  const statusKlien = ["baru", "aktif", "arsip", "batal"].includes(String(input.status_klien))
+    ? String(input.status_klien) : "baru";
+  const statusMitra = ["pending", "aktif", "ditolak", "nonaktif", "suspend"].includes(String(input.status_mitra))
+    ? String(input.status_mitra) : "aktif";
+  const tier = ["bronze", "silver", "gold"].includes(String(input.tier_mitra))
+    ? String(input.tier_mitra) : "bronze";
+
+  // Baris sumber yang sudah ada (edit) — dari data form atau identity_key.
+  let clientId = String(input.client_id ?? "") || null;
+  let partnerId = String(input.partner_id ?? "") || null;
+  const isEdit = Boolean(clientId || partnerId);
+  if (!isEdit && args.externalId && !args.externalId.startsWith("contact-")) {
+    const existing = await findContact(args.externalId);
+    if (existing) {
+      clientId = String(existing.client_id ?? "") || null;
+      partnerId = String(existing.partner_id ?? "") || null;
+    }
+  }
+  if (!clientId && !partnerId) {
+    // Tambah baru: cegah duplikat orang yang sama (WA sama).
+    const all = await getRows(
+      "/rest/v1/crm_contacts?select=identity_key,nama,wa&limit=1000",
+    );
+    const dup = all.find((c) => digitsOf(c.wa).endsWith(waDigits.slice(-9)));
+    if (dup) {
+      throw new Error(`Nomor WhatsApp ini sudah tercatat sebagai ${String(dup.nama ?? "kontak lain")}. Ubah dari daftar, jangan tambah duplikat.`);
+    }
+  }
+
+  const done: string[] = [];
+  try {
+    if (kinds.includes("klien")) {
+      if (clientId) {
+        await rest("PATCH", `/rest/v1/clients?id=eq.${encodeURIComponent(clientId)}`, {
+          nama_pemilik: nama, no_whatsapp: wa, kabkota: kota, provinsi,
+          status: statusKlien,
+          ...(appTypes[0] ? { app_type: appTypes[0] } : {}),
+        });
+      } else {
+        const out = (await rest("POST", "/rest/v1/clients", [{
+          unit_id: randCode("CRM"), device_code: randCode("CRM"),
+          app_type: appTypes[0] ?? "kaki5",
+          nama_usaha: nama, nama_pemilik: nama, no_whatsapp: wa,
+          kabkota: kota, provinsi, status: statusKlien, source: "control-manual",
+        }], { Prefer: "return=representation" })) as Row[];
+        clientId = String(out[0]?.id ?? "") || null;
+        if (!clientId) throw new Error("Baris klien tidak terbuat di Supabase.");
+      }
+      done.push("klien");
+    } else if (clientId) {
+      // Peran klien dilepas: arsipkan, jangan hapus baris berelasi.
+      await rest("PATCH", `/rest/v1/clients?id=eq.${encodeURIComponent(clientId)}`, { status: "arsip" });
+      done.push("arsip klien");
+    }
+
+    if (kinds.includes("mitra")) {
+      const kode = String(input.kode_referral ?? "").trim().toUpperCase();
+      if (partnerId) {
+        await rest("PATCH", `/rest/v1/referral_partners?id=eq.${encodeURIComponent(partnerId)}`, {
+          nama, no_whatsapp: wa, kota, provinsi, status: statusMitra, tier,
+          ...(kode ? { code: kode } : {}),
+          ...(clientId ? { client_id: clientId } : {}),
+        });
+      } else {
+        const out = (await rest("POST", "/rest/v1/referral_partners", [{
+          code: kode || randCode("MKS"), nama, no_whatsapp: wa, kota, provinsi,
+          status: statusMitra, tier, registered_via: "control",
+          client_id: clientId,
+          ...(statusMitra === "aktif" ? { approved_at: new Date().toISOString(), approved_by: "control" } : {}),
+        }], { Prefer: "return=representation" })) as Row[];
+        partnerId = String(out[0]?.id ?? "") || null;
+        if (!partnerId) throw new Error("Baris mitra tidak terbuat di Supabase.");
+        const wallets = await getRows(
+          `/rest/v1/referral_wallets?select=id&partner_id=eq.${encodeURIComponent(partnerId)}&limit=1`,
+        );
+        if (!wallets.length) {
+          await rest("POST", "/rest/v1/referral_wallets", [{ partner_id: partnerId, app_type: "kaki5" }]);
+        }
+      }
+      done.push("mitra");
+    } else if (partnerId) {
+      await rest("PATCH", `/rest/v1/referral_partners?id=eq.${encodeURIComponent(partnerId)}`, { status: "nonaktif" });
+      done.push("nonaktifkan mitra");
+    }
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : "Gagal menyimpan kontak.";
+    throw new Error(done.length
+      ? `Sebagian tersimpan (${done.join(", ")}), sisanya gagal: ${msg}`
+      : msg);
+  }
+
+  // Baca kembali dari view gabungan untuk membuktikan tulisan masuk.
+  const identityKey = String(input.global_identity_id ?? "") || `wa:${waDigits}`;
+  const check = await findContact(identityKey)
+    ?? (await getRows("/rest/v1/crm_contacts?select=identity_key,wa&limit=1000"))
+      .find((c) => digitsOf(c.wa).endsWith(waDigits.slice(-9))) ?? null;
+  if (!check) throw new Error("Kontak tersimpan tetapi belum terbaca kembali. Muat ulang daftar untuk memeriksa.");
+  return { ok: true, externalId: String(check.identity_key ?? identityKey), updatedAt: new Date().toISOString() };
+}
+
+async function archiveContact(identityKey: string) {
+  const contact = await findContact(identityKey);
+  if (!contact) throw new Error("Kontak tidak ditemukan di daftar klien & mitra.");
+  const gid = String(contact.global_identity_id ?? "");
+  if (gid) {
+    await rest("PATCH", `/rest/v1/clients?global_identity_id=eq.${encodeURIComponent(gid)}`, { status: "arsip" });
+  } else if (contact.client_id) {
+    await rest("PATCH", `/rest/v1/clients?id=eq.${encodeURIComponent(String(contact.client_id))}`, { status: "arsip" });
+  }
+  if (contact.partner_id) {
+    await rest("PATCH", `/rest/v1/referral_partners?id=eq.${encodeURIComponent(String(contact.partner_id))}`, { status: "nonaktif" });
+  }
+  const check = await findContact(identityKey);
+  const kinds = Array.isArray(check?.kinds) ? check.kinds.map(String) : [];
+  if (kinds.includes("klien") && check?.status_klien !== "arsip") {
+    throw new Error("Arsip klien belum terkonfirmasi terbaca kembali.");
+  }
+  if (kinds.includes("mitra") && check?.status_mitra !== "nonaktif") {
+    throw new Error("Nonaktifkan mitra belum terkonfirmasi terbaca kembali.");
+  }
+  return { ok: true as const, externalId: identityKey };
+}
+
 async function saveCrudRecord(args: CrudArgs): Promise<{ ok: true; externalId: string; updatedAt: string }> {
   const { entity, externalId } = args;
   if (READ_ONLY_ENTITIES.has(entity)) {
     throw new Error("Data ini dikelola dari sumber aslinya dan tidak diubah dari sini.");
   }
+  if (entity === "contact") return saveContact(args);
   const data = cleanData(entity, args.data);
   if (entity === "hardware" || entity === "service") {
     await saveSiteArray(entity === "hardware" ? "hardware" : "services", externalId, data);
@@ -481,6 +637,7 @@ async function deleteCrudRecord(args: { entity: string; externalId: string; orig
   if (!DELETE_ENTITIES.has(entity)) {
     throw new Error("Data ini tidak dihapus dari Control demi menjaga riwayat.");
   }
+  if (entity === "contact") return archiveContact(externalId);
   if (entity === "hardware" || entity === "service") {
     await saveSiteArray(entity === "hardware" ? "hardware" : "services", externalId, null);
     return { ok: true as const, externalId };

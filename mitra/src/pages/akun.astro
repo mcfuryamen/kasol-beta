@@ -244,6 +244,20 @@ const waAdmin = `https://wa.me/${site.whatsapp}?text=${encodeURIComponent('Halo,
           <button class="ak-btn ak-btn-primary" type="button" id="akBukaPayout" data-i18n="ak.btnRequestPayout">Ajukan Pencairan</button>
         </div>
 
+
+        <!-- Tier referral Ide Bisnis -->
+        <div class="ak-card">
+          <div class="ak-card-head"><h3>Tier Referral Ide Bisnis</h3><span class="ak-badge ak-badge-soft" id="akIdeTier">—</span></div>
+          <p class="ak-note ak-dim">Fee penjualan terverifikasi: 0–10 penjualan 8% · 11–50 penjualan 10% · 51+ penjualan 15%. Maksimal Rp300.000 per pesanan, naik tier berlaku pesanan berikutnya. Fee siap dicairkan sesudah verifikasi + masa refund, payout minimal Rp100.000. Kode sendiri tidak menghasilkan fee.</p>
+          <div class="ak-balance">
+            <div><span>Penjualan terverifikasi</span><strong id="akIdeSales">—</strong></div>
+            <div><span>Fee terkumpul</span><strong id="akIdeFeeTotal">—</strong></div>
+            <div><span>Siap payout</span><strong id="akIdeFeeReady">—</strong></div>
+          </div>
+          <p class="ak-note" id="akIdeProgress">—</p>
+          <div id="akIdeOrders"><p class="ak-note ak-dim">Belum ada penjualan referral Ide Bisnis.</p></div>
+        </div>
+
         <!-- Referral terakhir -->
         <div class="ak-card">
           <div class="ak-card-head"><h3 data-i18n="ak.refLastTitle">Referral Terakhir</h3></div>
@@ -615,7 +629,7 @@ const waAdmin = `https://wa.me/${site.whatsapp}?text=${encodeURIComponent('Halo,
   import {
     accountReady, sesiSekarang, masuk, daftar, keluar, profil, lisensiSaya, aplikasiSaya,
     gantiProfil, gantiPin, appLinks, ringkasan, riwayatReferral, riwayatPencairan,
-    ajukanPencairan, buatKodeAktivasi, keluarSemuaPerangkat, pastikanReferral,
+    ajukanPencairan, buatKodeAktivasi, keluarSemuaPerangkat, pastikanReferral, ideReferral,
     unggahFotoProfil, hapusFotoProfil,
     type ProfilAkun, type LisensiAkun, type RingkasanAkun, type AplikasiAkun,
   } from '../lib/account';
@@ -883,6 +897,19 @@ const waAdmin = `https://wa.me/${site.whatsapp}?text=${encodeURIComponent('Halo,
     set('akSaldoRupiah', r ? rupiah(r.rupiahBalance) : '—');
   }
 
+
+  function renderIdeReferral(r: Awaited<ReturnType<typeof ideReferral>>) {
+    const rp = (n:number)=>'Rp'+n.toLocaleString('id-ID');
+    if (!r) return;
+    set('akIdeTier', 'Tier ' + r.tierPct + '%');
+    set('akIdeSales', String(r.sales));
+    set('akIdeFeeTotal', rp(r.feeTotal));
+    set('akIdeFeeReady', rp(r.feeReady) + (r.feeReady >= r.payoutMin ? ' · bisa payout' : ' · min ' + rp(r.payoutMin)));
+    set('akIdeProgress', r.nextTierAt ? ('Progres tier: ' + r.sales + ' penjualan, tier berikutnya mulai penjualan ke-' + r.nextTierAt + '.') : 'Tier tertinggi 15% sudah tercapai.');
+    const host = $('akIdeOrders');
+    if (host && r.orders.length) host.innerHTML = r.orders.map(o =>
+      '<p class="ak-note">#' + o.saleNo + ' ' + o.blueprint + ' · ' + rp(o.amount) + ' · fee ' + o.tierPct + '% = <strong>' + rp(o.fee) + '</strong> · ' + (o.paidAt ? 'sudah cair' : 'siap ' + String(o.readyAt).slice(0,10)) + '</p>').join('');
+  }
   function renderReferral(list: Array<{ name: string; city: string; product: string; status: string; points: number; date: string }>) {
     const host = $('akRefList');
     if (!host) return;
@@ -980,7 +1007,7 @@ const waAdmin = `https://wa.me/${site.whatsapp}?text=${encodeURIComponent('Halo,
 
     // Setiap akun kini otomatis punya partner (Fase A3) → riwayat selalu dimuat.
     const [refs, payouts] = await Promise.all([riwayatReferral(5), riwayatPencairan()]);
-    renderReferral(refs);
+    renderReferral(refs); ideReferral().then(renderIdeReferral);
     renderPencairan(payouts);
   }
 
