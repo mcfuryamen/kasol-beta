@@ -191,7 +191,7 @@ export const EN: Record<string, string> = {
   'ak.fWa': 'WhatsApp Number',
   'ak.fPin': 'PIN',
   'ak.btnMasuk': 'Sign In',
-  'ak.fNama': 'Name',
+  'ak.fNama': 'Full name',
   'ak.fPin6': 'PIN (6 digits)',
   'ak.fPinUlang': 'Repeat PIN',
   'ak.btnCreate': 'Create Account',

@@ -3,10 +3,23 @@
    cookie sesi HttpOnly, token sesi hanya di memori, secret disamarkan
    server-side. CRUD menulis Supabase produksi, bukan simpan lokal. */
 
+import {
+  deleteContact as deleteContactWrite,
+  deleteOutreach as deleteOutreachWrite,
+  parseContactPeople,
+  pickContactName,
+  saveContact as saveContactWrite,
+  saveOutreach as saveOutreachWrite,
+  setContactArchived as setContactArchivedWrite,
+  type SaveContactInput,
+  type SaveOutreachInput,
+} from "./contact-write";
+
 export type Row = Record<string, unknown>;
 
 export type Bootstrap = {
   ok: boolean;
+  authRequired: boolean;
   projectRef: string;
   fetchedAt: string;
   tables: { name: string; label: string; ok: boolean; count: number; error: string | null }[];
@@ -16,67 +29,21 @@ export type Bootstrap = {
 /* ---------- sesi admin ---------- */
 let token = "";
 let tokenExpiresAt = 0;
-let loginPromise: Promise<void> | null = null;
 
-function showAdminLogin(): Promise<void> {
-  if (loginPromise) return loginPromise;
-  loginPromise = new Promise((resolve) => {
-    const overlay = document.createElement("div");
-    overlay.style.cssText =
-      "position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:rgba(10,12,17,.78);backdrop-filter:blur(6px);padding:20px";
-    overlay.innerHTML = `
-      <form style="background:var(--surface,#fff);color:var(--ink,#14161d);border-radius:20px;padding:28px;max-width:360px;width:100%;box-shadow:0 24px 60px rgba(0,0,0,.4);font-family:inherit">
-        <h2 style="margin:0 0 6px;font-size:20px">Control KasirSolo</h2>
-        <p style="margin:0 0 18px;opacity:.72;font-size:14px">Masuk dengan kata sandi admin.</p>
-        <input type="password" autocomplete="current-password" placeholder="Kata sandi admin" required
-          style="width:100%;box-sizing:border-box;padding:13px 14px;border:1px solid var(--line,#dde1ea);border-radius:12px;font-size:16px;margin-bottom:12px;background:transparent;color:inherit">
-        <p data-err style="display:none;color:#c62f3b;font-size:13px;margin:0 0 12px"></p>
-        <button type="submit" style="width:100%;padding:13px;border:0;border-radius:12px;background:linear-gradient(135deg,#ff8a3d,#f25c05);color:#fff;font-weight:700;font-size:15px;cursor:pointer">Masuk</button>
-      </form>`;
-    document.body.appendChild(overlay);
-    const form = overlay.querySelector("form") as HTMLFormElement;
-    const input = overlay.querySelector("input") as HTMLInputElement;
-    const err = overlay.querySelector("[data-err]") as HTMLElement;
-    input.focus();
-    form.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      err.style.display = "none";
-      try {
-        const r = await fetch("/api/login", {
-          method: "POST",
-          credentials: "same-origin",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ password: input.value }),
-        });
-        if (!r.ok) {
-          const b = (await r.json().catch(() => ({}))) as Row;
-          err.textContent =
-            b.error === "server_not_configured"
-              ? "Login admin belum dikonfigurasi di server."
-              : b.error === "too_many_attempts"
-                ? "Terlalu banyak percobaan. Coba lagi nanti."
-                : "Kata sandi salah.";
-          err.style.display = "block";
-          return;
-        }
-        overlay.remove();
-        loginPromise = null;
-        resolve();
-      } catch {
-        err.textContent = "Tidak bisa menghubungi server.";
-        err.style.display = "block";
-      }
-    });
-  });
-  return loginPromise;
+export class AuthRequiredError extends Error {
+  constructor() {
+    super("Masuk dulu dengan kata sandi admin.");
+    this.name = "AuthRequiredError";
+  }
 }
 
 async function refreshToken(force = false): Promise<void> {
   if (!force && token && Date.now() < tokenExpiresAt - 5 * 60_000) return;
-  let r = await fetch("/api/token", { credentials: "same-origin", cache: "no-store" });
+  const r = await fetch("/api/token", { credentials: "same-origin", cache: "no-store" });
   if (r.status === 401) {
-    await showAdminLogin();
-    r = await fetch("/api/token", { credentials: "same-origin", cache: "no-store" });
+    token = "";
+    tokenExpiresAt = 0;
+    throw new AuthRequiredError();
   }
   if (!r.ok) throw new Error(`Sesi admin belum bisa dibuat (HTTP ${r.status}).`);
   const data = (await r.json()) as Row;
@@ -85,12 +52,43 @@ async function refreshToken(force = false): Promise<void> {
   if (!token) throw new Error("Respons sesi admin tidak valid.");
 }
 
-export async function adminLogout(): Promise<void> {
+/** Masuk admin: kata sandi diteruskan ke /api/login, tidak disimpan.
+ *  Cookie sesi HttpOnly tersimpan di browser (30 hari) supaya refresh
+ *  tidak meminta kata sandi lagi. */
+async function controlLogin(args: { password: string }): Promise<{ ok: true }> {
+  const r = await fetch("/api/login", {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ password: args.password }),
+  });
+  if (!r.ok) {
+    const b = (await r.json().catch(() => ({}))) as Row;
+    throw new Error(
+      b.error === "server_not_configured"
+        ? "Login admin belum dikonfigurasi di server."
+        : b.error === "too_many_attempts"
+          ? "Terlalu banyak percobaan. Coba lagi nanti."
+          : "Kata sandi admin salah.",
+    );
+  }
+  token = "";
+  tokenExpiresAt = 0;
+  await refreshToken(true);
+  return { ok: true };
+}
+
+async function controlLogout(_args: Record<string, never>): Promise<{ ok: true }> {
   token = "";
   tokenExpiresAt = 0;
   try {
     await fetch("/api/logout", { method: "POST", credentials: "same-origin" });
   } catch { /* abaikan */ }
+  return { ok: true };
+}
+
+export async function adminLogout(): Promise<void> {
+  await controlLogout({});
   location.reload();
 }
 
@@ -113,6 +111,7 @@ async function rest(
   if (r.status === 401) {
     await refreshToken(true);
     r = await call();
+    if (r.status === 401) throw new AuthRequiredError();
   }
   const text = await r.text();
   let parsed: unknown = null;
@@ -251,8 +250,114 @@ function normalize(table: string, rowsIn: Row[]): Row[] {
   return rowsIn;
 }
 
+
+function normalizeContactNames(data: Record<string, Row[]>): void {
+  const contacts = data.crm_contacts ?? [];
+  if (contacts.length === 0) return;
+  const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+  const identityName = new Map<string, string>();
+  for (const g of data.global_identities ?? []) {
+    if (text(g.id) && text(g.display_name)) identityName.set(text(g.id), text(g.display_name));
+  }
+  const partnerById = new Map<string, Row>();
+  const partnerByIdentity = new Map<string, Row>();
+  for (const p of data.referral_partners ?? []) {
+    if (text(p.id)) partnerById.set(text(p.id), p);
+    if (text(p.global_identity_id) && !partnerByIdentity.has(text(p.global_identity_id))) {
+      partnerByIdentity.set(text(p.global_identity_id), p);
+    }
+  }
+  const clientById = new Map<string, Row>();
+  const clientsByIdentity = new Map<string, Row[]>();
+  for (const c of data.clients ?? []) {
+    if (text(c.id)) clientById.set(text(c.id), c);
+    const gid = text(c.global_identity_id);
+    if (gid) clientsByIdentity.set(gid, [...(clientsByIdentity.get(gid) ?? []), c]);
+  }
+  data.crm_contacts = contacts.map((contact) => {
+    const gid = text(contact.global_identity_id);
+    const partner =
+      partnerById.get(text(contact.partner_id)) ??
+      (gid ? partnerByIdentity.get(gid) : undefined);
+    const ownClients = [
+      ...(clientById.get(text(contact.client_id)) ? [clientById.get(text(contact.client_id)) as Row] : []),
+      ...(gid ? (clientsByIdentity.get(gid) ?? []) : []),
+    ];
+    const businessSet = new Set(
+      ownClients.map((c) => text(c.nama_usaha).toLowerCase()).filter(Boolean),
+    );
+    const ownerName =
+      ownClients
+        .map((c) => text(c.nama_pemilik))
+        .find((name) => name && !businessSet.has(name.toLowerCase())) ?? "";
+    return {
+      ...contact,
+      nama: pickContactName({
+        identityName: gid ? identityName.get(gid) : "",
+        partnerName: partner?.nama,
+        ownerName,
+        viewName: contact.nama,
+        businessNames: ownClients.map((c) => c.nama_usaha),
+      }),
+    };
+  });
+}
+
+function attachContactPeople(data: Record<string, Row[]>): void {
+  const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+  const stripNotes = (rows: Row[] | undefined) => {
+    const byId = new Map<string, ReturnType<typeof parseContactPeople>>();
+    if (!rows) return byId;
+    for (const row of rows) {
+      const parsed = parseContactPeople(row.notes);
+      if (text(row.id)) byId.set(text(row.id), parsed);
+      row.notes = parsed.catatan || null;
+    }
+    return byId;
+  };
+  const clientPeople = stripNotes(data.clients);
+  const partnerPeople = stripNotes(data.referral_partners);
+  const contacts = data.crm_contacts ?? [];
+  data.crm_contacts = contacts.map((contact) => {
+    const fromClient = clientPeople.get(text(contact.client_id))?.people;
+    const people =
+      fromClient && (fromClient.statusUtama || fromClient.kontak.length > 0)
+        ? fromClient
+        : (partnerPeople.get(text(contact.partner_id))?.people ?? {
+            statusUtama: "",
+            kontak: [],
+          });
+    return {
+      ...contact,
+      status_kontak_utama: people.statusUtama,
+      kontak_tambahan: people.kontak,
+    };
+  });
+}
+
 async function controlBootstrap(): Promise<Bootstrap> {
-  await refreshToken();
+  try {
+    await refreshToken();
+  } catch (e) {
+    if (e instanceof AuthRequiredError) {
+      const data: Record<string, Row[]> = {};
+      for (const t of TABLES) data[t.name] = [];
+      data.candidates = [];
+      data.contact_messages = [];
+      return {
+        ok: false,
+        authRequired: true,
+        projectRef: "hhywrvedlwljawgxzpkq",
+        fetchedAt: new Date().toISOString(),
+        tables: TABLES.map((t) => ({
+          name: t.name, label: t.label, ok: false, count: 0,
+          error: "Perlu masuk sebagai admin",
+        })),
+        data,
+      };
+    }
+    throw e;
+  }
   const data: Record<string, Row[]> = {};
   const tables: Bootstrap["tables"] = [];
   await Promise.all(
@@ -272,26 +377,18 @@ async function controlBootstrap(): Promise<Bootstrap> {
       }
     }),
   );
-  // Nama kontak = nama user Akun Kasol (display_name), lalu nama mitra,
-  // lalu nama pemilik. Nama usaha tidak dipakai sebagai nama kontak.
-  const identities = new Map((data.global_identities ?? []).map((g) => [String(g.id), g]));
-  const partnersById = new Map((data.referral_partners ?? []).map((x) => [String(x.id), x]));
-  const clientsById = new Map((data.clients ?? []).map((x) => [String(x.id), x]));
-  data.crm_contacts = (data.crm_contacts ?? []).map((c) => {
-    const identity = c.global_identity_id ? identities.get(String(c.global_identity_id)) : undefined;
-    const partner = c.partner_id ? partnersById.get(String(c.partner_id)) : undefined;
-    const client = c.client_id ? clientsById.get(String(c.client_id)) : undefined;
-    const namaUser = String(identity?.display_name ?? "").trim()
-      || String(partner?.nama ?? "").trim()
-      || String(client?.nama_pemilik ?? "").trim();
-    return namaUser ? { ...c, nama: namaUser } : c;
-  });
+  // Nama kontak = nama pemilik (clients.nama_pemilik) / nama mitra /
+  // nama Akun Kasol; nama usaha tidak dipakai sebagai nama kontak.
+  normalizeContactNames(data);
+  // Multi kontak: status utama + kontak tambahan ditempel ke kontak.
+  attachContactPeople(data);
   // Alias nama tabel yang dipakai desain
   data.candidates = data.job_candidates ?? [];
   data.contact_messages = data.contact_inbox_messages ?? [];
   tables.sort((a, b) => TABLES.findIndex((t) => t.name === a.name) - TABLES.findIndex((t) => t.name === b.name));
   return {
     ok: tables.some((t) => t.ok),
+    authRequired: false,
     projectRef: "hhywrvedlwljawgxzpkq",
     fetchedAt: new Date().toISOString(),
     tables,
@@ -730,8 +827,9 @@ async function getKopiCms() {
     `/rest/v1/ide_bisnis_cms_documents?select=slug,title,status,content,meta,updated_at&slug=eq.${KOPI_SLUG}`,
   );
   const row = rowsIn[0];
-  if (!row) return { exists: false, status: "draf" as const, content: null, updatedAt: null };
-  const content = (row.content as Row)?.content ?? row.content;
+  if (!row) return { exists: false, status: "draf" as const, content: null as import("./cms/types").CmsContent | null, updatedAt: null as string | null };
+  const content = ((row.content as Row)?.content ?? row.content) as
+    import("./cms/types").CmsContent | null;
   return {
     exists: true,
     status: row.status === "published" ? ("tayang" as const) : ("draf" as const),
@@ -772,6 +870,19 @@ async function saveKopiCms(args: { status: string; content: unknown }) {
 
 export const api = {
   controlBootstrap: (_args: Record<string, never>) => controlBootstrap(),
+  controlLogin,
+  controlLogout,
+  saveContact: (args: SaveContactInput) => saveContactWrite(rest, args),
+  setContactArchived: (args: { clientId: string | null; partnerId: string | null; archived: boolean }) =>
+    setContactArchivedWrite(rest, args),
+  deleteContact: (args: {
+    clientId: string | null;
+    partnerId: string | null;
+    identityId?: string | null;
+    force?: boolean;
+  }) => deleteContactWrite(rest, args),
+  saveOutreach: (args: SaveOutreachInput) => saveOutreachWrite(rest, args),
+  deleteOutreach: (args: { id: string }) => deleteOutreachWrite(rest, args.id),
   saveCrudRecord,
   deleteCrudRecord,
   deleteContactPermanent,
@@ -780,4 +891,4 @@ export const api = {
   adminLogout,
 };
 
-export type ApiResponse<T, K extends keyof T> = Awaited<ReturnType<T[K]>>;
+export type ApiResponse<T, K extends keyof T> = T[K] extends (...args: never[]) => unknown ? Awaited<ReturnType<T[K]>> : never;

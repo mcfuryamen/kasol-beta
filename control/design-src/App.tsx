@@ -1,7 +1,18 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type ApiResponse } from "./api";
 import { KopiCms } from "./KopiCms";
+import {
+  CustomDatePicker,
+  CustomNumberInput,
+  CustomPasswordInput,
+  CustomSearchBox,
+  CustomSelect,
+  CustomTextArea,
+  CustomTextInput,
+} from "./controls";
+import { pushToast } from "./toast";
+import { SheetFooter, SheetFooterSlotContext } from "./sheet-footer";
 
 type Bootstrap = ApiResponse<typeof api, "controlBootstrap">;
 type Row = Record<string, unknown>;
@@ -17,6 +28,24 @@ const n = (v: unknown): number => {
   return Number.isFinite(x) ? x : 0;
 };
 const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+/**
+ * Pesan error untuk pengguna: kalimat dari server diteruskan apa adanya;
+ * pesan generik lapisan bawah (berbahasa Inggris / teknis) diganti kalimat
+ * jelas berisi akibat + langkah berikutnya.
+ */
+const userErrorMessage = (e: unknown, fallback: string): string => {
+  const message = e instanceof Error ? e.message.trim() : "";
+  if (
+    !message ||
+    message.length > 400 ||
+    message.includes("\n") ||
+    /^(something went wrong|the app is busy|the app could not confirm|your session has been refreshed|this isn't available)/i.test(message) ||
+    /^[A-Za-z]*(?:Error|Exception)\b/.test(message)
+  ) {
+    return fallback;
+  }
+  return message;
+};
 const rows = (d: Bootstrap | undefined, table: string): Row[] => d?.data[table] ?? [];
 const rp = (v: unknown): string =>
   "Rp" + Math.round(n(v)).toLocaleString("id-ID");
@@ -81,6 +110,14 @@ const STATUS_LABELS: Record<string, string> = {
   optout: "Jangan kontak",
   dibalas: "Dibalas",
   berminat: "Berminat",
+  arsip: "Arsip",
+  suspend: "Suspend",
+  bales: "Membalas",
+  minat: "Tertarik",
+  beli: "Beli lisensi",
+  mati: "Nomor mati",
+  dihubungi: "Dihubungi",
+  tertarik: "Tertarik",
 };
 
 const statusLabel = (status: unknown): string => {
@@ -107,6 +144,7 @@ const PATHS: Record<string, ReactNode> = {
   katalog: <><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></>,
   klien: <><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20c.8-3.4 3.4-5 6.5-5s5.7 1.6 6.5 5M16 5.2a3.5 3.5 0 0 1 0 5.9M17.8 15.3c2 .6 3.3 2.1 3.8 4.7" /></>,
   laporan: <><path d="M6 2.5h8L19 7v14.5H6z" /><path d="M14 2.5V7h5M9.5 16v-3M13 16V9.5M16.5 16v-5" /></>,
+  growup: <><path d="M5 15c-1.5 1.2-2 5-2 5s3.8-.5 5-2M14 4c3-2 7-2 7-2s0 4-2 7l-8 8H7v-4Z" /><circle cx="15" cy="9" r="2" /></>,
   agent: <><rect x="4" y="8" width="16" height="11" rx="3" /><path d="M12 8V4M8.5 4h7" /><circle cx="9" cy="13.5" r="1" fill="currentColor" /><circle cx="15" cy="13.5" r="1" fill="currentColor" /></>,
   pegawai: <><rect x="3" y="7.5" width="18" height="12" rx="2.5" /><path d="M9 7.5V6a3 3 0 0 1 3-3v0a3 3 0 0 1 3 3v1.5M3 13h18" /></>,
   kontak: <><rect x="3" y="5" width="18" height="14" rx="2.5" /><path d="m3.5 7 8.5 6 8.5-6" /></>,
@@ -129,7 +167,12 @@ const PATHS: Record<string, ReactNode> = {
   wa: <path d="M12 3.5a8.5 8.5 0 0 0-7.3 12.8L3.5 20.5l4.3-1.1A8.5 8.5 0 1 0 12 3.5Z" />,
   dots: <><circle cx="5" cy="12" r="1.6" fill="currentColor" /><circle cx="12" cy="12" r="1.6" fill="currentColor" /><circle cx="19" cy="12" r="1.6" fill="currentColor" /></>,
   x: <path d="M5 5l14 14M19 5L5 19" />,
-  growup: <><path d="M5 15c-1.5 1.2-2 5-2 5s3.8-.5 5-2M14 4c3-2 7-2 7-2s0 4-2 7l-8 8H7v-4Z" /><circle cx="15" cy="9" r="2" /></>,
+  lock: <><rect x="4.5" y="10.5" width="15" height="10" rx="2.5" /><path d="M8 10.5V7.8a4 4 0 0 1 8 0v2.7" /><circle cx="12" cy="15.5" r="1.4" fill="currentColor" /></>,
+  logout: <><path d="M14 4h-7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h7" /><path d="m10 8.5 3.5 3.5L10 15.5M13.5 12H21" /></>,
+  pencil: <><path d="M16.5 4.5a2.1 2.1 0 0 1 3 3L8 19l-4 1 1-4Z" /><path d="m14.5 6.5 3 3" /></>,
+  trash: <><path d="M4 6.5h16M9.5 6V4a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v2M6.5 6.5l1 13a1.5 1.5 0 0 0 1.5 1.4h6A1.5 1.5 0 0 0 16.5 19.5l1-13" /><path d="M10 10.5v6M14 10.5v6" /></>,
+  archive: <><rect x="3" y="4" width="18" height="5" rx="1.5" /><path d="M5 9v9.5A1.5 1.5 0 0 0 6.5 20h11A1.5 1.5 0 0 0 19 18.5V9M10 13.5h4" /></>,
+  restore: <><path d="M4.5 9a8 8 0 1 1-1 6" /><path d="M4 4v5h5" /></>,
 };
 function Icon({ name, size = 20 }: { name: string; size?: number }) {
   return (
@@ -141,7 +184,7 @@ function Icon({ name, size = 20 }: { name: string; size?: number }) {
 }
 
 const MENUS: { id: View; title: string; desc: string; group: "Utama" | "Pengelolaan" }[] = [
-  { id: "analitik", title: "Analitik", desc: "Pantau pertumbuhan, antrean tindakan, dan kesehatan ekosistem KasirSolo.", group: "Utama" },
+  { id: "analitik", title: "Analitik", desc: "Pantau pertumbuhan dan antrean tindakan KasirSolo.", group: "Utama" },
   { id: "katalog", title: "Katalog", desc: "Kelola software, hardware, jasa layanan, lisensi, dan konten blueprint.", group: "Utama" },
   { id: "klien", title: "Klien & Mitra", desc: "Kelola klien, mitra, outreach, referral, dan verifikasi pesanan.", group: "Utama" },
   { id: "laporan", title: "Laporan", desc: "Pantau pendapatan, pembayaran, pencairan, dan dompet mitra.", group: "Utama" },
@@ -151,14 +194,44 @@ const MENUS: { id: View; title: string; desc: string; group: "Utama" | "Pengelol
   { id: "konten", title: "Konten Web", desc: "Kelola teks, harga, dan status tampil halaman publik.", group: "Pengelolaan" },
   { id: "growup", title: "Grow Up", desc: "Antrian posting media sosial dan bank materi konten.", group: "Pengelolaan" },
   { id: "pengaturan", title: "Pengaturan", desc: "Atur profil usaha, pembayaran, Otak AI Global, referral, dan keamanan.", group: "Pengelolaan" },
-  { id: "sinkronisasi", title: "Status Data", desc: "Periksa data terbaru dan pembaruan operasional.", group: "Pengelolaan" },
+  { id: "sinkronisasi", title: "Status Data", desc: "Periksa data terbaru dan muat ulang bila ada yang belum tampil.", group: "Pengelolaan" },
   { id: "bantuan", title: "Bantuan", desc: "Panduan singkat untuk bekerja di setiap menu Control.", group: "Pengelolaan" },
 ];
 
+type SheetRender = {
+  title: string; sub?: string; avatarText?: string; avatarTone?: string; body: ReactNode;
+  /** Tombol aksi modal: tinggal di footer (dasar sheet), bukan di konten. */
+  footer?: ReactNode;
+};
+
+/* Aturan tetap modal Kasol Control:
+   - Ukuran tetap, header sticky, hanya body yang scroll.
+   - Footer adalah tempat tombol aksi (Ubah, Hapus, Batal, Simpan, dan
+     sebagainya). Tidak ada badge dan tidak ada tombol Tutup di footer;
+     menutup modal lewat tombol X di header, klik latar, atau Esc.
+   - Modal bertumpuk: membuka modal baru menumpuk di atas modal
+     sebelumnya, dan menutup modal kembali ke modal/objek sebelumnya. */
 type Sheet = {
   title: string; sub?: string; icon: string; tone: string;
-  wide?: boolean; xl?: boolean; footerNote?: string; hideFooter?: boolean; body: ReactNode;
+  wide?: boolean; xl?: boolean; body: ReactNode;
+  className?: string;
+  /** Tombol aksi statis di footer modal. */
+  footer?: ReactNode;
+  /** Isi modal memportalkan tombol aksinya sendiri ke footer
+      (form CRUD, form kontak, detail kontak, editor CMS). */
+  footerSlot?: boolean;
+  /** Isi modal dihitung ulang dari data terbaru setiap render
+      (detail kontak, detail produk, panel status data). */
+  render?: (ctx: Ctx) => SheetRender;
+  /** Bangun ulang modal ini dari data terbaru saat pengguna kembali
+      kepadanya sesudah modal di atasnya ditutup (mis. sesudah Ubah
+      disimpan), supaya detail tidak menampilkan data lama. */
+  reopen?: (ctx: Ctx) => void;
 };
+
+/** Baris terbaru dari data bootstrap untuk modal yang dibuka kembali. */
+const freshRow = (ctx: Ctx, table: string, row: Row): Row =>
+  rows(ctx.data, table).find((x) => s(x.id) === s(row.id)) ?? row;
 
 /* ---------- CRUD modul operasional ---------- */
 type CrudEntity =
@@ -171,7 +244,7 @@ type CrudEntity =
 type CrudField = {
   key: string;
   label: string;
-  type?: "text" | "textarea" | "number" | "select" | "checkbox" | "checkboxes" | "chips" | "date" | "password";
+  type?: "text" | "textarea" | "number" | "select" | "checkbox" | "checkboxes" | "date" | "password";
   format?: "lines" | "comma" | "json";
   options?: { value: string; label: string }[];
   placeholder?: string;
@@ -189,13 +262,19 @@ type CrudConfig = {
   tone: string;
   idField: string;
   fields: CrudField[];
+  /** Pengelompokan field form per bagian (konsep modal detail klien:
+      kartu bagian berjudul). Field yang tidak disebut tampil di akhir. */
+  sections?: { title: string; keys: string[] }[];
   defaults?: Row;
   externalId?: (values: Record<string, unknown>, row: Row | null) => string;
   initialValues?: (row: Row | null) => Record<string, unknown>;
   buildData?: (values: Record<string, unknown>, row: Row | null) => Row;
   deleteLabel?: string;
-  deleteActionLabel?: string;
   forceEditTitle?: boolean;
+  /** Simpan langsung ke Supabase; mengembalikan pesan sukses hasil baca kembali. */
+  remoteSave?: (values: Record<string, unknown>, row: Row | null) => Promise<string>;
+  /** Hapus langsung dari Supabase; mengembalikan pesan sukses. */
+  remoteDelete?: (row: Row) => Promise<string>;
 };
 
 const crudOrigin = (row: Row | null | undefined): "local" | "external" =>
@@ -227,6 +306,9 @@ function CrudForm({
   onCancel: () => void;
 }) {
   const queryClient = useQueryClient();
+  // Tombol aksi tinggal di footer modal (portal), jadi tombol Simpan
+  // dihubungkan ke form ini lewat atribut form.
+  const formId = useId();
   const [values, setValues] = useState<Record<string, unknown>>(() => {
     if (config.initialValues) return config.initialValues(row);
     const initial: Record<string, unknown> = {};
@@ -235,7 +317,7 @@ function CrudForm({
     }
     return initial;
   });
-  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const isEdit = row !== null || config.forceEditTitle === true;
   const canDelete = row !== null;
@@ -244,7 +326,17 @@ function CrudForm({
     queryClient.invalidateQueries({ queryKey: ["control-bootstrap"] });
 
   const save = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (): Promise<string> => {
+      if (config.remoteSave) {
+        for (const field of config.fields) {
+          const value = values[field.key];
+          if (field.required && (value === "" || value === undefined || value === null ||
+            (Array.isArray(value) && value.length === 0))) {
+            throw new Error(`${field.label} wajib diisi.`);
+          }
+        }
+        return config.remoteSave(values, row);
+      }
       const data: Row = { ...(row ?? {}), ...(config.defaults ?? {}) };
       delete data._crud_origin;
       delete data._crud_updated_at;
@@ -277,7 +369,7 @@ function CrudForm({
               try {
                 data[field.key] = JSON.parse(text) as unknown;
               } catch {
-                throw new Error(`${field.label} belum valid. Periksa tanda kurung, koma, dan tanda kutipnya.`);
+                throw new Error(`${field.label} belum bisa dibaca. Periksa lagi isiannya.`);
               }
             }
           } else if (field.type === "number") {
@@ -295,55 +387,71 @@ function CrudForm({
         : row
           ? s(row[config.idField])
           : s(data[config.idField]) || newCrudId(config.entity);
-      if (!externalId.trim()) throw new Error("Identitas data wajib diisi.");
+      if (!externalId.trim()) throw new Error("Data ini belum lengkap. Periksa isian yang wajib diisi.");
       data[config.idField] = externalId;
-      return api.saveCrudRecord({
+      await api.saveCrudRecord({
         entity: config.entity,
         externalId,
         origin: isEdit ? crudOrigin(row) : "local",
         data,
       });
+      return "";
     },
-    onSuccess: async () => {
+    onSuccess: async (message) => {
       await invalidate();
-      onDone();
+      if (message) {
+        setSuccess(message);
+        pushToast("success", message);
+      } else onDone();
     },
-    onError: (e) => setError(e instanceof Error ? e.message : "Data belum bisa disimpan."),
+    onError: (e) => {
+      // Kegagalan sebagian bisa saja sudah menulis; segarkan daftar agar jujur.
+      void invalidate();
+      pushToast("error", e instanceof Error ? e.message : "Data belum bisa disimpan.");
+    },
   });
 
   const remove = useMutation({
-    mutationFn: async () => {
-      if (!row) return;
+    mutationFn: async (): Promise<string> => {
+      if (!row) return "";
+      if (config.remoteDelete) return config.remoteDelete(row);
       const externalId = config.externalId
         ? config.externalId(values, row)
         : s(row[config.idField]);
-      return api.deleteCrudRecord({
+      await api.deleteCrudRecord({
         entity: config.entity,
         externalId,
         origin: crudOrigin(row),
       });
+      return "";
     },
-    onSuccess: async () => {
+    onSuccess: async (message) => {
       await invalidate();
-      onDone();
+      if (message) {
+        setSuccess(message);
+        pushToast("success", message);
+      } else onDone();
     },
-    onError: (e) => setError(e instanceof Error ? e.message : "Data belum bisa diproses."),
+    onError: (e) => {
+      void invalidate();
+      pushToast("error", e instanceof Error ? e.message : "Data belum bisa dihapus.");
+    },
   });
 
   const setValue = (key: string, value: unknown) =>
     setValues((prev) => ({ ...prev, [key]: value }));
 
   return (
-    <form
+    <form noValidate
+      id={formId}
       className="crud-form"
       onSubmit={(e) => {
         e.preventDefault();
-        setError("");
         save.mutate();
       }}
     >
-      <div className="crud-grid">
-        {config.fields.map((field) => {
+      {(() => {
+        const renderField = (field: CrudField) => {
           const value = values[field.key];
           const disabled = Boolean(isEdit && field.disabledOnEdit);
           return (
@@ -387,35 +495,18 @@ function CrudForm({
                     );
                   })}
                 </div>
-              ) : field.type === "chips" ? (
-                <div className="crud-checks" role="group" aria-label={field.label}>
-                  {(field.options ?? []).map((option) => {
-                    const selected = s(value) === option.value;
-                    return (
-                      <button key={option.value} type="button"
-                        className={`crud-check${selected ? " on" : ""}`} aria-pressed={selected}
-                        onClick={() => setValue(field.key, option.value)}>
-                        {selected ? "✓ " : ""}{option.label}
-                      </button>
-                    );
-                  })}
-                </div>
               ) : field.type === "select" ? (
-                <select
+                <CustomSelect
                   id={`crud-${config.entity}-${field.key}`}
-                  className="form-input"
-                  aria-label={field.label}
+                  ariaLabel={field.label}
                   value={s(value)}
+                  options={field.options ?? []}
+                  placeholder={`Pilih ${field.label.toLowerCase()}`}
                   disabled={disabled}
-                  onChange={(e) => setValue(field.key, e.target.value)}
-                >
-                  <option value="">Pilih {field.label.toLowerCase()}</option>
-                  {(field.options ?? []).map((option) => (
-                    <option key={option.value} value={option.value}>{option.label}</option>
-                  ))}
-                </select>
+                  onChange={(v) => setValue(field.key, v)}
+                />
               ) : field.type === "textarea" ? (
-                <textarea
+                <CustomTextArea
                   id={`crud-${config.entity}-${field.key}`}
                   className="form-input"
                   aria-label={field.label}
@@ -425,12 +516,39 @@ function CrudForm({
                   disabled={disabled}
                   onChange={(e) => setValue(field.key, e.target.value)}
                 />
-              ) : (
-                <input
+              ) : field.type === "date" ? (
+                <CustomDatePicker
+                  id={`crud-${config.entity}-${field.key}`}
+                  ariaLabel={field.label}
+                  value={s(value)}
+                  disabled={disabled}
+                  onChange={(v) => setValue(field.key, v)}
+                />
+              ) : field.type === "number" ? (
+                <CustomNumberInput
+                  id={`crud-${config.entity}-${field.key}`}
+                  ariaLabel={field.label}
+                  value={s(value)}
+                  placeholder={field.placeholder}
+                  disabled={disabled}
+                  onChange={(v) => setValue(field.key, v)}
+                />
+              ) : field.type === "password" ? (
+                <CustomPasswordInput
                   id={`crud-${config.entity}-${field.key}`}
                   className="form-input"
                   aria-label={field.label}
-                  type={field.type === "number" ? "number" : field.type === "date" ? "date" : field.type === "password" ? "password" : "text"}
+                  value={s(value)}
+                  placeholder={field.placeholder}
+                  disabled={disabled}
+                  autoComplete="new-password"
+                  onChange={(e) => setValue(field.key, e.target.value)}
+                />
+              ) : (
+                <CustomTextInput
+                  id={`crud-${config.entity}-${field.key}`}
+                  className="form-input"
+                  aria-label={field.label}
                   value={s(value)}
                   placeholder={field.placeholder}
                   disabled={disabled}
@@ -440,12 +558,36 @@ function CrudForm({
               {field.hint && <span className="crud-hint">{field.hint}</span>}
             </div>
           );
-        })}
-      </div>
+        };
+        if (!config.sections || config.sections.length === 0) {
+          return <div className="crud-grid">{config.fields.map(renderField)}</div>;
+        }
+        const byKey = new Map(config.fields.map((f) => [f.key, f]));
+        const used = new Set(config.sections.flatMap((sec) => sec.keys));
+        const rest = config.fields.filter((f) => !used.has(f.key));
+        return (
+          <div className="crud-sections">
+            {config.sections.map((sec) => (
+              <section className="crud-section" key={sec.title} aria-label={sec.title}>
+                <h3>{sec.title}</h3>
+                <div className="crud-grid">
+                  {sec.keys.map((key) => byKey.get(key)).filter(Boolean).map((f) => renderField(f as CrudField))}
+                </div>
+              </section>
+            ))}
+            {rest.length > 0 && (
+              <section className="crud-section" aria-label="Lainnya">
+                <h3>Lainnya</h3>
+                <div className="crud-grid">{rest.map(renderField)}</div>
+              </section>
+            )}
+          </div>
+        );
+      })()}
 
-      {error && <div className="crud-error" role="alert">{error}</div>}
 
-      <div className="crud-actions">
+      {/* Tombol aksi di footer modal, bukan di dalam konten form. */}
+      <SheetFooter>
         {canDelete && !confirmDelete && (
           <button
             type="button"
@@ -453,7 +595,7 @@ function CrudForm({
             style={{ color: "var(--red)" }}
             onClick={() => setConfirmDelete(true)}
           >
-            {config.deleteActionLabel ?? "Hapus"}
+            Hapus
           </button>
         )}
         {canDelete && confirmDelete && (
@@ -465,7 +607,7 @@ function CrudForm({
               disabled={remove.isPending}
               onClick={() => remove.mutate()}
             >
-              {remove.isPending ? "Memproses…" : `Ya, ${(config.deleteActionLabel ?? "hapus").toLowerCase()}`}
+              {remove.isPending ? "Menghapus…" : "Ya, hapus"}
             </button>
             <button type="button" className="btn ghost small" onClick={() => setConfirmDelete(false)}>
               Batal
@@ -473,11 +615,17 @@ function CrudForm({
           </span>
         )}
         <span className="spacer" />
-        <button type="button" className="btn ghost" onClick={onCancel}>Batal</button>
-        <button type="submit" className="btn" disabled={save.isPending || remove.isPending}>
-          {save.isPending ? "Menyimpan…" : isEdit ? "Simpan perubahan" : "Tambah data"}
-        </button>
-      </div>
+        {success ? (
+          <button type="button" className="btn" onClick={onDone}>Selesai</button>
+        ) : (
+          <>
+            <button type="button" className="btn ghost" onClick={onCancel}>Batal</button>
+            <button type="submit" form={formId} className="btn" disabled={save.isPending || remove.isPending}>
+              {save.isPending ? "Menyimpan…" : isEdit ? "Simpan perubahan" : "Tambah data"}
+            </button>
+          </>
+        )}
+      </SheetFooter>
     </form>
   );
 }
@@ -498,7 +646,6 @@ function QuickCrudButton({
   onDone?: () => void;
 }) {
   const queryClient = useQueryClient();
-  const [error, setError] = useState("");
   const idField = entity === "contact" ? "identity_key" : entity === "contentSection" || entity === "setting" ? "key" : "id";
   const mutation = useMutation({
     mutationFn: () =>
@@ -512,7 +659,7 @@ function QuickCrudButton({
       await queryClient.invalidateQueries({ queryKey: ["control-bootstrap"] });
       onDone?.();
     },
-    onError: (e) => setError(e instanceof Error ? e.message : "Perubahan belum bisa disimpan."),
+    onError: (e) => pushToast("error", e instanceof Error ? e.message : "Perubahan belum bisa disimpan."),
   });
   return (
     <>
@@ -520,38 +667,215 @@ function QuickCrudButton({
         type="button"
         className={`mini-btn ${tone}`}
         disabled={mutation.isPending}
-        onClick={() => {
-          setError("");
-          mutation.mutate();
-        }}
+        onClick={() => mutation.mutate()}
       >
         {mutation.isPending ? "Menyimpan…" : label}
       </button>
-      {error && <span className="chip red">{error}</span>}
     </>
+  );
+}
+
+/* ---------- tab di dalam modal detail ---------- */
+function SheetTabs({
+  tabs,
+  ariaLabel,
+  className,
+}: {
+  tabs: { id: string; label: string; count?: number; content: ReactNode }[];
+  ariaLabel: string;
+  className?: string;
+}) {
+  const [active, setActive] = useState(tabs[0]?.id ?? "");
+  const current = tabs.find((t) => t.id === active) ?? tabs[0];
+  return (
+    <div className={className}>
+      <div className={className ? "cd-tabbar" : "tabs"} role="tablist" aria-label={ariaLabel}>
+        {tabs.map((t) => (
+          <button
+            key={t.id}
+            role="tab"
+            aria-selected={current?.id === t.id}
+            className={current?.id === t.id ? "on" : ""}
+            onClick={(e) => {
+              setActive(t.id);
+              e.currentTarget.closest(".sheet-body")?.scrollTo({ top: 0 });
+            }}
+          >
+            {t.label}
+            {t.count !== undefined && <span className="cd-tab-count">{t.count}</span>}
+          </button>
+        ))}
+      </div>
+      <div role="tabpanel" className={className ? "cd-tabpanel" : undefined}>
+        {current?.content}
+      </div>
+    </div>
+  );
+}
+
+function ChipSelect({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  options: { value: string; label: string }[];
+  onChange: (value: string) => void;
+}) {
+  return (
+    <div className="crud-checks" role="group" aria-label={label}>
+      {options.map((option) => (
+        <button
+          key={option.value}
+          type="button"
+          className={`crud-check${value === option.value ? " on" : ""}`}
+          aria-pressed={value === option.value}
+          onClick={() => onChange(option.value)}
+        >
+          {value === option.value ? "✓ " : ""}{option.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Kontak terarsip bila semua perannya terarsip: klien status arsip, mitra nonaktif/suspend/ditolak. */
+function isContactArchived(c: Row): boolean {
+  const kinds = arr(c.kinds).map(s);
+  if (kinds.length === 0) return false;
+  const klienArchived = !kinds.includes("klien") || s(c.status_klien) === "arsip";
+  const mitraArchived =
+    !kinds.includes("mitra") || ["nonaktif", "suspend", "ditolak"].includes(s(c.status_mitra));
+  return klienArchived && mitraArchived;
+}
+
+/* ---------- gerbang login admin ---------- */
+function LoginGate({ onDone }: { onDone: () => void }) {
+  const [password, setPassword] = useState("");
+  const mutation = useMutation({
+    mutationFn: () => api.controlLogin({ password }),
+    onSuccess: () => {
+      setPassword("");
+      onDone();
+    },
+    onError: (e) =>
+      pushToast("error", e instanceof Error ? e.message : "Login belum berhasil. Coba lagi."),
+  });
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!password) {
+      pushToast("error", "Isi kata sandi admin dulu.");
+      return;
+    }
+    mutation.mutate();
+  };
+  return (
+    <div className="loading" style={{ minHeight: "100dvh" }}>
+      <form noValidate
+        onSubmit={submit}
+        className="card"
+        style={{ width: "min(400px, 100%)", textAlign: "left", padding: 28 }}
+      >
+        <div className="brand" style={{ padding: 0, marginBottom: 18 }}>
+          <div className="brand-mark">K</div>
+          <div>
+            <b style={{ color: "var(--ink)" }}>Kasol Control</b>
+            <span>Pusat kendali KasirSolo</span>
+          </div>
+        </div>
+        <h1 style={{ fontSize: 20, margin: "0 0 6px", color: "var(--ink)" }}>Masuk sebagai admin</h1>
+        <p style={{ margin: "0 0 18px", fontSize: 13.5, lineHeight: 1.55 }}>
+          Masukkan kata sandi admin untuk membuka Kasol Control.
+        </p>
+        <label className="crud-field" style={{ marginBottom: 14 }}>
+          <span className="crud-label">Kata sandi admin</span>
+          <CustomPasswordInput
+            className="form-input"
+            autoComplete="current-password"
+            aria-label="Kata sandi admin"
+            placeholder="Kata sandi admin"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            autoFocus
+          />
+        </label>
+        <button
+          type="submit"
+          className="btn"
+          style={{ width: "100%", justifyContent: "center" }}
+          disabled={mutation.isPending}
+        >
+          <Icon name="lock" size={17} /> {mutation.isPending ? "Memeriksa…" : "Masuk"}
+        </button>
+        <p style={{ margin: "14px 0 0", fontSize: 12.5, lineHeight: 1.55 }}>
+          Sesudah masuk, sesi tersimpan sampai 30 hari atau sampai kamu keluar.
+          Refresh tidak perlu memasukkan kata sandi lagi.
+        </p>
+      </form>
+    </div>
   );
 }
 
 export function App() {
   const queryClient = useQueryClient();
   const [view, setView] = useState<View>("analitik");
-  const [sheet, setSheet] = useState<Sheet | null>(null);
-  const [theme, setTheme] = useState<"light" | "dark">(() => {
-    try {
-      const saved = localStorage.getItem("control-theme");
-      if (saved === "dark" || saved === "light") return saved;
-    } catch { /* abaikan */ }
-    return typeof window !== "undefined" && window.matchMedia?.("(prefers-color-scheme: dark)").matches
-      ? "dark" : "light";
-  });
+  // Modal bertumpuk: membuka modal baru menumpuk di atas modal
+  // sebelumnya; menutup modal teratas kembali ke modal/objek
+  // sebelumnya, bukan langsung ke halaman.
+  const [sheetStack, setSheetStack] = useState<Sheet[]>([]);
+  const sheet = sheetStack[sheetStack.length - 1] ?? null;
+  const sheetStackRef = useRef<Sheet[]>([]);
+  sheetStackRef.current = sheetStack;
+  const ctxRef = useRef<Ctx | null>(null);
+  // Modal yang baru kembali tampil dan perlu dibangun ulang dari data
+  // terbaru (reopen) sesudah modal di atasnya ditutup.
+  const pendingReopenRef = useRef<Sheet | null>(null);
+  const pushSheet = (next: Sheet) =>
+    setSheetStack((prev) => [...prev, next]);
+  const replaceSheet = (next: Sheet) =>
+    setSheetStack((prev) =>
+      prev.length > 0 ? [...prev.slice(0, -1), next] : [next]);
+  const closeSheet = () => {
+    const stack = sheetStackRef.current;
+    if (stack.length === 0) return;
+    const next = stack.slice(0, -1);
+    const top = next[next.length - 1];
+    pendingReopenRef.current = top?.reopen ? top : null;
+    setSheetStack(next);
+  };
+  const [theme, setTheme] = useState<"light" | "dark">(() =>
+    typeof window !== "undefined" && window.matchMedia?.("(prefers-color-scheme: dark)").matches
+      ? "dark" : "light");
   const [query, setQuery] = useState("");
   const [mobileSearch, setMobileSearch] = useState(false);
   const [showLainnya, setShowLainnya] = useState(false);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
-    try { localStorage.setItem("control-theme", theme); } catch { /* abaikan */ }
   }, [theme]);
+
+  // Modal terbuka: latar tidak ikut scroll, Esc menutup modal teratas
+  // (kembali ke modal sebelumnya bila ada).
+  // Popover custom & modal usaha bersarang menangani Esc-nya sendiri
+  // lebih dulu (preventDefault), jadi tidak ikut tertutup di sini.
+  useEffect(() => {
+    if (!sheet && !showLainnya) return;
+    const prevOverflow = document.documentElement.style.overflow;
+    document.documentElement.style.overflow = "hidden";
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (sheetStackRef.current.length > 0) closeSheet();
+      else setShowLainnya(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.documentElement.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKey);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sheet, showLainnya]);
 
   const boot = useQuery({
     queryKey: ["control-bootstrap"],
@@ -561,6 +885,11 @@ export function App() {
   });
   const data = boot.data;
   const refresh = () => void queryClient.invalidateQueries({ queryKey: ["control-bootstrap"] });
+  const logout = useMutation({
+    mutationFn: () => api.controlLogout({}),
+    onSuccess: () => { setSheetStack([]); refresh(); },
+    onError: () => { setSheetStack([]); refresh(); },
+  });
 
   const counts = useMemo(() => {
     const orders = rows(data, "ide_bisnis_orders");
@@ -576,9 +905,21 @@ export function App() {
   const go = (v: View) => {
     setView(v);
     setShowLainnya(false);
+    setSheetStack([]);
     setQuery("");
     window.scrollTo({ top: 0 });
   };
+
+  // Kembali ke modal sebelumnya: bangun ulang modal itu dari data
+  // terbaru (reopen) supaya detail mengikuti hasil simpan terakhir.
+  // Harus sebelum early return di bawah (aturan hooks).
+  useEffect(() => {
+    const target = pendingReopenRef.current;
+    if (!target || sheet !== target || !ctxRef.current) return;
+    pendingReopenRef.current = null;
+    target.reopen?.({ ...ctxRef.current, open: replaceSheet });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sheet, data]);
 
   if (boot.isPending) {
     return (
@@ -596,7 +937,7 @@ export function App() {
       <div className="loading">
         <div className="empty" style={{ maxWidth: 480 }}>
           <b>Kasol Control belum bisa dimuat</b>
-          <p>{boot.error instanceof Error ? boot.error.message : "Koneksi ke sistem Control terputus. Periksa jaringan lalu coba lagi."}</p>
+          <p>{boot.error instanceof Error ? boot.error.message : "Kasol Control belum bisa dimuat. Periksa koneksi internet lalu coba lagi."}</p>
           <p style={{ marginTop: 14 }}>
             <button className="btn" onClick={refresh}>Coba muat ulang</button>
           </p>
@@ -604,75 +945,92 @@ export function App() {
       </div>
     );
   }
+  if (data.authRequired) {
+    return <LoginGate onDone={refresh} />;
+  }
 
   const menu = MENUS.find((m) => m.id === view) ?? MENUS[0]!;
   const totalRows = data.tables.reduce((sum, t) => sum + t.count, 0);
   const failedTables = data.tables.filter((t) => !t.ok);
 
   const openSupabasePanel = () =>
-    setSheet({
-      title: data.ok ? "Data terbaru" : "Data terbaru sebagian",
+    pushSheet({
+      title: data.ok ? "Data terbaru" : "Data belum lengkap",
       sub: `Terakhir diperiksa ${fmtDateTime(data.fetchedAt)}`,
       icon: "sinkron",
       tone: data.ok ? "green" : "amber",
       wide: true,
-      body: (
-        <div>
-          <p style={{ marginTop: 0, color: "var(--muted)", fontSize: 13.5, lineHeight: 1.55 }}>
-            {num(totalRows)} data operasional termuat dari {data.tables.filter((t) => t.ok).length} sumber.
-            Seluruh angka, badge, dan antrean tindakan di Control mengikuti data terbaru ini.
-          </p>
-          <div className="table-wrap">
-            <table className="data">
-              <thead><tr><th>Sumber data</th><th style={{ textAlign: "right" }}>Data</th><th>Status</th></tr></thead>
-              <tbody>
-                {data.tables.map((t) => (
-                  <tr key={t.name}>
-                    <td><b>{t.label}</b></td>
-                    <td style={{ textAlign: "right", fontWeight: 800 }}>{num(t.count)}</td>
-                    <td>{t.ok ? <span className="chip green">Terbaru</span> : <span className="chip red">Belum terhubung</span>}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <p style={{ marginTop: 16 }}>
-            <button className="btn" onClick={() => { refresh(); setSheet(null); }}>
+      body: null,
+      render: (freshCtx) => {
+        const fresh = freshCtx.data;
+        const freshTotal = fresh.tables.reduce((sum, t) => sum + t.count, 0);
+        return {
+          title: fresh.ok ? "Data terbaru" : "Data belum lengkap",
+          sub: `Terakhir diperiksa ${fmtDateTime(fresh.fetchedAt)}`,
+          body: (
+            <div>
+              <p style={{ marginTop: 0, color: "var(--muted)", fontSize: 13.5, lineHeight: 1.55 }}>
+                {num(freshTotal)} data termuat dari {fresh.tables.filter((t) => t.ok).length} bagian.
+                Angka dan antrean tindakan di Control mengikuti data ini.
+              </p>
+              <div className="table-wrap">
+                <table className="data">
+                  <thead><tr><th>Bagian</th><th style={{ textAlign: "right" }}>Data</th><th>Status</th></tr></thead>
+                  <tbody>
+                    {fresh.tables.map((t) => (
+                      <tr key={t.name}>
+                        <td><b>{t.label}</b></td>
+                        <td style={{ textAlign: "right", fontWeight: 800 }}>{num(t.count)}</td>
+                        <td>{t.ok ? <span className="chip green">Terbaru</span> : <span className="chip red">Belum termuat</span>}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ),
+          footer: (
+            <button className="btn" onClick={() => { refresh(); closeSheet(); }}>
               <Icon name="sinkron" size={17} /> Muat ulang data
             </button>
-          </p>
-        </div>
-      ),
+          ),
+        };
+      },
     });
 
   const openCrud = (config: CrudConfig, row: Row | null = null) => {
-    setSheet({
+    // Semua modal form: tombol Hapus/Batal/Simpan tinggal di footer
+    // modal; selesai/batal kembali ke modal/objek sebelumnya.
+    pushSheet({
       title: `${row || config.forceEditTitle ? "Ubah" : "Tambah"} ${config.title}`,
-      sub: row || config.forceEditTitle
-        ? "Perubahan langsung tercermin di seluruh Control setelah disimpan."
-        : "Data baru langsung tampil di modul terkait setelah disimpan.",
+      sub: config.remoteSave
+        ? "Isi data di bawah ini, lalu simpan."
+        : row || config.forceEditTitle
+          ? "Ubah data di bawah ini, lalu simpan."
+          : "Isi data di bawah ini, lalu simpan.",
       icon: config.icon,
       tone: config.tone,
       wide: true,
-      footerNote: "Kasol Control · Data operasional",
+      footerSlot: true,
       body: (
         <CrudForm
           config={config}
           row={row}
-          onDone={() => setSheet(null)}
-          onCancel={() => setSheet(null)}
+          onDone={closeSheet}
+          onCancel={closeSheet}
         />
       ),
     });
   };
 
-  const ctx: Ctx = { data, go, open: setSheet, refresh, badge, crud: openCrud, close: () => setSheet(null) };
+  const ctx: Ctx = { data, go, open: pushSheet, refresh, badge, crud: openCrud, close: closeSheet };
+  ctxRef.current = ctx;
 
   return (
     <div className="shell">
       <aside className="sidebar">
         <div className="brand">
-          <img className="brand-mark" src="assets/logo.png" alt="Logo Kasol" />
+          <div className="brand-mark">K</div>
           <div><b>Kasol Control</b><span>Pusat kendali KasirSolo</span></div>
         </div>
         {(["Utama", "Pengelolaan"] as const).map((group) => (
@@ -688,10 +1046,17 @@ export function App() {
         ))}
         <div className="side-foot">
           <div className="side-user">
-            <div className="avatar">AM</div>
-            <div><b>Admin Kasol</b><span>Pengelola Control</span></div>
-            <button className="mini-btn" style={{marginLeft:"auto"}} onClick={() => void api.adminLogout()}>Keluar</button>
+            <div className="avatar">AK</div>
+            <div><b>Admin Kasol</b><span>Akun Kasol</span></div>
           </div>
+          <button
+            className="nav-item"
+            style={{ width: "100%", marginTop: 6 }}
+            disabled={logout.isPending}
+            onClick={() => logout.mutate()}
+          >
+            <Icon name="logout" size={20} /> {logout.isPending ? "Keluar…" : "Keluar"}
+          </button>
         </div>
       </aside>
 
@@ -702,17 +1067,14 @@ export function App() {
             <div className="sub">{menu.desc}</div>
           </div>
           <div className="top-actions">
-            <label className="searchbox">
-              <Icon name="search" size={18} />
-              <input aria-label="Cari klien, pesanan, produk, lisensi, mitra"
-                placeholder="Cari klien, pesanan, produk, lisensi, mitra…"
-                value={query} onChange={(e) => setQuery(e.target.value)} />
-            </label>
+            <CustomSearchBox ariaLabel="Cari klien, pesanan, produk, lisensi, mitra"
+              placeholder="Cari klien, pesanan, produk, lisensi, mitra…"
+              value={query} onChange={setQuery} />
             <button className={`supa-pill${data.ok ? "" : " bad"}`} onClick={openSupabasePanel}
-              aria-label="Status sistem dan jumlah data">
+              aria-label="Status data terbaru">
               <span className="pulse" />
               <span className="supa-label">
-                {data.ok ? "Data terbaru" : "Data terbaru sebagian"} · {num(totalRows)} data
+                {data.ok ? "Data terbaru" : "Data belum lengkap"} · {num(totalRows)} data
               </span>
             </button>
             <button className="icon-btn mobile-only" aria-label="Cari" onClick={() => setMobileSearch((v) => !v)}>
@@ -730,11 +1092,9 @@ export function App() {
         </div>
 
         {mobileSearch && (
-          <label className="searchbox" style={{ display: "flex", minWidth: 0, marginBottom: 14 }}>
-            <Icon name="search" size={18} />
-            <input aria-label="Cari" placeholder="Cari klien, produk, mitra, outreach…"
-              value={query} onChange={(e) => setQuery(e.target.value)} autoFocus />
-          </label>
+          <CustomSearchBox ariaLabel="Cari" placeholder="Cari klien, produk, mitra, outreach…"
+            style={{ display: "flex", minWidth: 0, marginBottom: 14 }}
+            value={query} onChange={setQuery} autoFocus />
         )}
 
         {query.trim() ? (
@@ -745,7 +1105,7 @@ export function App() {
               <div className="strip" role="alert">
                 <div className="strip-ico"><Icon name="info" /></div>
                 <div>
-                  <b>{failedTables.length} sumber data belum termuat.</b>{" "}
+                  <b>Sebagian data belum termuat.</b>{" "}
                   Sebagian layar mungkin belum menampilkan informasi terbaru. Muat ulang untuk mencoba lagi.{" "}
                   <button className="btn ghost" style={{ height: 34 }} onClick={refresh}>Muat ulang</button>
                 </div>
@@ -783,10 +1143,13 @@ export function App() {
 
       {showLainnya && (
         <div className="overlay" onClick={() => setShowLainnya(false)}>
-          <div className="sheet" role="dialog" aria-label="Menu pengelolaan" onClick={(e) => e.stopPropagation()}>
+          <div className="sheet sheet-auto" role="dialog" aria-modal="true" aria-label="Menu pengelolaan" onClick={(e) => e.stopPropagation()}>
             <div className="sheet-head">
               <div className="qico blue"><Icon name="dots" /></div>
-              <div><h2>Pengelolaan</h2><div className="sub">Menu Control lainnya</div></div>
+              <div style={{ flex: 1, minWidth: 0 }}><h2>Pengelolaan</h2><div className="sub">Menu Control lainnya</div></div>
+              <button className="icon-btn" aria-label="Tutup" onClick={() => setShowLainnya(false)}>
+                <Icon name="x" size={18} />
+              </button>
             </div>
             <div className="sheet-body" style={{ paddingBottom: 18 }}>
               {MENUS.slice(4).map((m) => (
@@ -802,30 +1165,75 @@ export function App() {
         </div>
       )}
 
-      {sheet && (
-        <div className="overlay" onClick={() => setSheet(null)}>
-          <div className={`sheet${sheet.xl ? " xl" : sheet.wide ? " wide" : ""}`} role="dialog" aria-label={sheet.title}
-            onClick={(e) => e.stopPropagation()}>
-            <div className="sheet-head">
-              <div className={`qico ${sheet.tone}`}><Icon name={sheet.icon} /></div>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <h2>{sheet.title}</h2>
-                {sheet.sub && <div className="sub">{sheet.sub}</div>}
-              </div>
-              <button className="icon-btn" aria-label="Tutup" onClick={() => setSheet(null)}>
-                <Icon name="x" size={18} />
-              </button>
-            </div>
-            <div className="sheet-body">{sheet.body}</div>
-            {!sheet.hideFooter && (<div className="sheet-foot">
-              <span className="ro-chip" style={{ marginRight: "auto" }}>
-                {sheet.footerNote ?? "Kasol Control · Data operasional"}
-              </span>
-              <button className="btn ghost" onClick={() => setSheet(null)}>Tutup</button>
-            </div>)}
+      {/* Tumpukan modal: modal sebelumnya tetap terpasang di bawahnya
+          (tab, posisi scroll, dan isi formnya utuh), jadi menutup modal
+          teratas kembali persis ke modal/objek sebelumnya. */}
+      {sheetStack.map((item, index) => (
+        <SheetModal
+          key={index}
+          sheet={item}
+          ctx={ctx}
+          isTop={index === sheetStack.length - 1}
+          onClose={closeSheet}
+        />
+      ))}
+    </div>
+  );
+}
+
+/** Satu modal dalam tumpukan: header sticky, body scroll, footer aksi
+    nempel di dasar sheet. Tanpa badge dan tanpa tombol Tutup di footer. */
+function SheetModal({
+  sheet,
+  ctx,
+  isTop,
+  onClose,
+}: {
+  sheet: Sheet;
+  ctx: Ctx;
+  isTop: boolean;
+  onClose: () => void;
+}) {
+  const [footerEl, setFooterEl] = useState<HTMLElement | null>(null);
+  const view: SheetRender = sheet.render?.(ctx) ?? {
+    title: sheet.title,
+    sub: sheet.sub,
+    body: sheet.body,
+    footer: sheet.footer,
+  };
+  return (
+    <div
+      className="overlay"
+      style={isTop ? undefined : { visibility: "hidden", pointerEvents: "none" }}
+      aria-hidden={!isTop}
+      onClick={isTop ? onClose : undefined}
+    >
+      <div
+        className={`sheet${sheet.xl ? " xl" : sheet.wide ? " wide" : ""}${sheet.className ? ` ${sheet.className}` : ""}`}
+        role="dialog"
+        aria-modal="true"
+        aria-label={view.title}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="sheet-head">
+          {view.avatarText
+            ? <div className={`sheet-avatar${view.avatarTone ? ` ${view.avatarTone}` : ""}`} aria-hidden="true">{view.avatarText}</div>
+            : <div className={`qico ${sheet.tone}`}><Icon name={sheet.icon} /></div>}
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <h2>{view.title}</h2>
+            {view.sub && <div className="sub">{view.sub}</div>}
           </div>
+          <button className="icon-btn" aria-label="Tutup" onClick={onClose}>
+            <Icon name="x" size={18} />
+          </button>
         </div>
-      )}
+        <SheetFooterSlotContext.Provider value={footerEl}>
+          <div className="sheet-body">{view.body}</div>
+          {/* Footer selalu di dasar sheet; kosong = tidak tampil.
+              Isinya tombol aksi statis atau portal dari isi modal. */}
+          <div className="sheet-foot" ref={setFooterEl}>{view.footer}</div>
+        </SheetFooterSlotContext.Provider>
+      </div>
     </div>
   );
 }
@@ -845,6 +1253,12 @@ const opts = (...values: [string, string][]): { value: string; label: string }[]
 
 const productConfig = (): CrudConfig => ({
   entity: "product", title: "Produk Software", icon: "katalog", tone: "orange", idField: "id",
+  sections: [
+    { title: "Identitas produk", keys: ["name", "app_type", "kode_produk", "tagline", "description"] },
+    { title: "Harga & status", keys: ["price_label", "price_before_label", "status", "order_index", "visible", "active"] },
+    { title: "Kapasitas", keys: ["tx_quota", "max_devices", "max_users"] },
+    { title: "Fitur & tautan", keys: ["features", "store_url", "vercel_url"] },
+  ],
   defaults: { status: "development", visible: true, active: true, order_index: 99 },
   fields: [
     { key: "name", label: "Nama produk", required: true },
@@ -870,6 +1284,11 @@ const productConfig = (): CrudConfig => ({
 
 const hardwareConfig = (): CrudConfig => ({
   entity: "hardware", title: "Hardware", icon: "box", tone: "amber", idField: "id",
+  sections: [
+    { title: "Identitas hardware", keys: ["name", "category", "tag", "desc"] },
+    { title: "Harga & ukuran", keys: ["price", "weight", "dimensions"] },
+    { title: "Spesifikasi & isi paket", keys: ["specs", "inBox"] },
+  ],
   fields: [
     { key: "name", label: "Nama hardware", required: true },
     { key: "category", label: "Kategori" },
@@ -886,6 +1305,10 @@ const hardwareConfig = (): CrudConfig => ({
 
 const serviceConfig = (): CrudConfig => ({
   entity: "service", title: "Jasa Layanan", icon: "pegawai", tone: "green", idField: "id",
+  sections: [
+    { title: "Identitas layanan", keys: ["title", "subtitle"] },
+    { title: "Ruang lingkup", keys: ["desc"] },
+  ],
   fields: [
     { key: "title", label: "Nama layanan", required: true },
     { key: "subtitle", label: "Kategori layanan" },
@@ -896,6 +1319,10 @@ const serviceConfig = (): CrudConfig => ({
 
 const licenseConfig = (product?: Row): CrudConfig => ({
   entity: "license", title: "Lisensi", icon: "key", tone: "blue", idField: "id",
+  sections: [
+    { title: "Paket lisensi", keys: ["app_type", "plan", "status", "current_serial_masked"] },
+    { title: "Outlet & perangkat", keys: ["outlet_ref", "max_devices", "expires_at"] },
+  ],
   defaults: { app_type: s(product?.app_type), product_id: s(product?.id), status: "active", plan: "standar" },
   fields: [
     { key: "app_type", label: "Kode aplikasi", required: true },
@@ -911,6 +1338,10 @@ const licenseConfig = (product?: Row): CrudConfig => ({
 
 const promoConfig = (): CrudConfig => ({
   entity: "promo", title: "Promo Ide Bisnis", icon: "wallet", tone: "amber", idField: "id",
+  sections: [
+    { title: "Identitas promo", keys: ["name", "code", "description"] },
+    { title: "Diskon & masa berlaku", keys: ["discount_type", "discount_value", "status", "starts_at", "ends_at"] },
+  ],
   defaults: { status: "aktif", discount_type: "percent" },
   fields: [
     { key: "name", label: "Nama promo", required: true },
@@ -925,41 +1356,44 @@ const promoConfig = (): CrudConfig => ({
   deleteLabel: "Hapus promo ini?",
 });
 
-const contactConfig = (): CrudConfig => ({
-  entity: "contact", title: "Kontak Klien & Mitra", icon: "klien", tone: "blue", idField: "identity_key",
-  defaults: { kinds: ["klien"], status_klien: "baru", status_mitra: "aktif", tier_mitra: "bronze" },
-  fields: [
-    { key: "nama", label: "Nama kontak", required: true },
-    { key: "wa", label: "Nomor WhatsApp", required: true, placeholder: "08…" },
-    { key: "kota", label: "Kota / kabupaten" },
-    { key: "provinsi", label: "Provinsi" },
-    { key: "kinds", label: "Peran kontak", type: "checkboxes", options: opts(["klien", "Klien"], ["mitra", "Mitra"]), required: true },
-    { key: "tier_mitra", label: "Tier mitra", type: "chips", options: opts(["bronze", "Bronze"], ["silver", "Silver"], ["gold", "Gold"]) },
-    { key: "status_klien", label: "Status klien", type: "select", options: opts(["baru", "Baru"], ["aktif", "Aktif"], ["dihubungi", "Dihubungi"], ["tertarik", "Tertarik"], ["menunggu_verifikasi", "Menunggu verifikasi"], ["batal", "Batal"], ["arsip", "Arsip"]) },
-    { key: "status_mitra", label: "Status mitra", type: "select", options: opts(["aktif", "Aktif"], ["pending", "Menunggu"], ["nonaktif", "Nonaktif"]) },
-    { key: "app_types", label: "Aplikasi terkait", format: "comma", placeholder: "kaki5, rosok", hint: "Pisahkan dengan koma.", wide: true },
-  ],
-  deleteLabel: "Arsipkan kontak ini? Klien diarsipkan dan mitra dinonaktifkan; lisensi, pesanan, dan riwayat tetap tersimpan dan bisa dipulihkan.",
-  deleteActionLabel: "Arsipkan",
-});
-
 const outreachConfig = (): CrudConfig => ({
   entity: "outreach", title: "Kontak Outreach", icon: "send", tone: "amber", idField: "id",
-  defaults: { status: "belum", source: "manual", sent_count: 0 },
+  defaults: { status: "belum" },
   fields: [
     { key: "nama", label: "Nama usaha", required: true },
-    { key: "nomor_wa", label: "Nomor WhatsApp", required: true, placeholder: "08…" },
+    { key: "nomor_wa", label: "Nomor WhatsApp", required: true, placeholder: "08…", },
     { key: "kategori", label: "Kategori usaha" },
-    { key: "status", label: "Status tindak lanjut", type: "select", options: opts(["belum", "Belum dihubungi"], ["terkirim", "Terkirim"], ["dibalas", "Dibalas"], ["berminat", "Berminat"], ["optout", "Jangan kontak"]) },
+    { key: "status", label: "Status tindak lanjut", type: "select", options: opts(["belum", "Belum dihubungi"], ["terkirim", "Terkirim"], ["bales", "Membalas"], ["minat", "Tertarik"], ["beli", "Beli lisensi"], ["mati", "Nomor mati"], ["optout", "Jangan kontak"]) },
     { key: "alamat", label: "Alamat", type: "textarea", rows: 3 },
     { key: "catatan", label: "Catatan", type: "textarea", rows: 3 },
-    { key: "source", label: "Sumber kontak" },
   ],
   deleteLabel: "Hapus kontak outreach ini?",
+  remoteSave: async (values, row) => {
+    const res = await api.saveOutreach({
+      id: row ? s(row.id) : null,
+      nama: s(values.nama),
+      nomorWa: s(values.nomor_wa),
+      kategori: s(values.kategori),
+      alamat: s(values.alamat),
+      catatan: s(values.catatan),
+      status: s(values.status) || "belum",
+      sentCount: null,
+      lastContactAt: null,
+    });
+    return `Kontak outreach tersimpan: ${s(res.outreach.nama)} · ${s(res.outreach.nomor_wa)} · status ${statusLabel(res.outreach.status)}.`;
+  },
+  remoteDelete: async (row) => {
+    await api.deleteOutreach({ id: s(row.id) });
+    return "Kontak outreach sudah dihapus.";
+  },
 });
 
 const orderConfig = (): CrudConfig => ({
   entity: "order", title: "Pesanan Ide Bisnis", icon: "wallet", tone: "green", idField: "id",
+  sections: [
+    { title: "Pembeli", keys: ["buyer_name", "buyer_wa", "referral_code"] },
+    { title: "Pesanan & pembayaran", keys: ["blueprint_slug", "package_key", "amount", "payment_method", "status", "note"] },
+  ],
   defaults: { status: "menunggu_pembayaran", payment_method: "qris" },
   fields: [
     { key: "buyer_name", label: "Nama pembeli", required: true },
@@ -1047,6 +1481,49 @@ const materialConfig = (): CrudConfig => ({
   deleteLabel: "Hapus materi ini dari bank materi?",
 });
 
+const socialPostConfig = (): CrudConfig => ({
+  entity: "socialPost", title: "Posting Grow Up", icon: "growup", tone: "green", idField: "id",
+  defaults: { status: "draft", platform: "facebook" },
+  fields: [
+    { key: "platform", label: "Platform", type: "select", options: opts(["facebook","Facebook"],["instagram","Instagram"],["threads","Threads"],["tiktok","TikTok"]) },
+    { key: "caption", label: "Caption", type: "textarea", rows: 6, required: true },
+    { key: "status", label: "Status", type: "select", options: opts(["draft","Draf"],["scheduled","Terjadwal"],["posted","Terbit"],["failed","Gagal"]) },
+  ],
+  deleteLabel: "Hapus posting ini dari antrian Grow Up?",
+});
+
+function GrowUp({ ctx }: { ctx: Ctx }) {
+  const posts = rows(ctx.data, "social_posts");
+  const materials = rows(ctx.data, "content_materials");
+  return (
+    <div>
+      <div className="card">
+        <div className="card-head"><div><h3>Antrian posting</h3><div className="card-sub">{num(posts.length)} posting di antrian Grow Up.</div></div>
+          <button className="btn" onClick={() => ctx.crud(socialPostConfig())}>Tambah posting</button></div>
+        {posts.length === 0 ? <Empty title="Antrian kosong" text="Belum ada posting terjadwal. Tambahkan posting pertama." /> :
+          posts.slice(0, 50).map((r) => (
+            <button key={s(r.id)} className="row-item" onClick={() => ctx.crud(socialPostConfig(), r)}>
+              <span className="qico green"><Icon name="growup" /></span>
+              <span className="row-main"><b>{s(r.caption ?? r.title ?? r.judul) || "Posting tanpa caption"}</b>
+              <span>{titleCase(s(r.platform))} · {fmtDateTime(r.scheduled_at ?? r.created_at)}</span></span>
+              <span className="chip">{statusLabel(s(r.status))}</span>
+            </button>))}
+      </div>
+      <div className="card" style={{ marginTop: 16 }}>
+        <div className="card-head"><div><h3>Bank materi</h3><div className="card-sub">{num(materials.length)} materi konten tersimpan.</div></div>
+          <button className="btn ghost" onClick={() => ctx.crud(materialConfig())}>Tambah materi</button></div>
+        {materials.length === 0 ? <Empty title="Bank materi kosong" text="Belum ada materi konten." /> :
+          materials.slice(0, 50).map((r) => (
+            <button key={s(r.id)} className="row-item" onClick={() => ctx.crud(materialConfig(), r)}>
+              <span className="qico blue"><Icon name="konten" /></span>
+              <span className="row-main"><b>{s(r.judul) || "Materi"}</b><span>{s(r.kategori)} · {s(r.platform)}</span></span>
+              <span className="chip">{r.dipakai === true ? "Dipakai" : "Siap"}</span>
+            </button>))}
+      </div>
+    </div>
+  );
+}
+
 const employeeConfig = (): CrudConfig => ({
   entity: "employee", title: "Pegawai", icon: "pegawai", tone: "blue", idField: "id",
   defaults: { status: "aktif", peran: "operator" },
@@ -1111,7 +1588,7 @@ const contentSectionConfig = (): CrudConfig => ({
   entity: "contentSection", title: "Bagian Konten Web", icon: "konten", tone: "green", idField: "key",
   fields: [
     { key: "key", label: "Kode bagian", required: true, disabledOnEdit: true, placeholder: "mis. testimonials", hint: "Kode bagian tidak diubah setelah dibuat." },
-    { key: "value", label: "Isi bagian", type: "textarea", format: "json", rows: 14, required: true, hint: "Isi mengikuti struktur bagian konten yang sudah ada." },
+    { key: "value", label: "Isi bagian", type: "textarea", format: "json", rows: 14, required: true, hint: "Isi mengikuti susunan bagian yang sudah ada." },
   ],
   deleteLabel: "Hapus bagian konten web ini?",
 });
@@ -1139,6 +1616,559 @@ function settingConfig(
     deleteLabel: `Hapus pengaturan ${title.toLowerCase()} ini?`,
     forceEditTitle,
   };
+}
+
+/* ---------- modal detail kartu ----------
+   Aturan tetap: kartu/row daftar tidak memakai tombol Ubah/edit atau aksi
+   lain di dalamnya. Kartu diklik membuka modal detailnya; aksi (Ubah,
+   Verifikasi, Selesai, dan sebagainya) tinggal di footer modal detail,
+   bukan di dalam konten dan bukan tombol Tutup. Menutup modal kembali
+   ke modal/objek sebelumnya. */
+type DetailField = [string, ReactNode];
+type DetailStat = [string, ReactNode, string?];
+
+/** Kartu ringkasan modal detail (konsep modal detail klien): baris chip
+    status + grid statistik 4 kolom. Dipakai modal Katalog & sub-modalnya. */
+function DetailSummary({ chips, stats }: { chips?: ReactNode; stats?: DetailStat[] }) {
+  if (!chips && (!stats || stats.length === 0)) return null;
+  return (
+    <section className="cd-summary" aria-label="Ringkasan">
+      {chips && <div className="cd-chip-row">{chips}</div>}
+      {stats && stats.length > 0 && (
+        <div className="cd-summary-grid">
+          {stats.map(([label, value, note]) => (
+            <div className="cd-summary-stat" key={label}>
+              <span>{label}</span>
+              <b>{value}</b>
+              {note && <small>{note}</small>}
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function openDetail(
+  ctx: Ctx,
+  detail: {
+    title: string;
+    sub?: string;
+    icon: string;
+    tone: string;
+    wide?: boolean;
+    avatarText?: string;
+    avatarTone?: string;
+    /** Chip status + statistik kartu ringkasan di atas kartu info. */
+    chips?: ReactNode;
+    stats?: DetailStat[];
+    /** Kartu info dua kolom; bila kosong, `fields` jadi satu kartu. */
+    cards?: { title: string; rows: DetailField[]; wide?: boolean }[];
+    fields: DetailField[];
+    note?: string;
+    actions?: ReactNode;
+    editLabel?: string;
+    onEdit?: () => void;
+    reopen?: (ctx: Ctx) => void;
+  },
+) {
+  const cards = detail.cards && detail.cards.length > 0
+    ? detail.cards
+    : [{ title: "Detail", rows: detail.fields, wide: true }];
+  ctx.open({
+    title: detail.title,
+    sub: detail.sub,
+    icon: detail.icon,
+    tone: detail.tone,
+    wide: detail.wide,
+    reopen: detail.reopen,
+    body: null,
+    render: () => ({
+      title: detail.title,
+      sub: detail.sub,
+      avatarText: detail.avatarText,
+      avatarTone: detail.avatarTone,
+      body: (
+        <div className="cd">
+          <DetailSummary chips={detail.chips} stats={detail.stats} />
+          <div className="cd-info-grid">
+            {cards.map((card) => (
+              <section
+                key={card.title}
+                className={`cd-card${card.wide || cards.length === 1 ? " cd-card-wide" : ""}`}
+              >
+                <h3>{card.title}</h3>
+                <dl className="cd-rows">
+                  {card.rows.map(([label, value]) => (
+                    <div className="cd-row" key={label}>
+                      <dt>{label}</dt>
+                      <dd>{value === "" || value === null || value === undefined ? "—" : value}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </section>
+            ))}
+          </div>
+          {detail.note && <p className="cd-note">{detail.note}</p>}
+        </div>
+      ),
+      footer: (detail.actions || detail.onEdit) ? (
+        <>
+          {detail.onEdit && (
+            <button className="btn" onClick={detail.onEdit}>
+              <Icon name="pencil" size={16} /> {detail.editLabel ?? "Ubah"}
+            </button>
+          )}
+          {detail.actions}
+        </>
+      ) : undefined,
+    }),
+  });
+}
+
+function openOrderDetail(ctx: Ctx, o: Row, opts?: { allowReject?: boolean }) {
+  openDetail(ctx, {
+    title: `Pesanan ${displayName(o.blueprint_slug)}`,
+    sub: `${s(o.buyer_name) || "Pembeli"} · ${fmtDateTime(o.created_at)}`,
+    icon: "wallet",
+    tone: "green",
+    wide: true,
+    chips: (
+      <>
+        {statusChip(s(o.status))}
+        <span className="chip grey">Paket {displayName(o.package_key)}</span>
+        <span className="chip blue">{displayName(o.payment_method)}</span>
+        <span className={`chip ${o.has_proof ? "green" : "amber"}`}>
+          {o.has_proof ? "Bukti bayar masuk" : "Bukti bayar belum ada"}
+        </span>
+      </>
+    ),
+    stats: [
+      ["Nominal", rp(o.amount), displayName(o.payment_method)],
+      ["Status", statusLabel(o.status), o.has_proof ? "Bukti bayar masuk" : "Bukti bayar belum ada"],
+      ["Paket", displayName(o.package_key), displayName(o.blueprint_slug)],
+      ["Tanggal pesanan", fmtDate(o.created_at), fmtDateTime(o.created_at)],
+    ],
+    cards: [
+      {
+        title: "Pembeli",
+        rows: [
+          ["Nama pembeli", s(o.buyer_name)],
+          ["WhatsApp pembeli", <span className="mono" key="wa">{s(o.buyer_wa) || "—"}</span>],
+          ["Kode referral", s(o.referral_code)],
+        ],
+      },
+      {
+        title: "Pesanan & pembayaran",
+        rows: [
+          ["Blueprint", displayName(o.blueprint_slug)],
+          ["Paket", displayName(o.package_key)],
+          ["Nominal", rp(o.amount)],
+          ["Metode pembayaran", displayName(o.payment_method)],
+          ["Status", statusChip(s(o.status))],
+          ["Bukti bayar", o.has_proof ? "Sudah masuk" : "Belum ada"],
+          ["Tanggal pesanan", fmtDateTime(o.created_at)],
+        ],
+      },
+      ...(s(o.note)
+        ? [{ title: "Catatan", wide: true, rows: [["Catatan", s(o.note)] as DetailField] }]
+        : []),
+    ],
+    fields: [],
+    actions: (
+      <>
+        {s(o.status) !== "terverifikasi" && (
+          <QuickCrudButton entity="order" row={o}
+            data={{ status: "terverifikasi", verified_at: new Date().toISOString() }}
+            label="Verifikasi" tone="green" onDone={ctx.close} />
+        )}
+        {opts?.allowReject && s(o.status) !== "ditolak" && (
+          <QuickCrudButton entity="order" row={o} data={{ status: "ditolak" }}
+            label="Tolak" tone="danger" onDone={ctx.close} />
+        )}
+      </>
+    ),
+    editLabel: "Ubah pesanan",
+    onEdit: () => ctx.crud(orderConfig(), o),
+    reopen: (fresh) => openOrderDetail(fresh, freshRow(fresh, "ide_bisnis_orders", o), opts),
+  });
+}
+
+function openLicenseDetail(ctx: Ctx, l: Row, product?: Row) {
+  const deviceCount = rows(ctx.data, "license_devices")
+    .filter((x) => s(x.license_id) === s(l.id)).length;
+  openDetail(ctx, {
+    title: `Lisensi ${product ? s(product.name) : titleCase(s(l.app_type) || "aplikasi")}`,
+    sub: `${titleCase(s(l.plan) || "Lisensi")} · ${statusLabel(l.status)}`,
+    icon: "key",
+    tone: "blue",
+    wide: true,
+    chips: (
+      <>
+        {statusChip(s(l.status))}
+        <span className="chip blue">{titleCase(s(l.app_type))}</span>
+        <span className="chip grey">Paket {titleCase(s(l.plan) || "—")}</span>
+        {s(l.current_serial_masked) && (
+          <span className="chip grey mono">Serial {s(l.current_serial_masked)}</span>
+        )}
+      </>
+    ),
+    stats: [
+      ["Status", statusLabel(l.status), titleCase(s(l.plan) || "Lisensi")],
+      ["Perangkat terhubung", `${num(deviceCount)} perangkat`,
+        l.max_devices === null || l.max_devices === undefined
+          ? undefined : `Maksimum ${num(n(l.max_devices))}`],
+      ["Berakhir pada", fmtDate(l.expires_at), s(l.expires_at) ? undefined : "Tanpa tanggal berakhir"],
+      ["Terdaftar sejak", fmtDate(l.created_at), titleCase(s(l.app_type))],
+    ],
+    cards: [
+      {
+        title: "Lisensi",
+        rows: [
+          ["Aplikasi", product ? s(product.name) : titleCase(s(l.app_type))],
+          ["Kode aplikasi", <span className="mono" key="app">{s(l.app_type) || "—"}</span>],
+          ["Paket lisensi", titleCase(s(l.plan))],
+          ["Status", statusChip(s(l.status))],
+          ["Serial tersamar", <span className="mono" key="serial">{s(l.current_serial_masked) || "—"}</span>],
+        ],
+      },
+      {
+        title: "Outlet & perangkat",
+        rows: [
+          ["Outlet / referensi", s(l.outlet_ref) || "Belum terhubung ke outlet"],
+          ["Perangkat terhubung", `${num(deviceCount)} perangkat`],
+          ["Maksimum perangkat", l.max_devices === null || l.max_devices === undefined ? "" : num(n(l.max_devices))],
+          ["Berakhir pada", fmtDate(l.expires_at)],
+          ["Terdaftar sejak", fmtDate(l.created_at)],
+        ],
+      },
+    ],
+    fields: [],
+    editLabel: "Ubah lisensi",
+    onEdit: () => ctx.crud(licenseConfig(product), l),
+    reopen: (fresh) => openLicenseDetail(
+      fresh,
+      freshRow(fresh, "licenses", l),
+      product ? freshRow(fresh, "products", product) : undefined,
+    ),
+  });
+}
+
+function openPromoDetail(ctx: Ctx, promo: Row) {
+  const discount = promo.discount_value === null || promo.discount_value === undefined
+    ? "—"
+    : s(promo.discount_type) === "nominal"
+      ? rp(promo.discount_value)
+      : `${num(n(promo.discount_value))}%`;
+  openDetail(ctx, {
+    title: itemTitle(promo, "Promo Ide Bisnis"),
+    sub: s(promo.code) ? `Kode ${s(promo.code)}` : "Promo Ide Bisnis",
+    icon: "wallet",
+    tone: "amber",
+    wide: true,
+    chips: (
+      <>
+        {s(promo.status) ? statusChip(s(promo.status)) : <span className="chip grey">Tanpa status</span>}
+        <span className="chip amber">Diskon {discount}</span>
+        {s(promo.code) && <span className="chip grey mono">{s(promo.code)}</span>}
+      </>
+    ),
+    stats: [
+      ["Nilai diskon", discount, titleCase(s(promo.discount_type) || "Diskon")],
+      ["Status", statusLabel(promo.status), s(promo.code) ? `Kode ${s(promo.code)}` : undefined],
+      ["Mulai", fmtDate(promo.starts_at), undefined],
+      ["Berakhir", fmtDate(promo.ends_at), undefined],
+    ],
+    cards: [
+      {
+        title: "Promo",
+        rows: [
+          ["Nama promo", s(promo.name)],
+          ["Kode promo", <span className="mono" key="kode">{s(promo.code) || "—"}</span>],
+          ["Status", s(promo.status) ? statusChip(s(promo.status)) : ""],
+        ],
+      },
+      {
+        title: "Diskon & masa berlaku",
+        rows: [
+          ["Jenis diskon", titleCase(s(promo.discount_type))],
+          ["Nilai diskon", discount],
+          ["Mulai", fmtDate(promo.starts_at)],
+          ["Berakhir", fmtDate(promo.ends_at)],
+        ],
+      },
+      ...(s(promo.description)
+        ? [{ title: "Keterangan", wide: true, rows: [["Keterangan", s(promo.description)] as DetailField] }]
+        : []),
+    ],
+    fields: [],
+    editLabel: "Ubah promo",
+    onEdit: () => ctx.crud(promoConfig(), promo),
+    reopen: (fresh) => openPromoDetail(fresh, freshRow(fresh, "ide_bisnis_promos", promo)),
+  });
+}
+
+function openPayoutDetail(ctx: Ctx, p: Row) {
+  openDetail(ctx, {
+    title: `Pencairan ${rp(p.amount_rupiah)}`,
+    sub: `${s(p.bank_name) || "Bank belum tercatat"} · ${fmtDate(p.created_at)}`,
+    icon: "wallet",
+    tone: "amber",
+    fields: [
+      ["Nominal pencairan", rp(p.amount_rupiah)],
+      ["Poin digunakan", `${num(n(p.points_used))} poin`],
+      ["Bank tujuan", s(p.bank_name)],
+      ["Jenis pencairan", titleCase(s(p.payout_type))],
+      ["Status", statusChip(s(p.status))],
+      ["Catatan admin", s(p.admin_note)],
+      ["Tanggal permintaan", fmtDateTime(p.created_at)],
+    ],
+    actions: s(p.status) !== "paid" ? (
+      <QuickCrudButton entity="payout" row={p}
+        data={{ status: "paid", paid_at: new Date().toISOString() }}
+        label="Tandai dibayar" tone="green" onDone={ctx.close} />
+    ) : undefined,
+    editLabel: "Ubah pencairan",
+    onEdit: () => ctx.crud(payoutConfig(), p),
+    reopen: (fresh) => openPayoutDetail(fresh, freshRow(fresh, "payout_requests", p)),
+  });
+}
+
+function openCodeDetail(ctx: Ctx, c: Row) {
+  openDetail(ctx, {
+    title: `Kode ${s(c.code_masked) || "diskon & referral"}`,
+    sub: `${titleCase(s(c.kind))} · ${titleCase(s(c.app_type) || "semua aplikasi")}`,
+    icon: "key",
+    tone: "orange",
+    fields: [
+      ["Kode", <span className="mono" key="kode">{s(c.code_masked) || "—"}</span>],
+      ["Jenis kode", titleCase(s(c.kind))],
+      ["Aplikasi", s(c.app_type) ? titleCase(s(c.app_type)) : "Semua aplikasi"],
+      ["Jenis diskon", titleCase(s(c.discount_type))],
+      ["Nilai diskon", c.discount_value === null || c.discount_value === undefined ? "" : num(n(c.discount_value))],
+      ["Terpakai", `${num(n(c.discount_used_count) + n(c.redeem_used_count))}×`],
+      ["Maksimum pemakaian", c.discount_max_uses === null || c.discount_max_uses === undefined ? "" : num(n(c.discount_max_uses))],
+      ["Paket yang diberikan", s(c.grant_plan)],
+      ["Status", statusChip(s(c.status))],
+      ["Berakhir pada", fmtDate(c.expires_at)],
+    ],
+    editLabel: "Ubah kode",
+    onEdit: () => ctx.crud(codeConfig(), c),
+    reopen: (fresh) => openCodeDetail(fresh, freshRow(fresh, "license_codes", c)),
+  });
+}
+
+function openAgentTaskDetail(ctx: Ctx, t: Row) {
+  openDetail(ctx, {
+    title: `${s(t.agent) || "Agent"} · ${s(t.tipe) || "Tugas"}`,
+    sub: `Prioritas ${s(t.priority) || "normal"} · ${fmtDateTime(t.created_at)}`,
+    icon: "agent",
+    tone: "blue",
+    wide: true,
+    fields: [
+      ["Agent", s(t.agent)],
+      ["Jenis tugas", s(t.tipe)],
+      ["Status", statusChip(s(t.status))],
+      ["Prioritas", titleCase(s(t.priority))],
+      ["Percobaan", `${num(n(t.attempts))} dari ${num(n(t.max_attempts))}`],
+      ["Catatan kendala", s(t.last_error)],
+      ["Dibuat", fmtDateTime(t.created_at)],
+      ["Selesai", fmtDateTime(t.finished_at)],
+    ],
+    actions: s(t.status) !== "done" ? (
+      <QuickCrudButton entity="agentTask" row={t}
+        data={{ status: "done", finished_at: new Date().toISOString() }}
+        label="Selesai" tone="green" onDone={ctx.close} />
+    ) : undefined,
+    editLabel: "Ubah tugas",
+    onEdit: () => ctx.crud(agentTaskConfig(), t),
+    reopen: (fresh) => openAgentTaskDetail(fresh, freshRow(fresh, "agent_tasks", t)),
+  });
+}
+
+function openMaterialDetail(ctx: Ctx, m: Row) {
+  openDetail(ctx, {
+    title: s(m.judul) || "Bank materi",
+    sub: `${s(m.kategori) || "Tanpa kategori"} · ${s(m.platform) || "Platform belum tercatat"}`,
+    icon: "konten",
+    tone: "green",
+    wide: true,
+    fields: [
+      ["Judul materi", s(m.judul)],
+      ["Kategori", s(m.kategori)],
+      ["Platform", s(m.platform)],
+      ["Status pakai", m.dipakai === true
+        ? <span className="chip green" key="dipakai">Dipakai</span>
+        : <span className="chip grey" key="dipakai">Belum dipakai</span>],
+      ["Isi materi", s(m.isi) || s(m.konten) || s(m.deskripsi)],
+      ["Dibuat", fmtDateTime(m.created_at)],
+    ],
+    actions: (
+      <QuickCrudButton entity="material" row={m} data={{ dipakai: m.dipakai !== true }}
+        label={m.dipakai === true ? "Tandai belum dipakai" : "Tandai dipakai"}
+        onDone={ctx.close} />
+    ),
+    editLabel: "Ubah materi",
+    onEdit: () => ctx.crud(materialConfig(), m),
+    reopen: (fresh) => openMaterialDetail(fresh, freshRow(fresh, "content_materials", m)),
+  });
+}
+
+function openEmployeeDetail(ctx: Ctx, employee: Row) {
+  openDetail(ctx, {
+    title: s(employee.nama) || "Pegawai",
+    sub: `${s(employee.jabatan) || "Jabatan belum tercatat"}${s(employee.departemen) ? ` · ${s(employee.departemen)}` : ""}`,
+    icon: "pegawai",
+    tone: "blue",
+    fields: [
+      ["Nama pegawai", s(employee.nama)],
+      ["Jabatan", s(employee.jabatan)],
+      ["Departemen", s(employee.departemen)],
+      ["Peran akses Control", titleCase(s(employee.peran) || "operator")],
+      ["WhatsApp", <span className="mono" key="wa">{s(employee.no_whatsapp) || "—"}</span>],
+      ["Email", s(employee.email)],
+      ["Status", statusChip(s(employee.status) || "aktif")],
+      ["Tanggal mulai", fmtDate(employee.tanggal_mulai)],
+      ["Catatan", s(employee.catatan)],
+    ],
+    editLabel: "Ubah pegawai",
+    onEdit: () => ctx.crud(employeeConfig(), employee),
+    reopen: (fresh) => openEmployeeDetail(fresh, freshRow(fresh, "employees", employee)),
+  });
+}
+
+function openJobDetail(ctx: Ctx, job: Row) {
+  openDetail(ctx, {
+    title: s(job.judul) || "Lowongan",
+    sub: [s(job.departemen), s(job.lokasi), displayName(job.tipe)].filter(Boolean).join(" · "),
+    icon: "pegawai",
+    tone: "amber",
+    fields: [
+      ["Judul lowongan", s(job.judul)],
+      ["Departemen", s(job.departemen)],
+      ["Lokasi kerja", s(job.lokasi)],
+      ["Jenis pekerjaan", displayName(job.tipe)],
+      ["Status", statusChip(s(job.status))],
+      ["Deskripsi pekerjaan", s(job.deskripsi)],
+    ],
+    editLabel: "Ubah lowongan",
+    onEdit: () => ctx.crud(jobOpeningConfig(), job),
+    reopen: (fresh) => openJobDetail(fresh, freshRow(fresh, "job_openings", job)),
+  });
+}
+
+function openCandidateDetail(ctx: Ctx, candidate: Row) {
+  openDetail(ctx, {
+    title: s(candidate.nama) || "Kandidat",
+    sub: s(candidate.posisi) || "Posisi belum tercatat",
+    icon: "klien",
+    tone: "green",
+    fields: [
+      ["Nama kandidat", s(candidate.nama)],
+      ["Posisi dilamar", s(candidate.posisi)],
+      ["WhatsApp", <span className="mono" key="wa">{s(candidate.no_whatsapp) || "—"}</span>],
+      ["Email", s(candidate.email)],
+      ["Tahap rekrutmen", statusChip(s(candidate.status))],
+      ["Catatan penilaian", s(candidate.catatan)],
+    ],
+    editLabel: "Ubah kandidat",
+    onEdit: () => ctx.crud(candidateConfig(), candidate),
+    reopen: (fresh) => openCandidateDetail(fresh, freshRow(fresh, "candidates", candidate)),
+  });
+}
+
+function openInboxDetail(ctx: Ctx, message: Row) {
+  openDetail(ctx, {
+    title: s(message.subjek) || "Pesan masuk",
+    sub: `${s(message.nama) || "Pengirim"} · ${fmtDateTime(message.created_at)}`,
+    icon: "kontak",
+    tone: "blue",
+    wide: true,
+    fields: [
+      ["Nama pengirim", s(message.nama)],
+      ["WhatsApp", <span className="mono" key="wa">{s(message.no_whatsapp) || "—"}</span>],
+      ["Email", s(message.email)],
+      ["Subjek pesan", s(message.subjek)],
+      ["Isi pesan", s(message.pesan)],
+      ["Status tindak lanjut", statusChip(s(message.status) || "baru")],
+      ["Sumber pesan", s(message.sumber)],
+      ["Masuk", fmtDateTime(message.created_at)],
+    ],
+    actions: s(message.status) !== "selesai" ? (
+      <QuickCrudButton entity="inboxMessage" row={message} data={{ status: "selesai" }}
+        label="Selesai" tone="green" onDone={ctx.close} />
+    ) : undefined,
+    editLabel: "Ubah pesan",
+    onEdit: () => ctx.crud(inboxConfig(), message),
+    reopen: (fresh) => openInboxDetail(fresh, freshRow(fresh, "contact_messages", message)),
+  });
+}
+
+function openWaDetail(ctx: Ctx, m: Row) {
+  openDetail(ctx, {
+    title: "Pesan WhatsApp",
+    sub: fmtDateTime(m.created_at),
+    icon: "wa",
+    tone: "green",
+    wide: true,
+    fields: [
+      ["Isi pesan", <span key="isi" style={{ whiteSpace: "pre-wrap" }}>{s(m.message_text) || "—"}</span>],
+      ["Nomor tujuan", <span className="mono" key="nomor">{s(m.phone_e164) || s(m.nomor_wa) || "—"}</span>],
+      ["Sumber", s(m.source)],
+      ["Status", s(m.status) ? statusChip(s(m.status)) : ""],
+      ["Terkirim", fmtDateTime(m.created_at)],
+    ],
+  });
+}
+
+function openOutreachDetail(ctx: Ctx, o: Row, msgs: Row[]) {
+  ctx.open({
+    title: s(o.nama) || "Kontak outreach",
+    sub: `${s(o.kategori) || "Tanpa kategori"} · ${s(o.nomor_wa)}`,
+    icon: "send", tone: "amber",
+    body: (
+      <div>
+        <dl className="kv">
+          <dt>Status</dt><dd>{statusLabel(o.status)}</dd>
+          <dt>Alamat</dt><dd>{s(o.alamat) || "—"}</dd>
+          <dt>Tindak lanjut</dt><dd>{num(n(o.sent_count))}× · terakhir {fmtDateTime(o.last_contact_at)}</dd>
+          <dt>Sumber kontak</dt><dd>{s(o.source) || "—"}</dd>
+          <dt>Catatan</dt><dd>{s(o.catatan) || "—"}</dd>
+          <dt>Terdaftar sejak</dt><dd>{fmtDate(o.created_at)}</dd>
+        </dl>
+        <h3>Riwayat WhatsApp ({msgs.length})</h3>
+        {msgs.length === 0
+          ? <p style={{ color: "var(--muted)" }}>Belum ada pesan tercatat untuk kontak ini.</p>
+          : msgs.map((m) => (
+              <button key={s(m.id)} type="button" className="row-item"
+                aria-label="Lihat detail pesan WhatsApp"
+                onClick={() => openWaDetail(ctx, m)}>
+                <span className="qico green"><Icon name="wa" /></span>
+                <span className="row-main"><b style={{ whiteSpace: "normal" }}>{s(m.message_text)}</b>
+                  <span>{fmtDateTime(m.created_at)} · {s(m.source)}</span></span>
+                <span className="chev"><Icon name="chev" size={18} /></span>
+              </button>
+            ))}
+      </div>
+    ),
+    footer: (
+      <>
+        <button className="btn" onClick={() => ctx.crud(outreachConfig(), o)}>Ubah kontak</button>
+        {s(o.status) !== "terkirim" && (
+          <OutreachSentButton row={o} onDone={ctx.close} />
+        )}
+      </>
+    ),
+    reopen: (fresh) => {
+      const row = freshRow(fresh, "outreach_contacts", o);
+      openOutreachDetail(
+        fresh,
+        row,
+        rows(fresh.data, "outreach_whatsapp_messages")
+          .filter((m) => s(m.outreach_contact_id) === s(row.id)),
+      );
+    },
+  });
 }
 
 /* ---------- Analitik ---------- */
@@ -1202,7 +2232,7 @@ function Analitik({ ctx }: { ctx: Ctx }) {
   perhatian.push({
     icon: "agent", tone: aiAktif ? "green" : "amber",
     title: aiAktif ? "Otak AI Global aktif" : "Otak AI Global belum aktif",
-    sub: aiAktif ? `${arr(aiProviders).length} layanan AI siap digunakan sebagai jalur utama dan cadangan.` : "Hubungkan layanan AI dan API key agar Agent AI dapat bekerja.",
+    sub: aiAktif ? `${arr(aiProviders).length} layanan AI siap digunakan sebagai jalur utama dan cadangan.` : "Sambungkan layanan AI di Pengaturan agar Agent AI bisa bekerja.",
     chip: "Pengaturan", chipTone: aiAktif ? "green" : "amber", view: "pengaturan",
   });
 
@@ -1211,10 +2241,10 @@ function Analitik({ ctx }: { ctx: Ctx }) {
       <div className="strip">
         <div className="strip-ico"><Icon name="info" /></div>
         <div>
-          <b>Ringkasan operasional terbaru.</b> {num(products.length)} produk · {num(clients.length)} klien ·{" "}
+          <b>Ringkasan terbaru.</b> {num(products.length)} produk · {num(clients.length)} klien ·{" "}
           {num(rows(d, "crm_contacts").length)} kontak klien &amp; mitra · {num(outreach.length)} outreach ·{" "}
           {num(licenses.length)} lisensi — diperbarui {fmtDateTime(d.fetchedAt)}.{" "}
-          <span className={`chip ${d.ok ? "green" : "amber"}`}>{d.ok ? "Data terbaru" : "Terhubung sebagian"}</span>
+          <span className={`chip ${d.ok ? "green" : "amber"}`}>{d.ok ? "Data terbaru" : "Data belum lengkap"}</span>
         </div>
       </div>
 
@@ -1285,7 +2315,7 @@ function Analitik({ ctx }: { ctx: Ctx }) {
           </section>
 
           <section className="card">
-            <div className="card-head"><div><h2>Outreach per kategori</h2><div className="card-sub">{num(outreach.length)} kontak dalam daftar tindak lanjut · {num(leadBelum.length)} belum dihubungi.</div></div></div>
+            <div className="card-head"><div><h2>Outreach per kategori</h2><div className="card-sub">{num(outreach.length)} kontak outreach · {num(leadBelum.length)} belum dihubungi.</div></div></div>
             {kategori.map(([kat, count]) => (
               <div className="bar-row" key={kat}>
                 <span style={{ fontWeight: 700 }}>{kat}</span>
@@ -1351,26 +2381,37 @@ function itemSummary(item: unknown): string {
     .join(" · ");
 }
 
-function ContentDetail({ value }: { value: unknown }) {
+function ContentDetail({ ctx, value }: { ctx: Ctx; value: unknown }) {
   if (Array.isArray(value)) {
-    if (value.length === 0) return <Empty title="Bagian ini masih kosong" text="Item yang diterbitkan akan tampil di sini." />;
+    if (value.length === 0) return <Empty title="Bagian ini masih kosong" text="Item yang ditambahkan akan tampil di sini." />;
     return (
       <div>
         {value.map((item, i) => (
-          <div key={i} className="row-item" style={{ cursor: "default" }}>
+          <button key={i} type="button" className="row-item"
+            aria-label={`Lihat detail ${itemTitle(item, `Item ${i + 1}`)}`}
+            onClick={() => openDetail(ctx, {
+              title: itemTitle(item, `Item ${i + 1}`),
+              sub: "Bagian konten publik",
+              icon: "konten", tone: "green", wide: true,
+              fields: item && typeof item === "object"
+                ? Object.entries(item as Row).map(([key, entry]) =>
+                    [titleCase(key), readableValue(entry)] as DetailField)
+                : [["Isi", readableValue(item)]],
+            })}>
             <span className="qico green"><Icon name="konten" /></span>
             <span className="row-main">
               <b style={{ whiteSpace: "normal" }}>{itemTitle(item, `Item ${i + 1}`)}</b>
               {itemSummary(item) && <span style={{ whiteSpace: "normal" }}>{itemSummary(item)}</span>}
             </span>
-          </div>
+            <span className="chev"><Icon name="chev" size={18} /></span>
+          </button>
         ))}
       </div>
     );
   }
   if (value && typeof value === "object") {
     const entries = Object.entries(value as Row);
-    if (entries.length === 0) return <Empty title="Bagian ini masih kosong" text="Pengaturan yang diterbitkan akan tampil di sini." />;
+    if (entries.length === 0) return <Empty title="Bagian ini masih kosong" text="Pengaturan yang ditambahkan akan tampil di sini." />;
     return (
       <dl className="kv">
         {entries.map(([key, item]) => (
@@ -1394,6 +2435,155 @@ function siteValue(d: Bootstrap, key: string): unknown {
   return rows(d, "site_content").find((r) => s(r.key) === key)?.value;
 }
 
+
+/* Detail hardware & jasa: konsep modal detail klien (avatar inisial,
+   kartu ringkasan chip + statistik, kartu info dua kolom), isi dihitung
+   ulang dari data terbaru setiap render. */
+function openHardwareDetail(ctx: Ctx, hardware: Row) {
+  ctx.open({
+    title: s(hardware.name), sub: s(hardware.category) || "Hardware",
+    icon: "box", tone: "amber", wide: true, body: null,
+    render: (fresh) => {
+      const h = (arr(siteValue(fresh.data, "hardware")) as Row[])
+        .find((x) => (s(hardware.id) && s(x.id) === s(hardware.id)) || s(x.name) === s(hardware.name))
+        ?? hardware;
+      const specs = arr(h.specs).map(s).filter(Boolean);
+      const inBox = arr(h.inBox).map(s).filter(Boolean);
+      return {
+        title: s(h.name) || "Hardware",
+        sub: s(h.category) || "Hardware",
+        avatarText: initials(s(h.name) || "Hardware"),
+        avatarTone: "amber",
+        body: (
+          <div className="cd">
+            <DetailSummary
+              chips={(
+                <>
+                  {s(h.tag) && <span className="chip amber">{s(h.tag)}</span>}
+                  {s(h.category) && <span className="chip grey">{s(h.category)}</span>}
+                  <span className="chip blue">Hardware</span>
+                </>
+              )}
+              stats={[
+                ["Harga", rp(h.price), s(h.tag) || undefined],
+                ["Kategori", s(h.category) || "—", undefined],
+                ["Spesifikasi", `${specs.length} poin`, specs.length === 0 ? "Belum dicatat" : undefined],
+                ["Isi paket", `${inBox.length} item`, inBox.length === 0 ? "Belum dicatat" : undefined],
+              ]}
+            />
+            {s(h.desc) && <p className="cd-lead">{s(h.desc)}</p>}
+            <div className="cd-info-grid">
+              <CdInfoCard
+                title="Harga & ukuran"
+                rows={[
+                  ["Harga", rp(h.price)],
+                  ["Berat", s(h.weight) || "Belum tercatat"],
+                  ["Dimensi", s(h.dimensions) || "Belum tercatat"],
+                  ["Label promosi", s(h.tag) || "—"],
+                ]}
+              />
+              <CdInfoCard
+                title="Identitas"
+                rows={[
+                  ["Nama hardware", s(h.name)],
+                  ["Kategori", s(h.category) || "—"],
+                  ["Spesifikasi tercatat", `${specs.length} poin`],
+                  ["Isi paket tercatat", `${inBox.length} item`],
+                ]}
+              />
+              {specs.length > 0 && (
+                <section className="cd-card">
+                  <h3>Spesifikasi</h3>
+                  <ul className="cd-checklist">
+                    {specs.map((x, j) => <li key={j}>{x}</li>)}
+                  </ul>
+                </section>
+              )}
+              {inBox.length > 0 && (
+                <section className="cd-card">
+                  <h3>Isi paket</h3>
+                  <ul className="cd-checklist">
+                    {inBox.map((x, j) => <li key={j}>{x}</li>)}
+                  </ul>
+                </section>
+              )}
+            </div>
+            <p className="cd-note">
+              Harga, spesifikasi, dan isi paket mengikuti katalog hardware yang tayang.
+            </p>
+          </div>
+        ),
+        footer: (
+          <button className="btn" onClick={() => fresh.crud(hardwareConfig(), h)}>
+            <Icon name="pencil" size={16} /> Ubah hardware
+          </button>
+        ),
+      };
+    },
+  });
+}
+
+function openServiceDetail(ctx: Ctx, service: Row) {
+  ctx.open({
+    title: s(service.title), sub: s(service.subtitle) || "Jasa Layanan",
+    icon: "pegawai", tone: "green", wide: true, body: null,
+    render: (fresh) => {
+      const x = (arr(siteValue(fresh.data, "services")) as Row[])
+        .find((y) => (s(service.id) && s(y.id) === s(service.id)) || s(y.title) === s(service.title))
+        ?? service;
+      const scope = s(x.desc).split(/\n+/).map((line) => line.trim()).filter(Boolean);
+      return {
+        title: s(x.title) || "Jasa Layanan",
+        sub: s(x.subtitle) || "Jasa Layanan",
+        avatarText: initials(s(x.title) || "Jasa"),
+        avatarTone: "green",
+        body: (
+          <div className="cd">
+            <DetailSummary
+              chips={(
+                <>
+                  <span className="chip green">{s(x.subtitle) || "Jasa Layanan"}</span>
+                  <span className="chip grey">Jasa</span>
+                </>
+              )}
+              stats={[
+                ["Layanan", s(x.title) || "—", s(x.subtitle) || undefined],
+                ["Kategori", s(x.subtitle) || "—", undefined],
+                ["Ruang lingkup", scope.length > 1 ? `${scope.length} poin` : "Tercatat",
+                  scope.length === 0 ? "Belum dicatat" : undefined],
+                ["Jadwal", "Disepakati bersama", "Bersama klien"],
+              ]}
+            />
+            <div className="cd-info-grid">
+              <section className="cd-card cd-card-wide">
+                <h3>Ruang lingkup layanan</h3>
+                {scope.length > 1 ? (
+                  <ul className="cd-checklist">
+                    {scope.map((line, j) => <li key={j}>{line}</li>)}
+                  </ul>
+                ) : (
+                  <p className="cd-lead" style={{ margin: 0 }}>
+                    {s(x.desc) || "Ruang lingkup layanan belum dicatat."}
+                  </p>
+                )}
+              </section>
+            </div>
+            <p className="cd-note">
+              Ruang lingkup layanan mengikuti penawaran yang tayang. Jadwal
+              pelaksanaan disepakati bersama klien.
+            </p>
+          </div>
+        ),
+        footer: (
+          <button className="btn" onClick={() => fresh.crud(serviceConfig(), x)}>
+            <Icon name="pencil" size={16} /> Ubah jasa layanan
+          </button>
+        ),
+      };
+    },
+  });
+}
+
 /* ---------- Katalog ---------- */
 function Katalog({ ctx }: { ctx: Ctx }) {
   const [tab, setTab] = useState<"software" | "hardware" | "jasa">("software");
@@ -1412,10 +2602,8 @@ function Katalog({ ctx }: { ctx: Ctx }) {
         <button className={tab === "jasa" ? "on" : ""} onClick={() => setTab("jasa")}>Jasa Layanan · {services.length}</button>
       </div>
       <div className="toolbar">
-        <label className="searchbox" style={{ display: "flex" }}>
-          <Icon name="search" size={18} />
-          <input aria-label="Cari di katalog" placeholder="Cari produk…" value={q} onChange={(e) => setQ(e.target.value)} />
-        </label>
+        <CustomSearchBox ariaLabel="Cari di katalog" placeholder="Cari produk…"
+          style={{ display: "flex" }} value={q} onChange={setQ} />
         <button
           className="btn"
           onClick={() => ctx.crud(tab === "software" ? productConfig() : tab === "hardware" ? hardwareConfig() : serviceConfig())}
@@ -1452,35 +2640,10 @@ function Katalog({ ctx }: { ctx: Ctx }) {
 
       {tab === "hardware" && (
         hardware.filter((h) => match(s(h.name) + s(h.category))).length === 0
-          ? <Empty title="Belum ada hardware yang cocok" text="Produk hardware yang diterbitkan akan tampil di sini. Kosongkan pencarian untuk melihat seluruh katalog." />
+          ? <Empty title="Belum ada hardware yang cocok" text="Hardware yang ditambahkan akan tampil di sini. Kosongkan pencarian untuk melihat seluruh katalog." />
           : <div className="prod-grid">
               {hardware.filter((h) => match(s(h.name) + s(h.category))).map((h, i) => (
-                <button key={s(h.id) || i} className="prod" onClick={() => ctx.open({
-                  title: s(h.name), sub: s(h.category) || "Hardware", icon: "box", tone: "amber",
-                  body: (
-                    <div>
-                      <p style={{ marginTop: 0, lineHeight: 1.6 }}>{s(h.desc)}</p>
-                      <dl className="kv">
-                        <dt>Harga</dt><dd>{rp(h.price)}</dd>
-                        <dt>Berat</dt><dd>{s(h.weight) || "—"}</dd>
-                        <dt>Dimensi</dt><dd>{s(h.dimensions) || "—"}</dd>
-                        <dt>Label</dt><dd>{s(h.tag) || "—"}</dd>
-                      </dl>
-                      {arr(h.specs).length > 0 && (<>
-                        <h3>Spesifikasi</h3>
-                        <ul>{arr(h.specs).map((x, j) => <li key={j}>{s(x)}</li>)}</ul>
-                      </>)}
-                      {arr(h.inBox).length > 0 && (<>
-                        <h3>Isi paket</h3>
-                        <ul>{arr(h.inBox).map((x, j) => <li key={j}>{s(x)}</li>)}</ul>
-                      </>)}
-                      <p style={{ color: "var(--muted)", fontSize: 12.5 }}>Harga, spesifikasi, dan isi paket mengikuti katalog hardware yang tayang.</p>
-                      <div className="section-actions">
-                        <button className="btn" onClick={() => ctx.crud(hardwareConfig(), h)}>Ubah hardware</button>
-                      </div>
-                    </div>
-                  ),
-                })}>
+                <button key={s(h.id) || i} className="prod" onClick={() => openHardwareDetail(ctx, h)}>
                   <span className="qico amber" style={{ width: 46, height: 46 }}><Icon name="box" size={23} /></span>
                   <h3>{s(h.name)}</h3>
                   <p>{s(h.desc)}</p>
@@ -1496,17 +2659,10 @@ function Katalog({ ctx }: { ctx: Ctx }) {
 
       {tab === "jasa" && (
         services.filter((x) => match(s(x.title) + s(x.subtitle))).length === 0
-          ? <Empty title="Belum ada jasa yang cocok" text="Jasa layanan yang diterbitkan akan tampil di sini. Kosongkan pencarian untuk melihat seluruh layanan." />
+          ? <Empty title="Belum ada jasa yang cocok" text="Jasa layanan yang ditambahkan akan tampil di sini. Kosongkan pencarian untuk melihat seluruh layanan." />
           : <div className="prod-grid">
               {services.filter((x) => match(s(x.title) + s(x.subtitle))).map((x, i) => (
-                <button key={s(x.id) || i} className="prod" onClick={() => ctx.open({
-                  title: s(x.title), sub: s(x.subtitle), icon: "pegawai", tone: "green",
-                  body: <div><p style={{ marginTop: 0, lineHeight: 1.65 }}>{s(x.desc)}</p>
-                    <p style={{ color: "var(--muted)", fontSize: 12.5 }}>Ruang lingkup layanan mengikuti penawaran yang tayang. Jadwal pelaksanaan disepakati bersama klien.</p>
-                    <div className="section-actions">
-                      <button className="btn" onClick={() => ctx.crud(serviceConfig(), x)}>Ubah jasa layanan</button>
-                    </div></div>,
-                })}>
+                <button key={s(x.id) || i} className="prod" onClick={() => openServiceDetail(ctx, x)}>
                   <span className="qico green" style={{ width: 46, height: 46 }}><Icon name="pegawai" size={23} /></span>
                   <h3>{s(x.title)}</h3>
                   <p>{s(x.desc)}</p>
@@ -1519,22 +2675,19 @@ function Katalog({ ctx }: { ctx: Ctx }) {
   );
 }
 
-function openProduct(ctx: Ctx, p: Row) {
-  const isIde = s(p.name).toLowerCase().includes("ide bisnis");
-  ctx.open({
-    title: s(p.name),
-    sub: `${s(p.tagline) || titleCase(s(p.app_type))} · ${s(p.price_label) || "harga belum ditetapkan"}`,
-    icon: "katalog", tone: "orange", wide: true, xl: isIde,
-    footerNote: isIde
-      ? "Konten Ide Bisnis · Draf dan Tayang dikelola dari sini"
-      : undefined,
-    body: <ProductDetail ctx={ctx} p={p} />,
-  });
-}
-
-function ProductDetail({ ctx, p }: { ctx: Ctx; p: Row }) {
+/* Modal detail produk Katalog: konsep modal detail klien — avatar
+   inisial, kartu ringkasan (chip status + 4 statistik), tab bergaris
+   bawah ber-badge hitungan, kartu info dua kolom, item berbingkai,
+   keadaan kosong rapi, aksi di footer. Isi dihitung ulang dari data
+   terbaru setiap render, jadi kembali dari sub-modal (lisensi, promo,
+   pesanan, blueprint, CMS, situs masjid) langsung menampilkan data
+   segar tanpa kehilangan tab yang sedang dibuka. */
+function openProduct(ctx: Ctx, product: Row) {
+  const build = (ctx: Ctx): SheetRender => {
+  const p = freshRow(ctx, "products", product);
   const d = ctx.data;
   const licenses = rows(d, "licenses").filter((l) => s(l.app_type) === s(p.app_type) || s(l.product_id) === s(p.id));
+  const activeLicenses = licenses.filter((l) => s(l.status) === "active").length;
   const clients = rows(d, "clients").filter((c) => s(c.app_type) === s(p.app_type));
   const devices = rows(d, "license_devices");
   const isIde = s(p.name).toLowerCase().includes("ide bisnis");
@@ -1543,138 +2696,278 @@ function ProductDetail({ ctx, p }: { ctx: Ctx; p: Row }) {
   const promos = rows(d, "ide_bisnis_promos");
   const orders = rows(d, "ide_bisnis_orders");
   const masjidSites = rows(d, "masjid_sites");
-  const [tab, setTab] = useState<"ringkasan" | "blueprint" | "promo" | "pesanan" | "lisensi">("ringkasan");
+  const features = arr(p.features).map(s).filter(Boolean);
+  const blank = "Belum tercatat";
+  const quota = (v: unknown) => (v === null || v === undefined || s(v) === "" ? blank : num(n(v)));
 
-  const summary = (
-    <div>
-      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 14 }}>
-        {statusChip(s(p.status))}
-        <span className="chip grey">{p.visible === false ? "Sembunyi" : "Tampil"}</span>
-        <span className="chip blue">{licenses.length} lisensi</span>
-        <span className="chip grey">{clients.length} klien</span>
-        {s(p.kode_produk) && <span className="chip orange mono">{s(p.kode_produk)}</span>}
-      </div>
-      {s(p.description) && <p style={{ lineHeight: 1.65, marginTop: 0 }}>{s(p.description)}</p>}
-      <div className="section-actions" style={{ marginTop: 0, marginBottom: 14 }}>
-        <button className="btn" onClick={() => ctx.crud(productConfig(), p)}>Ubah produk</button>
-        <button className="btn ghost" onClick={() => ctx.crud(licenseConfig(p))}>+ Tambah lisensi</button>
-      </div>
-      <dl className="kv">
-        <dt>Harga</dt><dd>{s(p.price_before_label) ? `${s(p.price_before_label)} → ` : ""}{s(p.price_label) || "—"}</dd>
-        <dt>Kuota transaksi</dt><dd>{p.tx_quota === null || p.tx_quota === undefined ? "—" : num(n(p.tx_quota))}</dd>
-        <dt>Maks perangkat</dt><dd>{p.max_devices === null || p.max_devices === undefined ? "—" : num(n(p.max_devices))}</dd>
-        <dt>Maks pengguna</dt><dd>{p.max_users === null || p.max_users === undefined ? "—" : num(n(p.max_users))}</dd>
-        <dt>Diperbarui</dt><dd>{fmtDateTime(p.updated_at)}</dd>
-      </dl>
-      {arr(p.features).length > 0 && (<>
-        <h3>Fitur</h3>
-        <ul>{arr(p.features).map((f, i) => <li key={i}>{s(f)}</li>)}</ul>
-      </>)}
+  const openKopiCms = () =>
+    ctx.open({
+      title: s(p.name),
+      sub: "Konten blueprint — Kopi Gerobakan",
+      icon: "laporan",
+      tone: "orange",
+      xl: true,
+      footerSlot: true,
+      body: <KopiCms onBack={ctx.close} />,
+    });
+
+  const ringkasan = (
+    <div className="cd-info-grid">
+      <CdInfoCard
+        title="Harga & tampil"
+        rows={[
+          ["Harga", s(p.price_label) || "Harga belum ditetapkan"],
+          ["Harga coret", s(p.price_before_label) || "—"],
+          ["Status produk", statusChip(s(p.status))],
+          ["Tampil di katalog", p.visible === false ? "Sembunyi" : "Tampil"],
+          ["Kode produk", s(p.kode_produk)
+            ? <span className="mono" key="kode">{s(p.kode_produk)}</span> : "—"],
+          ["Kode aplikasi", <span className="mono" key="app">{s(p.app_type) || "—"}</span>],
+        ]}
+      />
+      <CdInfoCard
+        title="Kapasitas"
+        rows={[
+          ["Klien tercatat", num(clients.length)],
+          ["Lisensi terbit", `${num(licenses.length)} (${num(activeLicenses)} aktif)`],
+          ["Kuota transaksi", quota(p.tx_quota)],
+          ["Maksimum perangkat", quota(p.max_devices)],
+          ["Maksimum pengguna", quota(p.max_users)],
+          ["Diperbarui", fmtDateTime(p.updated_at)],
+        ]}
+      />
+      {(s(p.description) || s(p.tagline)) && (
+        <section className="cd-card cd-card-wide">
+          <h3>Tentang produk</h3>
+          {s(p.tagline) && <p className="cd-lead" style={{ margin: "0 0 6px", fontWeight: 700 }}>{s(p.tagline)}</p>}
+          {s(p.description) && <p className="cd-lead" style={{ margin: 0 }}>{s(p.description)}</p>}
+        </section>
+      )}
+      {features.length > 0 && (
+        <section className="cd-card cd-card-wide">
+          <h3>Fitur utama ({features.length})</h3>
+          <ul className="cd-checklist cd-checklist-2col">
+            {features.map((f, i) => <li key={i}>{f}</li>)}
+          </ul>
+        </section>
+      )}
+      {(s(p.store_url) || s(p.vercel_url)) && (
+        <CdInfoCard
+          title="Tautan"
+          rows={[
+            ["Tautan toko", s(p.store_url)
+              ? <a key="store" href={s(p.store_url)} target="_blank" rel="noreferrer">{s(p.store_url)}</a> : "—"],
+            ["Tautan aplikasi", s(p.vercel_url)
+              ? <a key="app" href={s(p.vercel_url)} target="_blank" rel="noreferrer">{s(p.vercel_url)}</a> : "—"],
+          ]}
+        />
+      )}
     </div>
   );
 
-  const licenseList = (
+  const lisensi = (
     <div>
-      <h3>Lisensi produk ini ({licenses.length})</h3>
+      <h3 className="cd-section-title">Lisensi produk ini <span>{licenses.length}</span></h3>
       {licenses.length === 0
-        ? <p style={{ color: "var(--muted)" }}>Belum ada lisensi terbit untuk produk ini.</p>
+        ? <CdEmpty icon="key" title="Belum ada lisensi terbit"
+            text="Lisensi yang diterbitkan untuk produk ini akan tampil di sini."
+            action={<button className="btn" onClick={() => ctx.crud(licenseConfig(p))}>
+              + Tambah lisensi
+            </button>} />
         : licenses.map((l) => (
-            <div key={s(l.id)} className="row-item" style={{ cursor: "default" }}>
+            <button key={s(l.id)} type="button" className="cd-item cd-item-btn"
+              aria-label={`Lihat detail lisensi ${titleCase(s(l.plan) || "lisensi")}`}
+              onClick={() => openLicenseDetail(ctx, l, p)}>
               <span className="qico blue"><Icon name="key" /></span>
               <span className="row-main">
                 <b>{titleCase(s(l.plan) || "Lisensi")} · {s(l.outlet_ref) || "tanpa outlet"}</b>
                 <span>Serial {s(l.current_serial_masked) || "—"} · {devices.filter((x) => s(x.license_id) === s(l.id)).length} perangkat · berakhir {fmtDate(l.expires_at)}</span>
               </span>
               {statusChip(s(l.status))}
-              <span className="row-actions">
-                <button className="mini-btn" onClick={() => ctx.crud(licenseConfig(p), l)}>Ubah</button>
-              </span>
-            </div>
+              <span className="chev"><Icon name="chev" size={18} /></span>
+            </button>
           ))}
     </div>
   );
 
-  if (!isIde) {
-    return (
-      <div>
-        {summary}
-        {licenseList}
-        {isMasjid && (<>
-          <h3>Situs Masjid ({masjidSites.length})</h3>
-          {masjidSites.length === 0
-            ? <p style={{ color: "var(--muted)" }}>Belum ada situs masjid terdaftar.</p>
-            : masjidSites.map((m) => (
-                <div key={s(m.id)} className="row-item" style={{ cursor: "default" }}>
-                  <span className="qico green"><Icon name="konten" /></span>
-                  <span className="row-main"><b>{s(m.nama)}</b><span className="mono">{s(m.slug)}</span></span>
-                  {statusChip(s(m.status))}
-                </div>
-              ))}
-          <p style={{ color: "var(--muted)", fontSize: 12.5 }}>
-            Daftar situs yang terhubung dengan Manajemen Masjid. Masjid Neon dikelola sebagai produk terpisah.
-          </p>
-        </>)}
-      </div>
-    );
-  }
-
-  const tabs = [
-    ["ringkasan", "Ringkasan"],
-    ["blueprint", `Blueprint & Konten · ${blueprints.length}`],
-    ["promo", `Promo · ${promos.length}`],
-    ["pesanan", `Pesanan · ${orders.length}`],
-    ["lisensi", `Lisensi · ${licenses.length}`],
-  ] as const;
-
-  return (
+  const situsMasjid = (
     <div>
-      <div className="tabs" role="tablist" aria-label="Tab detail Ide Bisnis" style={{ marginBottom: 16 }}>
-        {tabs.map(([id, label]) => (
-          <button key={id} role="tab" aria-selected={tab === id}
-            className={tab === id ? "on" : ""} onClick={() => setTab(id)}>{label}</button>
-        ))}
-      </div>
-      {tab === "ringkasan" && summary}
-      {tab !== "ringkasan" && tab !== "lisensi" && (
-        <IdeBisnisSection
-          ctx={ctx}
-          part={tab}
-          blueprints={blueprints}
-          promos={promos}
-          orders={orders}
-          onOpenKopiCms={() =>
-            ctx.open({
-              title: s(p.name),
-              sub: "Editor konten — Kopi Gerobakan",
-              icon: "laporan",
-              tone: "orange",
-              xl: true,
-              footerNote: "Konten Ide Bisnis · Perubahan tersimpan otomatis",
-              body: <KopiCms onBack={() => openProduct(ctx, p)} />,
-            })
-          }
-        />
-      )}
-      {tab === "lisensi" && licenseList}
+      <h3 className="cd-section-title">Situs Masjid <span>{masjidSites.length}</span></h3>
+      {masjidSites.length === 0
+        ? <CdEmpty icon="konten" title="Belum ada situs masjid"
+            text="Situs masjid yang terhubung dengan Manajemen Masjid akan tampil di sini." />
+        : masjidSites.map((m) => (
+            <button key={s(m.id)} type="button" className="cd-item cd-item-btn"
+              aria-label={`Lihat detail situs masjid ${s(m.nama)}`}
+              onClick={() => openDetail(ctx, {
+                title: s(m.nama) || "Situs masjid",
+                sub: s(m.slug) || "Situs Masjid",
+                icon: "konten", tone: "green", wide: true,
+                avatarText: initials(s(m.nama) || "Masjid"),
+                avatarTone: "green",
+                chips: (
+                  <>
+                    {statusChip(s(m.status))}
+                    <span className="chip green">Manajemen Masjid</span>
+                    {s(m.slug) && <span className="chip grey mono">{s(m.slug)}</span>}
+                  </>
+                ),
+                stats: [
+                  ["Status", statusLabel(m.status), "Manajemen Masjid"],
+                  ["Alamat situs", s(m.slug) || "—", undefined],
+                  ["Terdaftar sejak", fmtDate(m.created_at), undefined],
+                  ["Diperbarui", fmtDateTime(m.updated_at), undefined],
+                ],
+                cards: [
+                  {
+                    title: "Situs",
+                    rows: [
+                      ["Nama situs", s(m.nama)],
+                      ["Alamat situs", <span className="mono" key="slug">{s(m.slug) || "—"}</span>],
+                      ["Status", statusChip(s(m.status))],
+                    ],
+                  },
+                  {
+                    title: "Riwayat",
+                    rows: [
+                      ["Terdaftar sejak", fmtDate(m.created_at)],
+                      ["Diperbarui", fmtDateTime(m.updated_at)],
+                      ["Produk terhubung", "Manajemen Masjid"],
+                    ],
+                  },
+                ],
+                fields: [],
+                note: "Situs ini terhubung dengan Manajemen Masjid. Masjid Neon dikelola sebagai produk terpisah.",
+              })}>
+              <span className="qico green"><Icon name="konten" /></span>
+              <span className="row-main"><b>{s(m.nama)}</b><span className="mono">{s(m.slug)}</span></span>
+              {statusChip(s(m.status))}
+              <span className="chev"><Icon name="chev" size={18} /></span>
+            </button>
+          ))}
+      <p className="cd-note">
+        Daftar situs yang terhubung dengan Manajemen Masjid. Masjid Neon
+        dikelola sebagai produk terpisah.
+      </p>
     </div>
   );
+
+  const tabs = [
+    { id: "ringkasan", label: "Ringkasan", content: ringkasan },
+    ...(isIde
+      ? [
+          {
+            id: "blueprint",
+            label: "Blueprint & Konten",
+            count: blueprints.length,
+            content: (
+              <IdeBisnisSection ctx={ctx} blueprints={blueprints} promos={promos}
+                orders={orders} onOpenKopiCms={openKopiCms} part="blueprint" />
+            ),
+          },
+          {
+            id: "promo",
+            label: "Promo",
+            count: promos.length,
+            content: (
+              <IdeBisnisSection ctx={ctx} blueprints={blueprints} promos={promos}
+                orders={orders} onOpenKopiCms={openKopiCms} part="promo" />
+            ),
+          },
+          {
+            id: "pesanan",
+            label: "Pesanan",
+            count: orders.length,
+            content: (
+              <IdeBisnisSection ctx={ctx} blueprints={blueprints} promos={promos}
+                orders={orders} onOpenKopiCms={openKopiCms} part="pesanan" />
+            ),
+          },
+        ]
+      : []),
+    { id: "lisensi", label: "Lisensi", count: licenses.length, content: lisensi },
+    ...(isMasjid
+      ? [{ id: "situs", label: "Situs Masjid", count: masjidSites.length, content: situsMasjid }]
+      : []),
+  ];
+
+  return {
+    title: s(p.name),
+    sub: s(p.tagline) || titleCase(s(p.app_type)) || "Produk Software",
+    avatarText: initials(s(p.name) || "Produk"),
+    avatarTone: "orange",
+    body: (
+      <div className="cd">
+        <DetailSummary
+          chips={(
+            <>
+              {statusChip(s(p.status))}
+              <span className={`chip ${p.visible === false ? "grey" : "green"}`}>
+                {p.visible === false ? "Sembunyi dari katalog" : "Tampil di katalog"}
+              </span>
+              <span className="chip blue">{licenses.length} lisensi</span>
+              <span className="chip grey">{clients.length} klien</span>
+              {isIde && <span className="chip orange">{blueprints.length} blueprint</span>}
+              {s(p.kode_produk) && <span className="chip orange mono">{s(p.kode_produk)}</span>}
+            </>
+          )}
+          stats={[
+            ["Harga", s(p.price_label) || "Belum ditetapkan",
+              s(p.price_before_label) ? `Harga coret ${s(p.price_before_label)}` : statusLabel(p.status)],
+            ["Lisensi", `${num(licenses.length)} terbit`, `${num(activeLicenses)} aktif`],
+            ["Klien", num(clients.length), clients.length === 0 ? "Belum ada klien tercatat" : "Tercatat memakai produk ini"],
+            isIde
+              ? ["Blueprint", `${num(blueprints.length)} blueprint`,
+                  `${num(orders.length)} pesanan · ${num(promos.length)} promo`]
+              : isMasjid
+                ? ["Situs Masjid", `${num(masjidSites.length)} situs`, "Terhubung ke Manajemen Masjid"]
+                : ["Diperbarui", fmtDate(p.updated_at), fmtDateTime(p.updated_at)],
+          ]}
+        />
+        <SheetTabs
+          className="cd-tabs"
+          ariaLabel={isIde ? "Tab detail Ide Bisnis" : "Tab detail produk"}
+          tabs={tabs}
+        />
+      </div>
+    ),
+    footer: (
+      <>
+        <button className="btn" onClick={() => ctx.crud(productConfig(), p)}>
+          <Icon name="pencil" size={16} /> Ubah produk
+        </button>
+        <button className="btn ghost" onClick={() => ctx.crud(licenseConfig(p))}>
+          + Tambah lisensi
+        </button>
+      </>
+    ),
+  };
+  };
+
+  const isIde = s(product.name).toLowerCase().includes("ide bisnis");
+  ctx.open({
+    title: s(product.name),
+    icon: "katalog", tone: "orange", wide: true, xl: isIde,
+    body: null,
+    render: build,
+  });
 }
 
 /* ---------- Ide Bisnis: blueprint, promo, pesanan, CMS Kopi ---------- */
 function IdeBisnisSection({
   ctx,
-  part = "semua",
   blueprints,
   promos,
   orders,
   onOpenKopiCms,
+  part,
 }: {
   ctx: Ctx;
-  part?: "semua" | "blueprint" | "promo" | "pesanan";
   blueprints: Row[];
   promos: Row[];
   orders: Row[];
   onOpenKopiCms: () => void;
+  part: "blueprint" | "promo" | "pesanan";
 }) {
   const isKopi = (b: Row) =>
     /kopi/i.test(`${s(b.name)} ${s(b.key)} ${s(b.slug)}`);
@@ -1682,9 +2975,10 @@ function IdeBisnisSection({
 
   const kopiRow = (b: Row | null) => (
     <button
-      className="row-item cms-entry ide-blueprint-row"
+      type="button"
+      className="cd-item cd-item-btn cd-item-highlight"
       onClick={onOpenKopiCms}
-      aria-label="Buka editor konten Kopi Gerobakan"
+      aria-label="Kelola konten Kopi Gerobakan"
     >
       <span className="qico orange"><Icon name="laporan" /></span>
       <span className="row-main">
@@ -1693,138 +2987,686 @@ function IdeBisnisSection({
           {b
             ? `${n(b.chapterCount)} bab · bundle ${s(b.bundleApp) || "—"} · ${arr(b.packages).length} paket · `
             : ""}
-          Editor konten: bab, materi, checklist, worksheet, SOP, Draf/Tayang, pratinjau pembeli
+          Kelola bab, materi, checklist, worksheet, SOP, status Draf/Tayang, dan pratinjau pembeli
         </span>
       </span>
-      <span className="chip orange">Editor konten</span>
+      <span className="chip orange">Kelola konten</span>
       {b && statusChip(s(b.status))}
       <span className="chev"><Icon name="chev" size={18} /></span>
     </button>
   );
 
-  return (
-    <>
-      {(part === "semua" || part === "blueprint") && (<>
-      <h3>Blueprint Ide Bisnis ({blueprints.length})</h3>
-      <p style={{ color: "var(--muted)", fontSize: 13, marginTop: 0, lineHeight: 1.55 }}>
-        Kelola bab, materi, checklist, worksheet, dan dokumen SOP blueprint.
-        Status Tayang menentukan versi yang dibaca pembeli.
-      </p>
-      {blueprints.map((b, i) =>
-        isKopi(b) ? (
-          <div key={s(b.key) || i}>{kopiRow(b)}</div>
+  if (part === "blueprint") {
+    return (
+      <div>
+        <h3 className="cd-section-title">Blueprint Ide Bisnis <span>{blueprints.length}</span></h3>
+        <p className="cd-lead">
+          Kelola bab, materi, checklist, worksheet, dan dokumen SOP blueprint.
+          Status Tayang menentukan versi yang dibaca pembeli.
+        </p>
+        {blueprints.length === 0 && !hasKopi ? (
+          <CdEmpty icon="laporan" title="Belum ada blueprint"
+            text="Blueprint Ide Bisnis yang ditambahkan akan tampil di sini." />
         ) : (
-          <div key={s(b.key) || i} className="row-item ide-blueprint-row" style={{ cursor: "default" }}>
-            <span className="qico orange"><Icon name="laporan" /></span>
-            <span className="row-main">
-              <b>{s(b.name)}</b>
-              <span>{n(b.chapterCount)} bab · bundle {s(b.bundleApp) || "—"} · {arr(b.packages).length} paket</span>
-            </span>
-            <span className="chip grey">Konten blueprint</span>
-            {statusChip(s(b.status))}
-          </div>
-        ),
-      )}
-      {!hasKopi && kopiRow(null)}
-      </>)}
-      {(part === "semua" || part === "promo") && (<>
-      <div className="section-actions" style={{ justifyContent: "space-between" }}>
-        <h3 style={{ margin: 0 }}>Promo produk ({promos.length})</h3>
-        <button className="btn small" onClick={() => ctx.crud(promoConfig())}>+ Tambah promo</button>
+          blueprints.map((b, i) =>
+            isKopi(b) ? (
+              <div key={s(b.key) || i}>{kopiRow(b)}</div>
+            ) : (
+              <button key={s(b.key) || i} type="button" className="cd-item cd-item-btn"
+                aria-label={`Lihat detail blueprint ${s(b.name)}`}
+                onClick={() => openDetail(ctx, {
+                  title: s(b.name) || "Blueprint Ide Bisnis",
+                  sub: `${n(b.chapterCount)} bab · bundle ${s(b.bundleApp) || "—"}`,
+                  icon: "laporan", tone: "orange", wide: true,
+                  avatarText: initials(s(b.name) || "Blueprint"),
+                  avatarTone: "orange",
+                  chips: (
+                    <>
+                      {s(b.status) ? statusChip(s(b.status)) : <span className="chip grey">Tanpa status</span>}
+                      <span className="chip orange">{n(b.chapterCount)} bab</span>
+                      <span className="chip grey">{arr(b.packages).length} paket</span>
+                      {s(b.bundleApp) && <span className="chip blue">Bundle {s(b.bundleApp)}</span>}
+                    </>
+                  ),
+                  stats: [
+                    ["Jumlah bab", `${n(b.chapterCount)} bab`, undefined],
+                    ["Paket", `${arr(b.packages).length} paket`,
+                      arr(b.packages).length > 0
+                        ? arr(b.packages).map((pkg, j) => itemTitle(pkg, `Paket ${j + 1}`)).join(" · ")
+                        : "Belum ada paket"],
+                    ["Bundle aplikasi", s(b.bundleApp) || "—", undefined],
+                    ["Status", statusLabel(b.status), "Versi Tayang dibaca pembeli"],
+                  ],
+                  cards: [
+                    {
+                      title: "Blueprint",
+                      rows: [
+                        ["Nama blueprint", s(b.name)],
+                        ["Jumlah bab", `${n(b.chapterCount)} bab`],
+                        ["Status", s(b.status) ? statusChip(s(b.status)) : ""],
+                      ],
+                    },
+                    {
+                      title: "Paket & bundle",
+                      rows: [
+                        ["Bundle aplikasi", s(b.bundleApp)],
+                        ["Jumlah paket", `${arr(b.packages).length} paket`],
+                        ["Paket", arr(b.packages).length > 0
+                          ? arr(b.packages).map((pkg, j) => itemTitle(pkg, `Paket ${j + 1}`)).join(" · ")
+                          : ""],
+                      ],
+                    },
+                  ],
+                  fields: [],
+                  note: "Konten blueprint ini dikelola dari katalog Ide Bisnis. Status Tayang menentukan versi yang dibaca pembeli.",
+                })}>
+                <span className="qico orange"><Icon name="laporan" /></span>
+                <span className="row-main">
+                  <b>{s(b.name)}</b>
+                  <span>{n(b.chapterCount)} bab · bundle {s(b.bundleApp) || "—"} · {arr(b.packages).length} paket</span>
+                </span>
+                <span className="chip grey">Konten blueprint</span>
+                {statusChip(s(b.status))}
+                <span className="chev"><Icon name="chev" size={18} /></span>
+              </button>
+            ),
+          )
+        )}
+        {!hasKopi && kopiRow(null)}
       </div>
-      {promos.length === 0
-        ? <p style={{ color: "var(--muted)" }}>Belum ada promo aktif. Harga coret mengikuti harga katalog yang berlaku.</p>
-        : promos.map((promo, i) => (
-            <div key={s(promo.id) || i} className="row-item" style={{ cursor: "default" }}>
-              <span className="qico amber"><Icon name="wallet" /></span>
-              <span className="row-main">
-                <b>{itemTitle(promo, `Promo ${i + 1}`)}</b>
-                <span>{itemSummary(promo) || "Promo Ide Bisnis"}</span>
-              </span>
-              {s(promo.status) && statusChip(s(promo.status))}
-              <span className="row-actions">
-                <button className="mini-btn" onClick={() => ctx.crud(promoConfig(), promo)}>Ubah</button>
-              </span>
-            </div>
-          ))}
-      </>)}
-      {(part === "semua" || part === "pesanan") && (<>
-      <div className="section-actions" style={{ justifyContent: "space-between" }}>
-        <h3 style={{ margin: 0 }}>Pesanan ({orders.length})</h3>
+    );
+  }
+
+  if (part === "promo") {
+    return (
+      <div>
+        <div className="cd-section-head">
+          <h3 className="cd-section-title">Promo produk <span>{promos.length}</span></h3>
+          <button className="btn small" onClick={() => ctx.crud(promoConfig())}>+ Tambah promo</button>
+        </div>
+        {promos.length === 0
+          ? <CdEmpty icon="wallet" title="Belum ada promo"
+              text="Belum ada promo aktif. Harga coret mengikuti harga katalog yang berlaku."
+/>
+          : promos.map((promo, i) => (
+              <button key={s(promo.id) || i} type="button" className="cd-item cd-item-btn"
+                aria-label={`Lihat detail promo ${itemTitle(promo, `Promo ${i + 1}`)}`}
+                onClick={() => openPromoDetail(ctx, promo)}>
+                <span className="qico amber"><Icon name="wallet" /></span>
+                <span className="row-main">
+                  <b>{itemTitle(promo, `Promo ${i + 1}`)}</b>
+                  <span>{itemSummary(promo) || "Promo Ide Bisnis"}</span>
+                </span>
+                {s(promo.status) && statusChip(s(promo.status))}
+                <span className="chev"><Icon name="chev" size={18} /></span>
+              </button>
+            ))}
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      <div className="cd-section-head">
+        <h3 className="cd-section-title">Pesanan <span>{orders.length}</span></h3>
         <button className="btn small" onClick={() => ctx.crud(orderConfig())}>+ Tambah pesanan</button>
       </div>
-      {orders.map((o) => (
-        <div key={s(o.id)} className="row-item" style={{ cursor: "default" }}>
-          <span className="qico green"><Icon name="wallet" /></span>
-          <span className="row-main">
-            <b>{s(o.buyer_name) || "Pembeli"} · {rp(o.amount)}</b>
-            <span>{displayName(o.blueprint_slug)} · Paket {displayName(o.package_key)} · {fmtDateTime(o.created_at)}{o.has_proof ? " · bukti bayar masuk" : ""}</span>
-          </span>
-          {statusChip(s(o.status))}
-          <span className="row-actions">
-            {s(o.status) !== "terverifikasi" && (
-              <QuickCrudButton entity="order" row={o} data={{ status: "terverifikasi", verified_at: new Date().toISOString() }} label="Verifikasi" tone="green" />
-            )}
-            <button className="mini-btn" onClick={() => ctx.crud(orderConfig(), o)}>Ubah</button>
-          </span>
-        </div>
-      ))}
-      </>)}
+      {orders.length === 0 ? (
+        <CdEmpty icon="wallet" title="Belum ada pesanan"
+          text="Belum ada pesanan Ide Bisnis yang masuk."
+/>
+      ) : (
+        orders.map((o) => (
+          <button key={s(o.id)} type="button" className="cd-item cd-item-btn"
+            aria-label={`Lihat detail pesanan ${s(o.buyer_name) || "pembeli"}`}
+            onClick={() => openOrderDetail(ctx, o)}>
+            <span className="qico green"><Icon name="wallet" /></span>
+            <span className="row-main">
+              <b>{s(o.buyer_name) || "Pembeli"} · {rp(o.amount)}</b>
+              <span>{displayName(o.blueprint_slug)} · Paket {displayName(o.package_key)} · {fmtDateTime(o.created_at)}{o.has_proof ? " · bukti bayar masuk" : ""}</span>
+            </span>
+            {statusChip(s(o.status))}
+            <span className="chev"><Icon name="chev" size={18} /></span>
+          </button>
+        ))
+      )}
+    </div>
+  );
+}
+
+/* ---------- Form kontak Klien/Mitra (tulis Supabase) ---------- */
+const CLIENT_STATUS_OPTS = [
+  { value: "baru", label: "Baru" },
+  { value: "dihubungi", label: "Dihubungi" },
+  { value: "tertarik", label: "Tertarik" },
+  { value: "menunggu_verifikasi", label: "Menunggu verifikasi" },
+  { value: "aktif", label: "Aktif" },
+  { value: "batal", label: "Batal" },
+  { value: "arsip", label: "Arsip" },
+];
+const PARTNER_STATUS_OPTS = [
+  { value: "pending", label: "Menunggu" },
+  { value: "aktif", label: "Aktif" },
+  { value: "nonaktif", label: "Nonaktif" },
+  { value: "suspend", label: "Suspend" },
+  { value: "ditolak", label: "Ditolak" },
+];
+const PARTNER_TIER_OPTS = [
+  { value: "bronze", label: "Bronze" },
+  { value: "silver", label: "Silver" },
+  { value: "gold", label: "Gold" },
+];
+
+/* Multi kontak: satu kontak bisa punya beberapa orang (nama + WA),
+   masing-masing dengan status/jabatannya. */
+const CONTACT_STATUS_OPTS = [
+  "Pemilik",
+  "Manajer",
+  "Penanggung Jawab",
+  "Kasir",
+  "Admin",
+  "Keluarga",
+].map((value) => ({ value, label: value }));
+
+type ExtraContact = { nama: string; wa: string; status: string };
+
+function extraContactsOf(c: Row | null | undefined): ExtraContact[] {
+  return arr(c?.kontak_tambahan)
+    .map((item) => {
+      const row = (item ?? {}) as Row;
+      return { nama: s(row.nama), wa: s(row.wa), status: s(row.status) };
+    })
+    .filter((item) => item.nama || item.wa);
+}
+
+/** Pilihan status orang kontak; "Lainnya" membuka isian bebas. */
+function StatusKontakField({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const known = CONTACT_STATUS_OPTS.some((option) => option.value === value);
+  const [custom, setCustom] = useState(Boolean(value) && !known);
+  const showCustom = custom || (Boolean(value) && !known);
+  return (
+    <>
+      <div className="crud-checks" role="group" aria-label={label}>
+        {CONTACT_STATUS_OPTS.map((option) => {
+          const selected = !showCustom && value === option.value;
+          return (
+            <button key={option.value} type="button"
+              className={`crud-check${selected ? " on" : ""}`}
+              aria-pressed={selected}
+              onClick={() => { setCustom(false); onChange(option.value); }}>
+              {selected ? "✓ " : ""}{option.label}
+            </button>
+          );
+        })}
+        <button type="button"
+          className={`crud-check${showCustom ? " on" : ""}`}
+          aria-pressed={showCustom}
+          onClick={() => { setCustom(true); if (known) onChange(""); }}>
+          {showCustom ? "✓ " : ""}Lainnya
+        </button>
+      </div>
+      {showCustom && (
+        <CustomTextInput className="form-input" style={{ marginTop: 9 }}
+          aria-label={`${label} lainnya`}
+          value={known ? "" : value}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder="Tulis statusnya, mis. Kepala Toko"
+          maxLength={60} />
+      )}
     </>
   );
 }
 
+/**
+ * Teks pencarian kontak: nama pemilik yang tampil, plus nama usaha dan
+ * nama pemilik mentah dari baris kliennya supaya kontak tetap ketemu
+ * dicari lewat nama usahanya — yang ditampilkan tetap nama pemilik.
+ */
+function contactSearchText(d: Bootstrap, c: Row): string {
+  const businesses = rows(d, "clients")
+    .filter(
+      (x) =>
+        (s(c.client_id) && s(x.id) === s(c.client_id)) ||
+        (s(c.global_identity_id) && s(x.global_identity_id) === s(c.global_identity_id)),
+    )
+    .map((x) => `${s(x.nama_usaha)} ${s(x.nama_pemilik)}`)
+    .join(" ");
+  const extras = extraContactsOf(c)
+    .map((x) => `${x.nama} ${x.wa} ${x.status}`)
+    .join(" ");
+  return `${s(c.nama)} ${s(c.wa)} ${s(c.kota)} ${s(c.provinsi)} ${s(c.kode_referral)} ${s(c.status_kontak_utama)} ${businesses} ${extras}`.toLowerCase();
+}
+
+function contactSummary(c: Row): string {
+  const kinds = arr(c.kinds).map(s);
+  const parts = [
+    s(c.nama) || "Tanpa nama",
+    s(c.wa),
+    kinds.map((k) => (k === "klien" ? "Klien" : "Mitra")).join(" + "),
+  ].filter(Boolean);
+  if (kinds.includes("klien") && s(c.status_klien)) {
+    parts.push(`status klien ${statusLabel(c.status_klien)}`);
+  }
+  if (kinds.includes("mitra") && s(c.status_mitra)) {
+    parts.push(`status mitra ${statusLabel(c.status_mitra)}`);
+  }
+  if (s(c.kode_referral)) parts.push(`kode ${s(c.kode_referral)}`);
+  if (s(c.status_kontak_utama)) parts.push(`sebagai ${s(c.status_kontak_utama)}`);
+  const extras = extraContactsOf(c);
+  if (extras.length > 0) {
+    parts.push(
+      `${extras.length} kontak tambahan (${extras
+        .map((x) => `${x.nama}${x.status ? ` · ${x.status}` : ""}`)
+        .join(", ")})`,
+    );
+  }
+  return parts.join(" · ");
+}
+
+function ContactForm({
+  ctx,
+  contact,
+  onDone,
+  onCancel,
+  inline = false,
+}: {
+  ctx: Ctx;
+  contact: Row | null;
+  onDone: (message?: string) => void;
+  onCancel: () => void;
+  /** Edit langsung di modal detail: tanpa tombol arsip, sukses langsung kembali ke detail. */
+  inline?: boolean;
+}) {
+  const queryClient = useQueryClient();
+  const formId = useId();
+  const d = ctx.data;
+  const clientRow = contact
+    ? rows(d, "clients").find((x) => s(x.id) === s(contact.client_id))
+    : undefined;
+  const partnerRow = contact
+    ? rows(d, "referral_partners").find((x) => s(x.id) === s(contact.partner_id))
+    : undefined;
+  const clientId = contact && s(contact.client_id) ? s(contact.client_id) : null;
+  const partnerId = contact && s(contact.partner_id) ? s(contact.partner_id) : null;
+  const archivedNow = contact ? isContactArchived(contact) : false;
+
+  // Nama kontak = nama pemilik; nama usaha hanya di tab Usaha / Outlet.
+  // contact.nama sudah dinormalisasi server dari nama pemilik (nama akun
+  // lama bisa berisi nama usaha), jadi itu sumber utama form ini.
+  const [nama, setNama] = useState(
+    s(contact?.nama) || s(clientRow?.nama_pemilik) || s(partnerRow?.nama),
+  );
+  const [wa, setWa] = useState(s(contact?.wa));
+  // Status kontak utama; kontak baru umumnya pemiliknya.
+  const [statusKontak, setStatusKontak] = useState(
+    s(contact?.status_kontak_utama) || (contact ? "" : "Pemilik"),
+  );
+  const [extras, setExtras] = useState<ExtraContact[]>(() => extraContactsOf(contact));
+  const [kota, setKota] = useState(s(contact?.kota));
+  const [provinsi, setProvinsi] = useState(s(contact?.provinsi));
+  const [kinds, setKinds] = useState<string[]>(
+    contact ? arr(contact.kinds).map(s) : ["klien"],
+  );
+  const [statusKlien, setStatusKlien] = useState(s(contact?.status_klien) || "baru");
+  const [statusMitra, setStatusMitra] = useState(s(contact?.status_mitra) || "aktif");
+  const [tierMitra, setTierMitra] = useState(s(contact?.tier_mitra) || "bronze");
+  const [kodeReferral, setKodeReferral] = useState("");
+  const appOptions = [
+    ...new Set([
+      ...rows(d, "products").map((p) => s(p.app_type)).filter(Boolean),
+      s(contact?.app_type),
+      "kaki5",
+    ].filter(Boolean)),
+  ].map((value) => ({ value, label: titleCase(value) }));
+  const [appType, setAppType] = useState(s(contact?.app_type) || "kaki5");
+  const [success, setSuccess] = useState("");
+  const [confirmArchive, setConfirmArchive] = useState(false);
+
+  const invalidate = () =>
+    queryClient.invalidateQueries({ queryKey: ["control-bootstrap"] });
+
+  const save = useMutation({
+    mutationFn: async () => {
+      if (!nama.trim()) throw new Error("Nama kontak wajib diisi.");
+      if (!wa.trim()) throw new Error("Nomor WhatsApp wajib diisi.");
+      for (const [index, extra] of extras.entries()) {
+        if (!extra.nama.trim()) {
+          throw new Error(`Kontak tambahan ${index + 1}: nama wajib diisi, atau hapus barisnya.`);
+        }
+        if (!extra.wa.trim()) {
+          throw new Error(`Kontak tambahan ${index + 1} (${extra.nama.trim()}): nomor WhatsApp wajib diisi.`);
+        }
+        if (!extra.status.trim()) {
+          throw new Error(`Kontak tambahan ${index + 1} (${extra.nama.trim()}): status wajib dipilih, misalnya Pemilik, Manajer, atau Penanggung Jawab.`);
+        }
+      }
+      if (kinds.length === 0) throw new Error("Pilih minimal satu peran: Klien atau Mitra.");
+      return api.saveContact({
+        clientId,
+        partnerId,
+        nama: nama.trim(),
+        wa: wa.trim(),
+        kota: kota.trim(),
+        provinsi: provinsi.trim(),
+        kinds: kinds.filter((k): k is "klien" | "mitra" => k === "klien" || k === "mitra"),
+        statusKlien: kinds.includes("klien") ? statusKlien : "",
+        statusMitra: kinds.includes("mitra") ? statusMitra : "",
+        tierMitra: kinds.includes("mitra") ? tierMitra : "",
+        kodeReferral: kodeReferral.trim(),
+        appType,
+        statusKontak: statusKontak.trim(),
+        kontakTambahan: extras.map((extra) => ({
+          nama: extra.nama.trim(),
+          wa: extra.wa.trim(),
+          status: extra.status.trim(),
+        })),
+      });
+    },
+    onSuccess: async (res) => {
+      await invalidate();
+      const message =
+        `Kontak tersimpan: ${contactSummary(res.contact)}.` +
+        (res.notes.length > 0 ? ` ${res.notes.join(" ")}` : "");
+      if (inline) onDone(message);
+      else {
+        setSuccess(message);
+        pushToast("success", message);
+      }
+    },
+    onError: (e) => {
+      void invalidate();
+      pushToast("error", e instanceof Error ? e.message : "Kontak belum bisa disimpan.");
+    },
+  });
+
+  const archive = useMutation({
+    mutationFn: () =>
+      api.setContactArchived({ clientId, partnerId, archived: !archivedNow }),
+    onSuccess: async (res) => {
+      await invalidate();
+      setConfirmArchive(false);
+      const message =
+        `${archivedNow ? "Kontak dipulihkan" : "Kontak diarsipkan"}: ${contactSummary(res.contact)}.` +
+        (res.notes.length > 0 ? ` ${res.notes.join(" ")}` : "");
+      setSuccess(message);
+      pushToast("success", message);
+    },
+    onError: (e) => {
+      void invalidate();
+      pushToast("error", e instanceof Error ? e.message : "Perubahan arsip belum bisa disimpan.");
+    },
+  });
+
+  const toggleKind = (kind: string) =>
+    setKinds((prev) =>
+      prev.includes(kind) ? prev.filter((k) => k !== kind) : [...prev, kind],
+    );
+
+  return (
+    <form noValidate
+      id={formId}
+      className="crud-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        setSuccess("");
+        save.mutate();
+      }}
+    >
+      <div className="crud-grid">
+        {kinds.includes("mitra") && !partnerId && (
+          <div className="crud-field wide">
+            <label className="crud-label" htmlFor="contact-kode">Kode referral</label>
+            <CustomTextInput id="contact-kode" className="form-input" aria-label="Kode referral"
+              value={kodeReferral} onChange={(e) => setKodeReferral(e.target.value)}
+              placeholder="Kosongkan untuk kode otomatis MKS-…" />
+            <span className="crud-hint">Bila dikosongkan, kode dibuat otomatis.</span>
+          </div>
+        )}
+        <div className="crud-field">
+          <label className="crud-label" htmlFor="contact-nama">Nama kontak *</label>
+          <CustomTextInput id="contact-nama" className="form-input" aria-label="Nama kontak"
+            value={nama} onChange={(e) => setNama(e.target.value)} placeholder="Nama pemilik / mitra" />
+        </div>
+        <div className="crud-field">
+          <label className="crud-label" htmlFor="contact-wa">Nomor WhatsApp *</label>
+          <CustomTextInput id="contact-wa" className="form-input" aria-label="Nomor WhatsApp"
+            value={wa} onChange={(e) => setWa(e.target.value)} placeholder="08…"
+            inputMode="tel" autoComplete="tel" />
+        </div>
+        <div className="crud-field wide">
+          <span className="crud-label">Status kontak utama</span>
+          <StatusKontakField label="Status kontak utama" value={statusKontak}
+            onChange={setStatusKontak} />
+          <span className="crud-hint">
+            Jabatan orang di atas, misalnya pemilik, manajer, atau penanggung jawab.
+          </span>
+        </div>
+        <div className="crud-field">
+          <label className="crud-label" htmlFor="contact-kota">Kota / kabupaten</label>
+          <CustomTextInput id="contact-kota" className="form-input" aria-label="Kota atau kabupaten"
+            value={kota} onChange={(e) => setKota(e.target.value)} />
+        </div>
+        <div className="crud-field">
+          <label className="crud-label" htmlFor="contact-provinsi">Provinsi</label>
+          <CustomTextInput id="contact-provinsi" className="form-input" aria-label="Provinsi"
+            value={provinsi} onChange={(e) => setProvinsi(e.target.value)} />
+        </div>
+        <div className={`crud-field${kinds.includes("mitra") ? "" : " wide"}`}>
+          <span className="crud-label">Peran kontak *</span>
+          <div className="crud-checks" role="group" aria-label="Peran kontak">
+            {[{ value: "klien", label: "Klien" }, { value: "mitra", label: "Mitra" }].map((option) => {
+              const selected = kinds.includes(option.value);
+              return (
+                <button key={option.value} type="button"
+                  className={`crud-check${selected ? " on" : ""}`}
+                  aria-pressed={selected}
+                  onClick={() => toggleKind(option.value)}>
+                  {selected ? "✓ " : ""}{option.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+        {kinds.includes("mitra") && (
+          <div className="crud-field">
+            <span className="crud-label">Tier mitra</span>
+            <ChipSelect label="Tier mitra" value={tierMitra}
+              options={PARTNER_TIER_OPTS} onChange={setTierMitra} />
+          </div>
+        )}
+        {kinds.includes("klien") && (
+          <>
+            <div className="crud-field wide">
+              <span className="crud-label">Status klien</span>
+              <ChipSelect label="Status klien" value={statusKlien}
+                options={CLIENT_STATUS_OPTS} onChange={setStatusKlien} />
+            </div>
+            <div className="crud-field wide">
+              <span className="crud-label">Aplikasi klien</span>
+              <ChipSelect label="Aplikasi klien" value={appType}
+                options={appOptions} onChange={setAppType} />
+            </div>
+          </>
+        )}
+        {kinds.includes("mitra") && (
+          <>
+            <div className="crud-field wide">
+              <span className="crud-label">Status mitra</span>
+              <ChipSelect label="Status mitra" value={statusMitra}
+                options={PARTNER_STATUS_OPTS} onChange={setStatusMitra} />
+              <span className="crud-hint">
+                Status Aktif membuat dompet mitra dan mengaktifkan kode referral;
+                Nonaktif/Suspend membatalkan kode referralnya.
+              </span>
+            </div>
+          </>
+        )}
+      </div>
+
+      <section className="extra-contacts" aria-label="Kontak tambahan">
+        <div className="extra-contacts-head">
+          <div>
+            <h3>Kontak tambahan{extras.length > 0 ? ` (${extras.length})` : ""}</h3>
+            <p>
+              Orang lain yang bisa dihubungi untuk kontak ini, lengkap dengan
+              statusnya — misalnya manajer atau penanggung jawab toko.
+            </p>
+          </div>
+          <button type="button" className="btn ghost small"
+            disabled={extras.length >= 10}
+            onClick={() =>
+              setExtras((prev) => [...prev, { nama: "", wa: "", status: "" }])}>
+            + Tambah kontak
+          </button>
+        </div>
+        {extras.length === 0 && (
+          <p className="extra-contacts-empty">
+            Belum ada kontak tambahan. Tekan “+ Tambah kontak” untuk menambahkan
+            nama, nomor WhatsApp, dan statusnya.
+          </p>
+        )}
+        {extras.map((extra, index) => {
+          const patch = (field: keyof ExtraContact, value: string) =>
+            setExtras((prev) =>
+              prev.map((item, i) => (i === index ? { ...item, [field]: value } : item)));
+          return (
+            <div className="extra-contact" key={index}>
+              <div className="extra-contact-head">
+                <b>Kontak tambahan {index + 1}</b>
+                <button type="button" className="mini-btn danger"
+                  aria-label={`Hapus kontak tambahan ${index + 1}${extra.nama.trim() ? ` (${extra.nama.trim()})` : ""}`}
+                  onClick={() =>
+                    setExtras((prev) => prev.filter((_, i) => i !== index))}>
+                  Hapus
+                </button>
+              </div>
+              <div className="crud-grid">
+                <div className="crud-field">
+                  <label className="crud-label" htmlFor={`extra-nama-${index}`}>
+                    Nama kontak tambahan {index + 1} *
+                  </label>
+                  <CustomTextInput id={`extra-nama-${index}`} className="form-input"
+                    aria-label={`Nama kontak tambahan ${index + 1}`}
+                    value={extra.nama}
+                    onChange={(e) => patch("nama", e.target.value)}
+                    placeholder="Nama orangnya" />
+                </div>
+                <div className="crud-field">
+                  <label className="crud-label" htmlFor={`extra-wa-${index}`}>
+                    Nomor WhatsApp tambahan {index + 1} *
+                  </label>
+                  <CustomTextInput id={`extra-wa-${index}`} className="form-input"
+                    aria-label={`Nomor WhatsApp kontak tambahan ${index + 1}`}
+                    value={extra.wa}
+                    onChange={(e) => patch("wa", e.target.value)}
+                    placeholder="08…" inputMode="tel" autoComplete="tel" />
+                </div>
+                <div className="crud-field wide">
+                  <span className="crud-label">Status kontak tambahan {index + 1} *</span>
+                  <StatusKontakField
+                    label={`Status kontak tambahan ${index + 1}`}
+                    value={extra.status}
+                    onChange={(value) => patch("status", value)} />
+                </div>
+              </div>
+            </div>
+          );
+        })}
+        {extras.length >= 10 && (
+          <p className="extra-contacts-empty">Kontak tambahan maksimal 10 orang per kontak.</p>
+        )}
+      </section>
+
+
+      {/* Tombol aksi di footer modal, bukan di dalam konten form. */}
+      <SheetFooter>
+        {contact && !inline && !success && !confirmArchive && (
+          <button type="button" className="btn ghost"
+            style={{ color: archivedNow ? "var(--green)" : "var(--red)" }}
+            onClick={() => setConfirmArchive(true)}>
+            {archivedNow ? "Pulihkan kontak" : "Arsipkan kontak"}
+          </button>
+        )}
+        {contact && confirmArchive && (
+          <span className="crud-delete-confirm">
+            {archivedNow
+              ? "Pulihkan kontak ini? Klien kembali ke status Baru, mitra diaktifkan lagi."
+              : "Arsipkan kontak ini? Klien keluar dari daftar aktif, mitra dinonaktifkan dan kode referralnya dibatalkan. Data tidak dihapus."}
+            <button type="button" className="btn danger small"
+              disabled={archive.isPending}
+              onClick={() => archive.mutate()}>
+              {archive.isPending ? "Menyimpan…" : archivedNow ? "Ya, pulihkan" : "Ya, arsipkan"}
+            </button>
+            <button type="button" className="btn ghost small" onClick={() => setConfirmArchive(false)}>
+              Batal
+            </button>
+          </span>
+        )}
+        <span className="spacer" />
+        {success ? (
+          <button type="button" className="btn" onClick={() => onDone()}>Selesai</button>
+        ) : (
+          <>
+            <button type="button" className="btn ghost" onClick={onCancel}>Batal</button>
+            <button type="submit" form={formId} className="btn" disabled={save.isPending || archive.isPending}>
+              {save.isPending ? "Menyimpan…" : contact ? "Simpan perubahan" : "Tambah kontak"}
+            </button>
+          </>
+        )}
+      </SheetFooter>
+    </form>
+  );
+}
+
+function openContactForm(ctx: Ctx, contact: Row | null) {
+  ctx.open({
+    title: contact ? "Ubah Kontak Klien & Mitra" : "Tambah Kontak Klien & Mitra",
+    sub: contact ? "Ubah data kontak di bawah ini, lalu simpan." : "Isi data kontak di bawah ini, lalu simpan.",
+    icon: "klien",
+    tone: "blue",
+    wide: true,
+    footerSlot: true,
+    body: (
+      <ContactForm
+        ctx={ctx}
+        contact={contact}
+        onDone={ctx.close}
+        onCancel={ctx.close}
+      />
+    ),
+  });
+}
+
 /* ---------- Klien & Mitra + Outreach ---------- */
 function Klien({ ctx }: { ctx: Ctx }) {
-  const queryClient = useQueryClient();
   const [tab, setTab] = useState<"daftar" | "outreach">("daftar");
   const [filter, setFilter] = useState<"semua" | "klien" | "mitra" | "hybrid" | "arsip">("semua");
-  const [confirmArchive, setConfirmArchive] = useState("");
-  const [actionError, setActionError] = useState("");
   const [q, setQ] = useState("");
   const [page, setPage] = useState(0);
   const d = ctx.data;
   const contacts = rows(d, "crm_contacts");
+  const activeContacts = contacts.filter((c) => !isContactArchived(c));
+  const archivedContacts = contacts.filter((c) => isContactArchived(c));
   const orders = rows(d, "ide_bisnis_orders");
   const pending = orders.filter((o) => ["menunggu_pembayaran", "menunggu_verifikasi"].includes(s(o.status)));
 
   const kinds = (c: Row) => arr(c.kinds).map(s);
-  const isArchived = (c: Row) => {
-    const k = kinds(c);
-    const klienOff = !k.includes("klien") || ["arsip", "batal"].includes(s(c.status_klien));
-    const mitraOff = !k.includes("mitra") || ["nonaktif", "ditolak", "suspend"].includes(s(c.status_mitra));
-    return klienOff && mitraOff && k.length > 0;
-  };
-  const activeContacts = contacts.filter((c) => !isArchived(c));
-  const archiveMutation = useMutation({
-    mutationFn: (c: Row) => api.deleteCrudRecord({
-      entity: "contact", externalId: s(c.identity_key), origin: "external",
-    }),
-    onSuccess: async () => {
-      setConfirmArchive("");
-      await queryClient.invalidateQueries({ queryKey: ["control-bootstrap"] });
-    },
-    onError: (e) => setActionError(e instanceof Error ? e.message : "Kontak belum bisa diarsipkan."),
-  });
-  const restoreMutation = useMutation({
-    mutationFn: (c: Row) => api.saveCrudRecord({
-      entity: "contact", externalId: s(c.identity_key), origin: "external",
-      data: { ...c, status_klien: "aktif", status_mitra: "aktif" },
-    }),
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ["control-bootstrap"] });
-    },
-    onError: (e) => setActionError(e instanceof Error ? e.message : "Kontak belum bisa dipulihkan."),
-  });
   const filtered = contacts.filter((c) => {
     const k = kinds(c);
-    if (filter === "arsip") { if (!isArchived(c)) return false; }
-    else if (isArchived(c)) return false;
+    const archived = isContactArchived(c);
+    if (filter === "arsip" ? !archived : archived) return false;
     if (filter === "klien" && !k.includes("klien")) return false;
     if (filter === "mitra" && !k.includes("mitra")) return false;
     if (filter === "hybrid" && !(k.includes("klien") && k.includes("mitra"))) return false;
-    const text = `${s(c.nama)} ${s(c.wa)} ${s(c.kota)} ${s(c.kode_referral)}`.toLowerCase();
-    return text.includes(q.trim().toLowerCase());
+    return contactSearchText(d, c).includes(q.trim().toLowerCase());
   });
 
   return (
@@ -1840,10 +3682,12 @@ function Klien({ ctx }: { ctx: Ctx }) {
         <section className="card" style={{ borderColor: "var(--amber)" }}>
           <div className="card-head">
             <div><h2>Verifikasi pesanan ({pending.length})</h2>
-              <div className="card-sub">Pesanan Ide Bisnis yang menunggu pembayaran atau verifikasi admin.</div></div>
+              <div className="card-sub">Pesanan Ide Bisnis yang menunggu pembayaran atau verifikasi.</div></div>
           </div>
           {pending.map((o) => (
-            <div key={s(o.id)} className="row-item" style={{ cursor: "default" }}>
+            <button key={s(o.id)} type="button" className="row-item"
+              aria-label={`Lihat detail pesanan ${s(o.buyer_name) || "pembeli"}`}
+              onClick={() => openOrderDetail(ctx, o, { allowReject: true })}>
               <span className="qico amber"><Icon name="wallet" /></span>
               <span className="row-main">
                 <b>{s(o.buyer_name) || "Pembeli"} · {rp(o.amount)}</b>
@@ -1851,12 +3695,8 @@ function Klien({ ctx }: { ctx: Ctx }) {
                   {o.has_proof ? " · bukti bayar sudah masuk" : " · belum ada bukti bayar"}</span>
               </span>
               {statusChip(s(o.status))}
-              <span className="row-actions">
-                <QuickCrudButton entity="order" row={o} data={{ status: "terverifikasi", verified_at: new Date().toISOString() }} label="Verifikasi" tone="green" />
-                <QuickCrudButton entity="order" row={o} data={{ status: "ditolak" }} label="Tolak" tone="danger" />
-                <button className="mini-btn" onClick={() => ctx.crud(orderConfig(), o)}>Ubah</button>
-              </span>
-            </div>
+              <span className="chev"><Icon name="chev" size={18} /></span>
+            </button>
           ))}
         </section>
       )}
@@ -1864,73 +3704,99 @@ function Klien({ ctx }: { ctx: Ctx }) {
       {tab === "daftar" ? (
         <>
           <div className="toolbar">
-            <label className="searchbox" style={{ display: "flex" }}>
-              <Icon name="search" size={18} />
-              <input aria-label="Cari klien atau mitra" placeholder="Cari nama, WA, kota, kode referral…"
-                value={q} onChange={(e) => setQ(e.target.value)} />
-            </label>
+            <CustomSearchBox ariaLabel="Cari klien atau mitra" placeholder="Cari nama, WA, kota, kode referral…"
+              style={{ display: "flex" }} value={q} onChange={setQ} />
             <div className="seg" role="group" aria-label="Filter peran">
               {(["semua", "klien", "mitra", "hybrid", "arsip"] as const).map((f) => (
                 <button key={f} className={filter === f ? "on" : ""} onClick={() => setFilter(f)}>
-                  {f === "semua" ? "Semua" : f === "hybrid" ? "Klien+Mitra" : titleCase(f)}
+                  {f === "semua" ? "Semua" : f === "hybrid" ? "Klien+Mitra" : f === "arsip" ? `Arsip · ${archivedContacts.length}` : titleCase(f)}
                 </button>
               ))}
             </div>
-            <button className="btn" onClick={() => ctx.crud(contactConfig())}>+ Tambah kontak</button>
+            <button className="btn" onClick={() => openContactForm(ctx, null)}>+ Tambah kontak</button>
           </div>
           <section className="card">
             <div className="card-head"><div>
-              <h2>Daftar klien & mitra ({filtered.length})</h2>
+              <h2>{filter === "arsip" ? "Arsip klien & mitra" : "Daftar klien & mitra"} ({filtered.length})</h2>
               <div className="card-sub">
-                {activeContacts.filter((c) => kinds(c).includes("klien") && !kinds(c).includes("mitra")).length} klien saja ·{" "}
-                {activeContacts.filter((c) => kinds(c).includes("klien") && kinds(c).includes("mitra")).length} klien+mitra ·{" "}
-                {activeContacts.filter((c) => !kinds(c).includes("klien") && kinds(c).includes("mitra")).length} mitra saja ·{" "}
-                {contacts.length - activeContacts.length} arsip
+                {filter === "arsip"
+                  ? "Kontak terarsip tidak tampil di daftar aktif. Buka kontaknya untuk memulihkan."
+                  : <>
+                      {activeContacts.filter((c) => kinds(c).includes("klien") && !kinds(c).includes("mitra")).length} klien saja ·{" "}
+                      {activeContacts.filter((c) => kinds(c).includes("klien") && kinds(c).includes("mitra")).length} klien+mitra ·{" "}
+                      {activeContacts.filter((c) => !kinds(c).includes("klien") && kinds(c).includes("mitra")).length} mitra saja
+                      {archivedContacts.length > 0 ? ` · ${archivedContacts.length} di arsip` : ""}
+                    </>}
               </div>
             </div></div>
             {filtered.length === 0
-              ? <Empty title="Tidak ada kontak yang cocok" text="Coba ubah filter peran atau kata kunci pencarian." />
+              ? <Empty
+                  title={filter === "arsip" ? "Arsip kosong" : "Tidak ada kontak yang cocok"}
+                  text={filter === "arsip"
+                    ? "Kontak yang diarsipkan akan tampil di sini dan bisa dipulihkan kapan saja."
+                    : "Coba ubah filter peran atau kata kunci pencarian."}
+                />
               : filtered.map((c, i) => (
-                  <div key={s(c.identity_key) || i} className="row-item" style={{ cursor: "default" }}>
-                    <button type="button" onClick={() => openContact(ctx, c)}
-                      style={{ display: "flex", alignItems: "center", gap: 13, flex: 1, minWidth: 0, background: "transparent", border: 0, padding: 0, textAlign: "left", cursor: "pointer", color: "inherit", font: "inherit" }}>
-                      <span className="avatar" style={{ width: 42, height: 42 }}>{initials(s(c.nama))}</span>
-                      <span className="row-main">
-                        <b>{s(c.nama) || "Tanpa nama"}</b>
-                        <span>{s(c.wa)} · {[s(c.kota), s(c.provinsi)].filter(Boolean).join(", ") || "Kota belum tercatat"}
-                          {arr(c.app_types).length > 0 ? ` · ${arr(c.app_types).map(s).join(", ")}` : ""}</span>
-                      </span>
-                      {kinds(c).includes("klien") && <span className="chip blue">Klien{s(c.status_klien) ? ` · ${statusLabel(c.status_klien)}` : ""}</span>}
-                      {kinds(c).includes("mitra") && <span className="chip orange">Mitra{s(c.tier_mitra) ? ` · ${titleCase(s(c.tier_mitra))}` : ""}</span>}
-                    </button>
-                    <span className="row-actions">
-                      <button type="button" className="mini-btn" onClick={() => ctx.crud(contactConfig(), c)}>Ubah</button>
-                      {isArchived(c) ? (
-                        <button type="button" className="mini-btn green" disabled={restoreMutation.isPending}
-                          onClick={() => { setActionError(""); restoreMutation.mutate(c); }}>
-                          {restoreMutation.isPending ? "Memulihkan…" : "Pulihkan"}
-                        </button>
-                      ) : confirmArchive === s(c.identity_key) ? (
-                        <>
-                          <button type="button" className="mini-btn danger" disabled={archiveMutation.isPending}
-                            onClick={() => { setActionError(""); archiveMutation.mutate(c); }}>
-                            {archiveMutation.isPending ? "Mengarsipkan…" : "Ya, arsipkan"}
-                          </button>
-                          <button type="button" className="mini-btn" onClick={() => setConfirmArchive("")}>Batal</button>
-                        </>
-                      ) : (
-                        <button type="button" className="mini-btn danger"
-                          onClick={() => setConfirmArchive(s(c.identity_key))}>Arsipkan</button>
-                      )}
+                  <button key={s(c.identity_key) || i} className="row-item" onClick={() => openContact(ctx, c)}>
+                    <span className="avatar" style={{ width: 42, height: 42 }}>{initials(s(c.nama))}</span>
+                    <span className="row-main">
+                      <b>{s(c.nama) || "Tanpa nama"}</b>
+                      <span>{s(c.wa)} · {[s(c.kota), s(c.provinsi)].filter(Boolean).join(", ") || "Kota belum tercatat"}
+                        {arr(c.app_types).length > 0 ? ` · ${arr(c.app_types).map(s).join(", ")}` : ""}</span>
                     </span>
-                  </div>
+                    {kinds(c).includes("klien") && <span className="chip blue">Klien{s(c.status_klien) ? ` · ${statusLabel(c.status_klien)}` : ""}</span>}
+                    {kinds(c).includes("mitra") && <span className="chip orange">Mitra{s(c.tier_mitra) ? ` · ${titleCase(s(c.tier_mitra))}` : ""}{s(c.status_mitra) && s(c.status_mitra) !== "aktif" ? ` · ${statusLabel(c.status_mitra)}` : ""}</span>}
+                    {s(c.status_kontak_utama) && <span className="chip grey">{s(c.status_kontak_utama)}</span>}
+                    {extraContactsOf(c).length > 0 && (
+                      <span className="chip blue">+{extraContactsOf(c).length} kontak</span>
+                    )}
+                    {isContactArchived(c) && <span className="chip grey">Arsip</span>}
+                    <span className="chev"><Icon name="chev" size={18} /></span>
+                  </button>
                 ))}
-            {actionError && <div className="crud-error" role="alert" style={{ marginTop: 10 }}>{actionError}</div>}
           </section>
         </>
       ) : (
         <Outreach ctx={ctx} page={page} setPage={setPage} />
       )}
+    </>
+  );
+}
+
+function OutreachSentButton({ row, onDone }: { row: Row; onDone?: () => void }) {
+  const queryClient = useQueryClient();
+  const mutation = useMutation({
+    mutationFn: () =>
+      api.saveOutreach({
+        id: s(row.id),
+        nama: s(row.nama),
+        nomorWa: s(row.nomor_wa),
+        kategori: s(row.kategori),
+        alamat: s(row.alamat),
+        catatan: s(row.catatan),
+        status: "terkirim",
+        sentCount: n(row.sent_count) + 1,
+        lastContactAt: new Date().toISOString(),
+      }),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["control-bootstrap"] });
+      onDone?.();
+    },
+    onError: (e) => {
+      void queryClient.invalidateQueries({ queryKey: ["control-bootstrap"] });
+      pushToast("error", e instanceof Error ? e.message : "Perubahan belum bisa disimpan.");
+    },
+  });
+  return (
+    <>
+      <button
+        type="button"
+        className="mini-btn green"
+        disabled={mutation.isPending}
+        onClick={() => mutation.mutate()}
+      >
+        {mutation.isPending ? "Menyimpan…" : "Tandai terkirim"}
+      </button>
     </>
   );
 }
@@ -1956,11 +3822,9 @@ function Outreach({ ctx, page, setPage }: { ctx: Ctx; page: number; setPage: (p:
   return (
     <>
       <div className="toolbar">
-        <label className="searchbox" style={{ display: "flex" }}>
-          <Icon name="search" size={18} />
-          <input aria-label="Cari outreach" placeholder="Cari nama usaha, WA, alamat…"
-            value={q} onChange={(e) => { setQ(e.target.value); setPage(0); }} />
-        </label>
+        <CustomSearchBox ariaLabel="Cari outreach" placeholder="Cari nama usaha, WA, alamat…"
+          style={{ display: "flex" }} value={q}
+          onChange={(v) => { setQ(v); setPage(0); }} />
         <div className="seg" role="group" aria-label="Filter status outreach">
           {["semua", "belum", "terkirim"].map((st) => (
             <button key={st} className={status === st ? "on" : ""} onClick={() => { setStatus(st); setPage(0); }}>
@@ -1968,65 +3832,28 @@ function Outreach({ ctx, page, setPage }: { ctx: Ctx; page: number; setPage: (p:
             </button>
           ))}
         </div>
-        <span className="select-wrap">
-          <select aria-label="Filter kategori outreach" value={kategori}
-            onChange={(e) => { setKategori(e.target.value); setPage(0); }}>
-            <option value="semua">Semua kategori</option>
-            {kategoris.map((k) => <option key={k} value={k}>{k}</option>)}
-          </select>
-        </span>
+        <CustomSelect ariaLabel="Filter kategori outreach" value={kategori}
+          className="toolbar-select"
+          options={[
+            { value: "semua", label: "Semua kategori" },
+            ...kategoris.map((k) => ({ value: k, label: k })),
+          ]}
+          onChange={(v) => { setKategori(v); setPage(0); }} />
         <button className="btn" onClick={() => ctx.crud(outreachConfig())}>+ Tambah outreach</button>
       </div>
       <section className="card">
         <div className="card-head"><div>
-          <h2>Pipeline outreach ({num(filtered.length)})</h2>
-          <div className="card-sub">Pipeline calon klien · {num(waMsgs.length)} riwayat tindak lanjut WhatsApp tercatat.</div>
+          <h2>Daftar outreach ({num(filtered.length)})</h2>
+          <div className="card-sub">Calon klien yang sedang ditindaklanjuti · {num(waMsgs.length)} riwayat tindak lanjut WhatsApp tercatat.</div>
         </div></div>
         {slice.length === 0
           ? <Empty title="Tidak ada kontak yang cocok" text="Coba ubah status, kategori, atau kata kunci pencarian." />
           : slice.map((o) => {
               const msgs = waMsgs.filter((m) => s(m.outreach_contact_id) === s(o.id));
               return (
-                <button key={s(o.id)} className="row-item" onClick={() => ctx.open({
-                  title: s(o.nama) || "Kontak outreach",
-                  sub: `${s(o.kategori) || "Tanpa kategori"} · ${s(o.nomor_wa)}`,
-                  icon: "send", tone: "amber",
-                  body: (
-                    <div>
-                      <dl className="kv">
-                        <dt>Status</dt><dd>{statusLabel(o.status)}</dd>
-                        <dt>Alamat</dt><dd>{s(o.alamat) || "—"}</dd>
-                        <dt>Tindak lanjut</dt><dd>{num(n(o.sent_count))}× · terakhir {fmtDateTime(o.last_contact_at)}</dd>
-                        <dt>Sumber kontak</dt><dd>{s(o.source) || "—"}</dd>
-                        <dt>Catatan</dt><dd>{s(o.catatan) || "—"}</dd>
-                        <dt>Terdaftar sejak</dt><dd>{fmtDate(o.created_at)}</dd>
-                      </dl>
-                      <div className="section-actions">
-                        <button className="btn" onClick={() => ctx.crud(outreachConfig(), o)}>Ubah kontak</button>
-                        {s(o.status) !== "terkirim" && (
-                          <QuickCrudButton
-                            entity="outreach"
-                            row={o}
-                            data={{ status: "terkirim", sent_count: n(o.sent_count) + 1, last_contact_at: new Date().toISOString() }}
-                            label="Tandai terkirim"
-                            tone="green"
-                            onDone={ctx.close}
-                          />
-                        )}
-                      </div>
-                      <h3>Riwayat WhatsApp ({msgs.length})</h3>
-                      {msgs.length === 0
-                        ? <p style={{ color: "var(--muted)" }}>Belum ada pesan tercatat untuk kontak ini.</p>
-                        : msgs.map((m) => (
-                            <div key={s(m.id)} className="row-item" style={{ cursor: "default" }}>
-                              <span className="qico green"><Icon name="wa" /></span>
-                              <span className="row-main"><b style={{ whiteSpace: "normal" }}>{s(m.message_text)}</b>
-                                <span>{fmtDateTime(m.created_at)} · {s(m.source)}</span></span>
-                            </div>
-                          ))}
-                    </div>
-                  ),
-                })}>
+                <button key={s(o.id)} type="button" className="row-item"
+                  aria-label={`Lihat detail outreach ${s(o.nama) || "kontak"}`}
+                  onClick={() => openOutreachDetail(ctx, o, msgs)}>
                   <span className="qico amber"><Icon name="send" /></span>
                   <span className="row-main">
                     <b>{s(o.nama) || "Tanpa nama"}</b>
@@ -2048,16 +3875,233 @@ function Outreach({ ctx, page, setPage }: { ctx: Ctx; page: number; setPage: (p:
   );
 }
 
-function ContactDetail({ ctx, c }: { ctx: Ctx; c: Row }) {
+/* ---------- detail kontak: kartu ringkasan + tab + edit inline ---------- */
+
+function CdInfoCard({
+  title,
+  rows: infoRows,
+}: {
+  title: string;
+  rows: [string, ReactNode][];
+}) {
+  return (
+    <section className="cd-card">
+      <h3>{title}</h3>
+      <dl className="cd-rows">
+        {infoRows.map(([label, value]) => (
+          <div className="cd-row" key={label}>
+            <dt>{label}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
+function CdEmpty({ icon, title, text, action }: {
+  icon: string; title: string; text: string; action?: ReactNode;
+}) {
+  return (
+    <div className="cd-empty">
+      <span className="qico grey"><Icon name={icon} /></span>
+      <b>{title}</b>
+      <p>{text}</p>
+      {action}
+    </div>
+  );
+}
+
+/**
+ * Modal detail usaha/outlet, menumpuk di atas modal kontak: menutupnya
+ * kembali ke tab Usaha / Outlet, bukan keluar dari kontak. Semua isi dari
+ * baris `clients` yang sudah termuat + lisensi terkait akun kontak ini.
+ */
+function OutletDetailModal({ ctx, outlet: x, contactName, licenses, devices, onClose }: {
+  ctx: Ctx;
+  outlet: Row;
+  contactName: string;
+  licenses: Row[];
+  devices: Row[];
+  onClose: () => void;
+}) {
+  useEffect(() => {
+    // Esc hanya menutup modal usaha ini, bukan modal kontak di bawahnya.
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopPropagation();
+      onClose();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [onClose]);
+
+  const name = s(x.nama_usaha) || s(x.nama_pemilik) || "Outlet";
+  const wilayah = [s(x.kecamatan), s(x.kabkota), s(x.provinsi)].filter(Boolean).join(", ");
+  const alamat = [s(x.alamat_detail), s(x.desa), s(x.kecamatan), s(x.kabkota), s(x.provinsi)]
+    .filter(Boolean).join(", ");
+  const blank = "Belum tercatat";
+  const txText = n(x.tx_month) > 0
+    ? `${num(n(x.tx_used))} dari ${num(n(x.tx_month))}`
+    : n(x.tx_used) > 0 ? num(n(x.tx_used)) : blank;
+
+  return (
+    <div className="overlay nested" onClick={(e) => { e.stopPropagation(); onClose(); }}>
+      <div className="sheet contact outlet" role="dialog" aria-modal="true"
+        aria-label={`Detail usaha ${name}`} onClick={(e) => e.stopPropagation()}>
+        <div className="sheet-head">
+          <div className="sheet-avatar" aria-hidden="true">{initials(name)}</div>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <h2>{name}</h2>
+            <div className="sub">
+              {[titleCase(s(x.app_type)), wilayah].filter(Boolean).join(" · ") || "Usaha / outlet"}
+            </div>
+          </div>
+          <button className="icon-btn" aria-label="Tutup detail usaha" autoFocus onClick={onClose}>
+            <Icon name="x" size={18} />
+          </button>
+        </div>
+        <div className="sheet-body">
+          <div className="cd">
+            <section className="cd-summary" aria-label="Ringkasan usaha">
+              <div className="cd-chip-row">
+                {statusChip(s(x.status))}
+                {s(x.license_status) && (
+                  <span className="chip blue">Lisensi {statusLabel(x.license_status)}</span>
+                )}
+                {contactName && <span className="chip grey">Kontak: {contactName}</span>}
+              </div>
+              <div className="cd-summary-grid">
+                <div className="cd-summary-stat">
+                  <span>Aplikasi</span>
+                  <b>{titleCase(s(x.app_type)) || "—"}</b>
+                  <small>{statusLabel(x.status)}</small>
+                </div>
+                <div className="cd-summary-stat">
+                  <span>Dibayar</span>
+                  <b>{n(x.price_paid) > 0 ? rp(x.price_paid) : "—"}</b>
+                  <small>{n(x.price_paid) > 0
+                    ? (n(x.purchase_discount) > 0 ? `Diskon ${rp(x.purchase_discount)}` : "Pembayaran tercatat")
+                    : "Belum ada pembayaran tercatat"}</small>
+                </div>
+                <div className="cd-summary-stat">
+                  <span>Transaksi</span>
+                  <b>{txText === blank ? "—" : txText}</b>
+                  <small>Terpakai bulan ini</small>
+                </div>
+                <div className="cd-summary-stat">
+                  <span>Terakhir terlihat</span>
+                  <b>{fmtDateTime(x.last_seen)}</b>
+                  <small>Terdaftar {fmtDate(x.created_at)}</small>
+                </div>
+              </div>
+            </section>
+
+            <div className="cd-info-grid">
+              <CdInfoCard
+                title="Identitas usaha"
+                rows={[
+                  ["Nama usaha", s(x.nama_usaha) || blank],
+                  ["Nama pemilik", s(x.nama_pemilik) || blank],
+                  ["WhatsApp", <span className="mono" key="wa">{s(x.no_whatsapp) || blank}</span>],
+                  ["Email", s(x.email) || blank],
+                  ["Aplikasi", titleCase(s(x.app_type)) || blank],
+                ]}
+              />
+              <CdInfoCard
+                title="Alamat"
+                rows={[
+                  ["Alamat lengkap", alamat || blank],
+                  ["Desa / kelurahan", s(x.desa) || blank],
+                  ["Kecamatan", s(x.kecamatan) || blank],
+                  ["Kota / kabupaten", s(x.kabkota) || blank],
+                  ["Provinsi", s(x.provinsi) || blank],
+                ]}
+              />
+              <CdInfoCard
+                title="Lisensi & perangkat"
+                rows={[
+                  ["Status lisensi", statusLabel(x.license_status)],
+                  ["Serial lisensi", <span className="mono" key="serial">{s(x.license_serial_masked) || blank}</span>],
+                  ["Lisensi berakhir", fmtDate(x.license_expires_at)],
+                  ["Kode perangkat", <span className="mono" key="device">{s(x.device_code) || blank}</span>],
+                  ["Perangkat", [s(x.device_type), s(x.os)].filter(Boolean).join(" · ") || blank],
+                ]}
+              />
+              <CdInfoCard
+                title="Pembayaran & asal"
+                rows={[
+                  ["Dibayar", n(x.price_paid) > 0 ? rp(x.price_paid) : "Belum ada pembayaran tercatat"],
+                  ["Diskon pembelian", n(x.purchase_discount) > 0 ? rp(x.purchase_discount) : "—"],
+                  ["Kode referral", <span className="mono" key="ref">{s(x.referred_by_code) || "—"}</span>],
+                  ["Sumber", [s(x.lead_source), s(x.source)].filter(Boolean).map(titleCase).join(" · ") || blank],
+                  ["Status usaha", statusLabel(x.status)],
+                ]}
+              />
+              <CdInfoCard
+                title="Aktivitas"
+                rows={[
+                  ["Terdaftar", fmtDate(x.created_at)],
+                  ["Pertama terlihat", fmtDateTime(x.first_seen)],
+                  ["Terakhir terlihat", fmtDateTime(x.last_seen)],
+                  ["Terverifikasi", fmtDate(x.verified_at)],
+                  ["Diaktifkan", fmtDate(x.activated_at)],
+                ]}
+              />
+              {s(x.notes) && (
+                <CdInfoCard title="Catatan" rows={[["Catatan", s(x.notes)]]} />
+              )}
+            </div>
+
+            <div>
+              <h3 className="cd-section-title">Lisensi terkait <span>{licenses.length}</span></h3>
+              {licenses.length === 0
+                ? <CdEmpty icon="key" title="Belum ada lisensi terkait"
+                    text="Belum ada lisensi aplikasi ini yang terhubung ke akun kontak pemilik usaha." />
+                : licenses.map((l) => (
+                    <button key={s(l.id)} type="button" className="cd-item cd-item-btn"
+                      aria-label={`Lihat detail lisensi ${titleCase(s(l.app_type))}`}
+                      onClick={() => { onClose(); openLicenseDetail(ctx, l); }}>
+                      <span className="qico blue"><Icon name="key" /></span>
+                      <span className="row-main">
+                        <b>{titleCase(s(l.app_type))} · {titleCase(s(l.plan))}</b>
+                        <span>
+                          Serial {s(l.current_serial_masked) || "—"} ·{" "}
+                          {devices.filter((dv) => s(dv.license_id) === s(l.id)).length} perangkat ·{" "}
+                          berakhir {fmtDate(l.expires_at)}
+                        </span>
+                      </span>
+                      {statusChip(s(l.status))}
+                      <span className="chev"><Icon name="chev" size={18} /></span>
+                    </button>
+                  ))}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ContactDetail({ ctx, c, gone = false }: { ctx: Ctx; c: Row; gone?: boolean }) {
   const queryClient = useQueryClient();
-  const d = ctx.data;
-  const [tab, setTab] = useState<"ringkasan" | "usaha" | "mitra" | "pesanan" | "wa">("ringkasan");
+  const [success, setSuccess] = useState("");
   const [editing, setEditing] = useState(false);
-  const [confirm, setConfirm] = useState<"" | "arsip" | "hapus">("");
-  const [paham, setPaham] = useState(false);
-  const [error, setError] = useState("");
+  const [confirmArchive, setConfirmArchive] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleteUnderstood, setDeleteUnderstood] = useState(false);
+  const [forceUnderstood, setForceUnderstood] = useState(false);
+  // Server menemukan penghalang yang belum terlihat dari data layar
+  // (mis. baris mitra lain seidentitas): dialog tetap dibuka dan
+  // persetujuan tambahan ditawarkan, bukan berhenti di pesan error.
+  const [serverBlocked, setServerBlocked] = useState(false);
+  const [deleted, setDeleted] = useState(false);
+  // Usaha/outlet yang modal detailnya sedang dibuka (id baris clients);
+  // barisnya dicari ulang dari data terbaru tiap render.
+  const [outletId, setOutletId] = useState<string | null>(null);
+  const d = ctx.data;
   const identity = rows(d, "global_identities").find((g) => s(g.id) === s(c.global_identity_id));
-  const namaUser = (identity && s(identity.display_name)) || s(c.nama) || "Kontak";
   const clientRows = rows(d, "clients").filter(
     (x) => s(x.id) === s(c.client_id) || (c.global_identity_id && s(x.global_identity_id) === s(c.global_identity_id)));
   const partner = rows(d, "referral_partners").find(
@@ -2083,213 +4127,592 @@ function ContactDetail({ ctx, c }: { ctx: Ctx; c: Row }) {
   const redemptions = rows(d, "code_redemptions").filter(
     (r) => partner && s(r.referrer_partner_id) === s(partner.id));
   const kinds = arr(c.kinds).map(s);
-  const kode = s(partner?.code) || s(c.kode_referral);
-  const invalidate = () => queryClient.invalidateQueries({ queryKey: ["control-bootstrap"] });
-  const archiveMutation = useMutation({
-    mutationFn: () => api.deleteCrudRecord({ entity: "contact", externalId: s(c.identity_key), origin: "external" }),
-    onSuccess: async () => { await invalidate(); ctx.close(); },
-    onError: (e) => setError(e instanceof Error ? e.message : "Kontak belum bisa diarsipkan."),
-  });
-  const deleteMutation = useMutation({
-    mutationFn: () => api.deleteContactPermanent(s(c.identity_key)),
-    onSuccess: async () => { await invalidate(); ctx.close(); },
-    onError: (e) => setError(e instanceof Error ? e.message : "Kontak belum bisa dihapus permanen."),
-  });
-  const tabs = [
-    ["ringkasan", "Ringkasan", null],
-    ["usaha", "Usaha & Lisensi", clientRows.length + licenses.length],
-    ["mitra", "Mitra & Dompet", null],
-    ["pesanan", "Pesanan", orders.length],
-    ["wa", "Riwayat WA", waMsgs.length],
-  ] as const;
+  // Penghalang hapus permanen dari data yang sudah termuat, supaya dialog
+  // konfirmasi menyebut penyebabnya di depan — kontak berriwayat keuangan
+  // (mis. data demo bersaldo + pencairan) tidak lagi gagal dengan pesan
+  // generik sesudah tombol ditekan. Server tetap memeriksa ulang.
+  const deleteBlockers: string[] = [];
+  if (clientRows.some((x) => n(x.price_paid) > 0)) {
+    deleteBlockers.push("pembayaran klien yang tercatat");
+  }
+  if (
+    wallet &&
+    (n(wallet.points_balance) > 0 ||
+      n(wallet.points_pending) > 0 ||
+      n(wallet.rupiah_balance) > 0 ||
+      n(wallet.withdrawable) > 0)
+  ) {
+    const poin = n(wallet.points_balance) + n(wallet.points_pending);
+    deleteBlockers.push(
+      `saldo dompet mitra${poin > 0 ? ` ${num(poin)} poin` : ""}` +
+        (n(wallet.rupiah_balance) > 0 ? ` (${rp(wallet.rupiah_balance)})` : ""),
+    );
+  }
+  if (payouts.length > 0) {
+    deleteBlockers.push(`${payouts.length} riwayat pencairan mitra`);
+  }
+  if (redemptions.length > 0) {
+    deleteBlockers.push(`kode referral sudah dipakai ${redemptions.length} kali`);
+  }
+  const needsForceDelete = deleteBlockers.length > 0 || serverBlocked;
+  const archived = isContactArchived(c);
+  const busy = editing || confirmArchive || confirmDelete;
+  // Nama pemilik (dinormalisasi server), bukan nama usaha atau nama akun
+  // lama yang bisa berisi nama usaha; usaha ada di tab Usaha / Outlet.
+  const contactName = s(c.nama);
 
-  if (editing) {
+  const archive = useMutation({
+    mutationFn: () =>
+      api.setContactArchived({
+        clientId: s(c.client_id) || null,
+        partnerId: s(c.partner_id) || null,
+        archived: !archived,
+      }),
+    onSuccess: async (res) => {
+      await queryClient.invalidateQueries({ queryKey: ["control-bootstrap"] });
+      setConfirmArchive(false);
+      const message =
+        `${archived ? "Kontak dipulihkan" : "Kontak diarsipkan"}: ${contactSummary(res.contact)}.` +
+        (res.notes.length > 0 ? ` ${res.notes.join(" ")}` : "");
+      setSuccess(message);
+      pushToast("success", message);
+    },
+    onError: (e) => {
+      void queryClient.invalidateQueries({ queryKey: ["control-bootstrap"] });
+      setConfirmArchive(false);
+      pushToast("error", userErrorMessage(e, "Perubahan arsip belum bisa disimpan. Periksa koneksi lalu coba lagi."));
+    },
+  });
+
+  const remove = useMutation({
+    mutationFn: () =>
+      api.deleteContact({
+        clientId: s(c.client_id) || null,
+        partnerId: s(c.partner_id) || null,
+        identityId: s(c.global_identity_id) || null,
+        // Hanya true sesudah pemilik mencentang persetujuan tambahan di
+        // dialog (tombol nonaktif sebelum itu).
+        force: needsForceDelete,
+      }),
+    onSuccess: async (res) => {
+      await queryClient.invalidateQueries({ queryKey: ["control-bootstrap"] });
+      setConfirmDelete(false);
+      setDeleted(true);
+      setSuccess(
+        "Kontak sudah dihapus permanen." +
+          (res.notes.length > 0 ? ` ${res.notes.join("; ")}.` : ""),
+      );
+    },
+    onError: (e) => {
+      void queryClient.invalidateQueries({ queryKey: ["control-bootstrap"] });
+      const message = userErrorMessage(
+        e,
+        "Kontak belum bisa dihapus permanen dan datanya belum terhapus. Periksa koneksi lalu coba lagi, atau pakai Arsipkan kontak.",
+      );
+      if (/tidak bisa dihapus permanen karena/.test(message)) {
+        // Pengaman keuangan server yang menahan, bukan kegagalan koneksi:
+        // dialog tetap terbuka, penyebabnya ditampilkan, dan persetujuan
+        // tambahan ditawarkan supaya pemilik bisa memutuskan.
+        setServerBlocked(true);
+        setForceUnderstood(false);
+        pushToast("error", message);
+        return;
+      }
+      setConfirmDelete(false);
+      setDeleteUnderstood(false);
+      setForceUnderstood(false);
+      pushToast("error", message);
+    },
+  });
+
+  const editRef = useRef<HTMLElement | null>(null);
+  const confirmRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!editing) return;
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    editRef.current?.scrollIntoView({ block: "start", behavior: reduced ? "auto" : "smooth" });
+  }, [editing]);
+  useEffect(() => {
+    if (!confirmArchive && !confirmDelete) return;
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    confirmRef.current?.scrollIntoView({ block: "nearest", behavior: reduced ? "auto" : "smooth" });
+  }, [confirmArchive, confirmDelete]);
+
+  if (deleted || gone) {
     return (
-      <div>
-        <h3 style={{ marginTop: 0 }}>Ubah kontak</h3>
-        <CrudForm config={contactConfig()} row={{ ...c, nama: namaUser }}
-          onDone={() => setEditing(false)} onCancel={() => setEditing(false)} />
+      <div className="cd-deleted">
+        <span className="qico green cd-deleted-ico"><Icon name="check" size={26} /></span>
+        <h3>Kontak sudah terhapus</h3>
+        <p>{success || "Kontak ini sudah tidak ada di daftar Klien & Mitra."}</p>
+        <SheetFooter>
+          <button className="btn" onClick={ctx.close}>Kembali</button>
+        </SheetFooter>
       </div>
     );
   }
-  return (
-    <div>
-      <section className="contact-summary">
-        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 12 }}>
-          {kinds.includes("klien") && <span className="chip blue">Klien · {statusLabel(c.status_klien)}</span>}
-          {kinds.includes("mitra") && <span className="chip orange">Mitra · {statusLabel(c.status_mitra)} · {titleCase(s(c.tier_mitra) || "bronze")}</span>}
-          {identity ? <span className="chip green">Akun Kasol terhubung</span> : <span className="chip amber">Akun Kasol belum terhubung</span>}
-          {kode && <span className="chip grey mono">{kode}</span>}
-        </div>
-        <div className="contact-stats">
-          <div><span>PERAN</span><b>{kinds.includes("klien") && kinds.includes("mitra") ? "Klien + Mitra" : kinds.includes("mitra") ? "Mitra" : "Klien"}</b><small>Aktif di daftar</small></div>
-          <div><span>STATUS KLIEN</span><b>{statusLabel(c.status_klien) || "—"}</b><small>{arr(c.app_types).map(s).join(", ") || "—"}</small></div>
-          <div><span>MITRA</span><b>{partner ? `${statusLabel(partner.status)} · ${titleCase(s(partner.tier) || "bronze")}` : "Belum mitra"}</b><small className="mono">{kode || "—"}</small></div>
-          <div><span>BISA DICAIRKAN</span><b>{rp(wallet?.withdrawable)}</b><small>{num(n(wallet?.points_balance))} poin</small></div>
-        </div>
+
+  const roleText = [
+    kinds.includes("klien") ? "Klien" : "",
+    kinds.includes("mitra") ? "Mitra" : "",
+  ].filter(Boolean).join(" + ") || "—";
+  const stats: [string, string, string?][] = [
+    ["Peran", roleText, archived ? "Sedang diarsipkan" : "Aktif di daftar"],
+    kinds.includes("klien")
+      ? ["Status klien", statusLabel(c.status_klien), arr(c.app_types).map(s).filter(Boolean).join(", ") || undefined]
+      : ["Pesanan", `${orders.length} pesanan`, orders.length > 0 ? rp(orders.reduce((a, o) => a + n(o.amount), 0)) : undefined],
+    kinds.includes("mitra")
+      ? ["Mitra", `${statusLabel(c.status_mitra)} · ${titleCase(s(c.tier_mitra) || "bronze")}`, s(c.kode_referral) || undefined]
+      : ["Riwayat WA", `${waMsgs.length} pesan`, undefined],
+    partner
+      ? ["Bisa dicairkan", wallet ? rp(wallet.withdrawable) : "—", wallet ? `${num(n(wallet.points_balance))} poin` : "Dompet belum dibuat"]
+      : ["Nilai klien", n(c.nilai_klien) > 0 ? rp(c.nilai_klien) : "—", `Terakhir terlihat ${fmtDateTime(c.last_seen)}`],
+  ];
+
+  const extraContacts = extraContactsOf(c);
+  const ringkasan = (
+    <div className="cd-info-grid">
+      <CdInfoCard
+        title="Identitas"
+        rows={[
+          ["Nama", contactName || "—"],
+          ["Status", s(c.status_kontak_utama) || "Belum diisi"],
+          ["WhatsApp", <span className="mono" key="wa">{s(c.wa) || "—"}</span>],
+          ["Kota", [s(c.kota), s(c.provinsi)].filter(Boolean).join(", ") || "Belum tercatat"],
+          ["Terakhir terlihat", fmtDateTime(c.last_seen)],
+        ]}
+      />
+      <CdInfoCard
+        title="Peran & akun"
+        rows={[
+          ["Peran", `${roleText}${archived ? " · Arsip" : ""}`],
+          ["Aplikasi", arr(c.app_types).map(s).filter(Boolean).join(", ") || "—"],
+          ["Kode referral", <span className="mono" key="kode">{s(c.kode_referral) || "—"}</span>],
+          ["Akun Kasol", identity
+            ? `Terhubung${contactName ? ` · ${contactName}` : ""}`
+            : "Belum terhubung"],
+          ["Nilai klien", n(c.nilai_klien) > 0 ? rp(c.nilai_klien) : "—"],
+        ]}
+      />
+      <section className="cd-card cd-card-wide">
+        <h3>Kontak tambahan{extraContacts.length > 0 ? ` (${extraContacts.length})` : ""}</h3>
+        {extraContacts.length === 0 ? (
+          <p style={{ margin: 0, color: "var(--muted)", fontSize: 13.5, lineHeight: 1.55 }}>
+            Belum ada kontak tambahan. Tambahkan lewat Ubah kontak — nama, nomor
+            WhatsApp, dan statusnya, misalnya manajer atau penanggung jawab.
+          </p>
+        ) : (
+          extraContacts.map((extra, index) => (
+            <button type="button" className="cd-item cd-item-btn" key={`${extra.wa}-${index}`}
+              style={{ marginBottom: index === extraContacts.length - 1 ? 0 : undefined }}
+              aria-label={`Lihat detail kontak tambahan ${extra.nama}`}
+              onClick={() => openDetail(ctx, {
+                title: extra.nama || "Kontak tambahan",
+                sub: extra.status || "Kontak tambahan",
+                icon: "klien", tone: "blue",
+                fields: [
+                  ["Nama", extra.nama],
+                  ["WhatsApp", <span className="mono" key="wa">{extra.wa || "—"}</span>],
+                  ["Status", extra.status],
+                  ["Kontak utama", contactName],
+                ],
+                note: "Kontak tambahan diubah lewat Ubah kontak pada kontak utamanya.",
+              })}>
+              <span className="avatar" style={{ width: 40, height: 40 }}>{initials(extra.nama)}</span>
+              <span className="row-main">
+                <b>{extra.nama}</b>
+                <span className="mono">{extra.wa}</span>
+              </span>
+              {extra.status && <span className="chip blue">{extra.status}</span>}
+              <span className="chev"><Icon name="chev" size={18} /></span>
+            </button>
+          ))
+        )}
       </section>
-
-      <div className="tabs contact-tabs" role="tablist" aria-label="Tab detail kontak">
-        {tabs.map(([id, label, count]) => (
-          <button key={id} className={tab === id ? "on" : ""} onClick={() => setTab(id)}>
-            {label}{count !== null && <span className="tab-count">{count}</span>}
-          </button>
-        ))}
-      </div>
-
-      {tab === "ringkasan" && (
-        <div className="grid-2">
-          <section className="card"><div className="card-head"><div><h2>Identitas</h2></div></div>
-            <dl className="kv">
-              <dt>Nama</dt><dd><b>{namaUser}</b></dd>
-              <dt>WhatsApp</dt><dd>{s(c.wa) || "—"}</dd>
-              <dt>Kota</dt><dd>{[s(c.kota), s(c.provinsi)].filter(Boolean).join(", ") || "Belum tercatat"}</dd>
-              <dt>Terakhir terlihat</dt><dd>{fmtDateTime(c.last_seen)}</dd>
-            </dl>
-          </section>
-          <section className="card"><div className="card-head"><div><h2>Peran &amp; Akun</h2></div></div>
-            <dl className="kv">
-              <dt>Peran</dt><dd>{kinds.includes("klien") && kinds.includes("mitra") ? "Klien + Mitra" : titleCase(kinds[0] || "—")}</dd>
-              <dt>Aplikasi</dt><dd>{arr(c.app_types).map(s).join(", ") || "—"}</dd>
-              <dt>Kode referral</dt><dd className="mono">{kode || "Belum ada"}</dd>
-              <dt>Akun Kasol</dt><dd>{identity ? `Terhubung · ${s(identity.display_name)}` : "Belum terhubung"}</dd>
-              <dt>Nilai klien</dt><dd>{rp(c.nilai_klien)}</dd>
-            </dl>
-          </section>
-        </div>
+      {memberships.length > 0 && (
+        <section className="cd-card cd-card-wide">
+          <h3>Peran per aplikasi</h3>
+          <div className="cd-chip-row">
+            {memberships.map((m) => (
+              <span key={s(m.id)} className="chip grey">
+                {titleCase(s(m.app_key))} · {titleCase(s(m.role))}
+                {s(m.status) && s(m.status) !== "active" ? ` · ${statusLabel(m.status)}` : ""}
+              </span>
+            ))}
+          </div>
+        </section>
       )}
+    </div>
+  );
 
-      {tab === "usaha" && (<>
-        {clientRows.length === 0 && licenses.length === 0 && memberships.length === 0
-          ? <Empty title="Belum ada usaha dan lisensi" text="Usaha, lisensi, dan peran aplikasi kontak ini akan tampil di sini." />
-          : (<>
-            {clientRows.map((x) => (
-              <div key={s(x.id)} className="row-item" style={{ cursor: "default" }}>
-                <span className="qico blue"><Icon name="katalog" /></span>
-                <span className="row-main">
-                  <b>{s(x.nama_usaha) || "Usaha"} · {titleCase(s(x.app_type))}</b>
-                  <span>{[s(x.kecamatan), s(x.kabkota), s(x.provinsi)].filter(Boolean).join(", ")}
-                    {n(x.price_paid) > 0 ? ` · dibayar ${rp(x.price_paid)}` : ""}
-                    {n(x.purchase_discount) > 0 ? ` · diskon ${rp(x.purchase_discount)}` : ""}
-                    {s(x.referred_by_code) ? ` · referral ${s(x.referred_by_code)}` : ""}</span>
-                  <span>Terakhir terlihat {fmtDateTime(x.last_seen)} · perangkat {s(x.device_code) || "—"}</span>
+  const selectedOutlet = outletId
+    ? clientRows.find((x) => s(x.id) === outletId)
+    : undefined;
+  // Lisensi terkait outlet: yang outlet_ref-nya menunjuk outlet ini; kalau
+  // tidak ada dan outlet ini satu-satunya usaha aplikasi itu di kontak ini,
+  // lisensi aplikasi itu di akun kontaknya.
+  const outletLicenses = selectedOutlet
+    ? (() => {
+        const exact = licenses.filter(
+          (l) => s(l.outlet_ref) &&
+            (s(l.outlet_ref) === s(selectedOutlet.id) ||
+              s(l.outlet_ref) === s(selectedOutlet.device_code)),
+        );
+        if (exact.length > 0) return exact;
+        const sameApp = clientRows.filter(
+          (o) => s(o.app_type) === s(selectedOutlet.app_type),
+        );
+        return sameApp.length <= 1
+          ? licenses.filter((l) => s(l.app_type) === s(selectedOutlet.app_type))
+          : [];
+      })()
+    : [];
+
+  const usahaOutlet = (
+    <div>
+      <h3 className="cd-section-title">Usaha / outlet <span>{clientRows.length}</span></h3>
+      {clientRows.length === 0
+        ? <CdEmpty icon="katalog" title="Belum ada data usaha"
+            text="Kontak ini belum punya data usaha/outlet sebagai klien." />
+        : clientRows.map((x) => (
+            <button key={s(x.id)} type="button" className="cd-item cd-item-btn"
+              aria-label={`Lihat detail usaha ${s(x.nama_usaha) || s(x.nama_pemilik) || "outlet"}`}
+              onClick={() => setOutletId(s(x.id))}>
+              <span className="qico blue"><Icon name="katalog" /></span>
+              <span className="row-main">
+                <b>{s(x.nama_usaha) || s(x.nama_pemilik) || "Outlet"}</b>
+                <span>{titleCase(s(x.app_type))} · {[s(x.kecamatan), s(x.kabkota), s(x.provinsi)].filter(Boolean).join(", ") || "Wilayah belum tercatat"}</span>
+                <span>
+                  {n(x.price_paid) > 0 ? `Dibayar ${rp(x.price_paid)}` : "Belum ada pembayaran tercatat"}
+                  {n(x.purchase_discount) > 0 ? ` · diskon ${rp(x.purchase_discount)}` : ""}
+                  {s(x.referred_by_code) ? ` · referral ${s(x.referred_by_code)}` : ""}
+                  {` · terakhir terlihat ${fmtDateTime(x.last_seen)}`}
                 </span>
-                {statusChip(s(x.license_status) || s(x.status))}
+              </span>
+              {statusChip(s(x.license_status) || s(x.status))}
+              <span className="chev"><Icon name="chev" size={18} /></span>
+            </button>
+          ))}
+    </div>
+  );
+
+  const mitraDompet = partner ? (
+    <div>
+      <div className="cd-stat-row">
+        <div className="cd-stat">
+          <span>Saldo poin</span>
+          <b>{wallet ? `${num(n(wallet.points_balance))} poin` : "—"}</b>
+          <small>{wallet ? `Menunggu ${num(n(wallet.points_pending))} · terkumpul ${num(n(wallet.points_earned))}` : "Dompet belum dibuat"}</small>
+        </div>
+        <div className="cd-stat">
+          <span>Bisa dicairkan</span>
+          <b>{wallet ? rp(wallet.withdrawable) : "—"}</b>
+          <small>{wallet ? `Saldo rupiah ${rp(wallet.rupiah_balance)}` : "—"}</small>
+        </div>
+        <div className="cd-stat">
+          <span>Referral terpakai</span>
+          <b>{redemptions.length}×</b>
+          <small>{payouts.length === 0 ? "Belum ada pencairan" : `${payouts.length} pencairan tercatat`}</small>
+        </div>
+      </div>
+      <CdInfoCard
+        title="Data mitra"
+        rows={[
+          ["Kode referral", <span className="mono" key="kode">{s(partner.code) || s(c.kode_referral) || "—"}</span>],
+          ["Status", statusLabel(partner.status)],
+          ["Tier", titleCase(s(partner.tier) || "bronze")],
+          ["Pencairan", payouts.length === 0
+            ? "Belum ada pencairan"
+            : payouts.map((p) => `${rp(p.amount_rupiah)} (${statusLabel(p.status)})`).join(" · ")],
+          ["Terdaftar sejak", `${fmtDate(partner.created_at)}${s(partner.registered_via) ? ` · via ${s(partner.registered_via)}` : ""}`],
+        ]}
+      />
+    </div>
+  ) : (
+    <CdEmpty
+      icon="trophy"
+      title="Belum menjadi mitra"
+      text="Tambahkan peran Mitra lewat Ubah kontak untuk membuat kode referral dan dompetnya."
+      action={<button className="btn" onClick={() => { setSuccess(""); setEditing(true); }}>
+        <Icon name="pencil" size={16} /> Ubah kontak
+      </button>}
+    />
+  );
+
+  const pesanan = orders.length === 0 ? (
+    <CdEmpty icon="wallet" title="Belum ada pesanan"
+      text="Belum ada pesanan Ide Bisnis dari kontak ini." />
+  ) : (
+    <div>
+      {orders.map((o) => (
+        <button key={s(o.id)} type="button" className="cd-item cd-item-btn"
+          aria-label={`Lihat detail pesanan ${displayName(o.blueprint_slug)}`}
+          onClick={() => openOrderDetail(ctx, o)}>
+          <span className="qico amber"><Icon name="wallet" /></span>
+          <span className="row-main">
+            <b>{displayName(o.blueprint_slug)} · {rp(o.amount)}</b>
+            <span>Paket {displayName(o.package_key)} · {fmtDateTime(o.created_at)}{o.has_proof ? " · bukti bayar masuk" : ""}</span>
+          </span>
+          {statusChip(s(o.status))}
+          <span className="chev"><Icon name="chev" size={18} /></span>
+        </button>
+      ))}
+    </div>
+  );
+
+  const riwayatWa = waMsgs.length === 0 ? (
+    <CdEmpty icon="wa" title="Belum ada riwayat WhatsApp"
+      text="Belum ada pesan WhatsApp yang tercatat untuk kontak ini." />
+  ) : (
+    <div>
+      {waMsgs.map((m) => (
+        <button key={s(m.id)} type="button" className="cd-item cd-item-btn cd-wa"
+          aria-label="Lihat detail pesan WhatsApp"
+          onClick={() => openWaDetail(ctx, m)}>
+          <span className="qico green"><Icon name="wa" /></span>
+          <span className="row-main">
+            <b className="cd-wa-text">{s(m.message_text)}</b>
+            <span>{fmtDateTime(m.created_at)}{s(m.source) ? ` · ${s(m.source)}` : ""}</span>
+          </span>
+          <span className="chev"><Icon name="chev" size={18} /></span>
+        </button>
+      ))}
+    </div>
+  );
+
+  return (
+    <div className="cd">
+      {!editing && (
+        <section className="cd-summary" aria-label="Ringkasan kontak">
+          <div className="cd-chip-row">
+            {kinds.includes("klien") && <span className="chip blue">Klien · {statusLabel(c.status_klien)}</span>}
+            {kinds.includes("mitra") && <span className="chip orange">Mitra · {statusLabel(c.status_mitra)} · {titleCase(s(c.tier_mitra) || "bronze")}</span>}
+            {archived && <span className="chip grey">Arsip</span>}
+            {identity
+              ? <span className="chip green">Akun Kasol terhubung</span>
+              : <span className="chip amber">Akun Kasol belum terhubung</span>}
+            {s(c.kode_referral) && <span className="chip grey mono">{s(c.kode_referral)}</span>}
+            {s(c.status_kontak_utama) && <span className="chip blue">Sebagai {s(c.status_kontak_utama)}</span>}
+            {extraContacts.length > 0 && (
+              <span className="chip grey">+{extraContacts.length} kontak tambahan</span>
+            )}
+          </div>
+          <div className="cd-summary-grid">
+            {stats.map(([label, value, note]) => (
+              <div className="cd-summary-stat" key={label}>
+                <span>{label}</span>
+                <b>{value}</b>
+                {note && <small>{note}</small>}
               </div>
             ))}
-            {licenses.map((l) => (
-              <div key={s(l.id)} className="row-item" style={{ cursor: "default" }}>
-                <span className="qico blue"><Icon name="key" /></span>
-                <span className="row-main">
-                  <b>{titleCase(s(l.app_type))} · {titleCase(s(l.plan))}</b>
-                  <span>{devices.filter((x) => s(x.license_id) === s(l.id)).length} perangkat · berakhir {fmtDate(l.expires_at)}</span>
-                </span>
-                {statusChip(s(l.status))}
-                <span className="row-actions">
-                  <button className="mini-btn" onClick={() => ctx.crud(licenseConfig(), l)}>Ubah</button>
-                </span>
-              </div>
-            ))}
-            {memberships.length > 0 && (<>
-              <h3>Peran per aplikasi</h3>
-              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                {memberships.map((m) => (
-                  <span key={s(m.id)} className="chip grey">{titleCase(s(m.app_key))} · {titleCase(s(m.role))}</span>
-                ))}
-              </div>
-            </>)}
-          </>)}
-      </>)}
-
-      {tab === "mitra" && (partner ? (
-        <dl className="kv">
-          <dt>Kode referral</dt><dd className="mono">{kode || "—"}</dd>
-          <dt>Tier</dt><dd>{titleCase(s(partner.tier) || "bronze")} · {statusLabel(partner.status)}</dd>
-          <dt>Saldo poin</dt><dd>{wallet ? `${num(n(wallet.points_balance))} poin · menunggu ${num(n(wallet.points_pending))} · terkumpul ${num(n(wallet.points_earned))}` : "Dompet belum dibuat"}</dd>
-          <dt>Saldo rupiah</dt><dd>{wallet ? `${rp(wallet.rupiah_balance)} · bisa dicairkan ${rp(wallet.withdrawable)}` : "—"}</dd>
-          <dt>Referral terpakai</dt><dd>{redemptions.length}×</dd>
-          {(() => { const ir = ideReferralOf(d, kode); return (<><dt>Tier Ide Bisnis</dt><dd>{ir.pct}% · {ir.sales} penjualan terverifikasi{ir.sales < 10 ? " · tier 10% mulai penjualan ke-11" : ir.sales < 50 ? " · tier 15% mulai penjualan ke-51" : " · tier tertinggi"}</dd><dt>Fee Ide Bisnis</dt><dd>terkumpul {rp(ir.feeTotal)} · siap payout {rp(ir.feeReady)}{ir.feeReady >= 100000 ? " · bisa payout" : " · payout min Rp100.000"}</dd></>); })()}
-          <dt>Pencairan</dt><dd>{payouts.length === 0 ? "Belum ada pencairan" : payouts.map((p) => `${rp(p.amount_rupiah)} (${statusLabel(p.status)})`).join(" · ")}</dd>
-        </dl>
-      ) : <Empty title="Belum menjadi mitra" text="Kontak ini belum punya dompet dan kode referral mitra." />)}
-
-      {tab === "pesanan" && (orders.length === 0
-        ? <Empty title="Belum ada pesanan" text="Pesanan Ide Bisnis kontak ini akan tampil di sini." />
-        : orders.map((o) => (
-          <div key={s(o.id)} className="row-item" style={{ cursor: "default" }}>
-            <span className="qico amber"><Icon name="wallet" /></span>
-            <span className="row-main">
-              <b>{displayName(o.blueprint_slug)} · {rp(o.amount)}</b>
-              <span>Paket {displayName(o.package_key)} · {fmtDateTime(o.created_at)}{o.has_proof ? " · bukti bayar masuk" : ""}</span>
-            </span>
-            {statusChip(s(o.status))}
-            <span className="row-actions">
-              {s(o.status) !== "terverifikasi" && (
-                <QuickCrudButton entity="order" row={o} data={{ status: "terverifikasi", verified_at: new Date().toISOString() }} label="Verifikasi" tone="green" onDone={ctx.close} />
-              )}
-              <button className="mini-btn" onClick={() => ctx.crud(orderConfig(), o)}>Ubah</button>
-            </span>
           </div>
-        )))}
+        </section>
+      )}
 
-      {tab === "wa" && (waMsgs.length === 0
-        ? <Empty title="Belum ada riwayat WhatsApp" text="Percakapan WhatsApp tercatat untuk kontak ini akan tampil di sini." />
-        : waMsgs.map((m) => (
-          <div key={s(m.id)} className="row-item" style={{ cursor: "default" }}>
-            <span className="qico green"><Icon name="wa" /></span>
-            <span className="row-main"><b style={{ whiteSpace: "normal" }}>{s(m.message_text)}</b>
-              <span>{fmtDateTime(m.created_at)}</span></span>
+      {editing ? (
+        <section ref={editRef} className="cd-edit" aria-label="Ubah kontak">
+          <div className="cd-edit-head">
+            <div>
+              <h3>Ubah kontak</h3>
+              <p>Ubah data kontak di bawah ini, lalu simpan.</p>
+            </div>
           </div>
-        )))}
+          <ContactForm
+            ctx={ctx}
+            contact={c}
+            inline
+            onDone={(message) => {
+              setEditing(false);
+              if (message) {
+                setSuccess(message);
+                pushToast("success", message);
+              }
+            }}
+            onCancel={() => setEditing(false)}
+          />
+        </section>
+      ) : (
+        <SheetTabs
+          className="cd-tabs"
+          ariaLabel="Tab detail kontak"
+          tabs={[
+            { id: "ringkasan", label: "Ringkasan", content: ringkasan },
+            { id: "usaha", label: "Usaha / Outlet", count: clientRows.length, content: usahaOutlet },
+            { id: "mitra", label: "Mitra & Dompet", content: mitraDompet },
+            { id: "pesanan", label: "Pesanan", count: orders.length, content: pesanan },
+            { id: "wa", label: "Riwayat WA", count: waMsgs.length, content: riwayatWa },
+          ]}
+        />
+      )}
 
-      {error && <div className="crud-error" role="alert" style={{ marginTop: 12 }}>{error}</div>}
-      {confirm === "arsip" && (
-        <div className="contact-confirm" role="alertdialog" aria-label="Konfirmasi arsipkan kontak">
-          <p>Arsipkan kontak ini? Klien diarsipkan dan mitra dinonaktifkan. Lisensi, pesanan, dan riwayat tetap tersimpan dan bisa dipulihkan.</p>
-          <div className="contact-confirm-actions">
-            <button className="btn ghost" onClick={() => setConfirm("")}>Batal</button>
-            <button className="btn" disabled={archiveMutation.isPending}
-              onClick={() => { setError(""); archiveMutation.mutate(); }}>
-              {archiveMutation.isPending ? "Mengarsipkan…" : "Ya, arsipkan"}
+
+      {confirmArchive && (
+        <section ref={confirmRef} className={`cd-confirm${archived ? " ok" : " warn"}`} role="alertdialog"
+          aria-label={archived ? "Konfirmasi pulihkan kontak" : "Konfirmasi arsipkan kontak"}>
+          <div className="cd-confirm-head">
+            <span className={`qico ${archived ? "green" : "amber"}`}>
+              <Icon name={archived ? "restore" : "archive"} />
+            </span>
+            <div>
+              <h3>{archived ? "Pulihkan kontak ini?" : "Arsipkan kontak ini?"}</h3>
+              <p>
+                {archived
+                  ? "Klien kembali ke status Baru dan mitra diaktifkan lagi, kode referralnya berlaku kembali."
+                  : "Klien keluar dari daftar aktif, mitra dinonaktifkan, dan kode referralnya dibatalkan. Data tidak dihapus dan bisa dipulihkan kapan saja."}
+              </p>
+            </div>
+          </div>
+          <div className="cd-confirm-actions">
+            <button type="button" className="btn ghost" disabled={archive.isPending}
+              onClick={() => setConfirmArchive(false)}>
+              Batal
+            </button>
+            <button type="button" className={`btn${archived ? " green" : ""}`}
+              disabled={archive.isPending}
+              onClick={() => archive.mutate()}>
+              {archive.isPending ? "Menyimpan…" : archived ? "Ya, pulihkan" : "Ya, arsipkan"}
             </button>
           </div>
-        </div>
+        </section>
       )}
-      {confirm === "hapus" && (
-        <div className="contact-confirm danger" role="alertdialog" aria-label="Konfirmasi hapus permanen kontak">
-          <p>Hapus permanen kontak <b>{namaUser}</b>? Data klien dan mitranya hilang dan tidak bisa dipulihkan. Kontak bersaldo, berriwayat pencairan/referral, atau berpembayaran tercatat akan ditolak dan diarahkan ke Arsipkan.</p>
-          <button type="button" className={`crud-toggle${paham ? " on" : ""}`} aria-pressed={paham}
-            onClick={() => setPaham(!paham)}>
-            <span>Saya paham, hapus permanen</span>
-            <span className="cms-check-box">{paham ? "✓" : ""}</span>
+
+      {confirmDelete && (
+        <section ref={confirmRef} className="cd-confirm danger" role="alertdialog" aria-label="Konfirmasi hapus kontak">
+          <div className="cd-confirm-head">
+            <span className="qico red"><Icon name="trash" /></span>
+            <div>
+              <h3>Hapus kontak ini permanen?</h3>
+              <p>
+                <b>{contactName || "Kontak ini"}</b> ({s(c.wa)}) akan dihapus permanen
+                {kinds.length > 1 ? ", sisi klien dan mitranya sekaligus" : kinds.includes("mitra") ? " sebagai mitra" : " sebagai klien"}.
+                Tindakan ini tidak bisa dibatalkan.
+              </p>
+            </div>
+          </div>
+          <ul className="cd-confirm-list">
+            <li>Kontak hilang dari daftar Klien &amp; Mitra dan tidak bisa dipulihkan.</li>
+            <li>Akun Kasol, lisensi, dan pesanan yang sudah ada tidak ikut terhapus.</li>
+            {needsForceDelete ? (
+              <li>
+                Kontak ini masih punya{" "}
+                <b>{deleteBlockers.length > 0 ? deleteBlockers.join(", ") : "saldo atau riwayat keuangan"}</b>.
+                Menghapus permanen akan ikut menghapus saldo dan riwayat itu.
+                Kalau riwayatnya masih perlu disimpan, pakai Arsipkan saja.
+              </li>
+            ) : (
+              <li>Kontak ini tidak punya saldo mitra, pencairan, referral terpakai, atau pembayaran tercatat.</li>
+            )}
+          </ul>
+          <button type="button" className={`cd-understood${deleteUnderstood ? " on" : ""}`}
+            aria-pressed={deleteUnderstood}
+            onClick={() => setDeleteUnderstood((v) => !v)}>
+            <span className="cms-check-box">{deleteUnderstood ? "✓" : ""}</span>
+            Saya paham kontak ini terhapus permanen
           </button>
-          <div className="contact-confirm-actions">
-            <button className="btn ghost" onClick={() => { setConfirm(""); setPaham(false); }}>Batal</button>
-            <button className="btn danger" disabled={!paham || deleteMutation.isPending}
-              onClick={() => { setError(""); deleteMutation.mutate(); }}>
-              {deleteMutation.isPending ? "Menghapus…" : "Hapus permanen"}
+          {needsForceDelete && (
+            <button type="button" className={`cd-understood${forceUnderstood ? " on" : ""}`}
+              aria-pressed={forceUnderstood}
+              onClick={() => setForceUnderstood((v) => !v)}>
+              <span className="cms-check-box">{forceUnderstood ? "✓" : ""}</span>
+              Saya paham saldo dan riwayat keuangan kontak ini ikut terhapus permanen
+            </button>
+          )}
+          <div className="cd-confirm-actions">
+            <button type="button" className="btn ghost" disabled={remove.isPending}
+              onClick={() => {
+                setConfirmDelete(false);
+                setDeleteUnderstood(false);
+                setForceUnderstood(false);
+                setServerBlocked(false);
+              }}>
+              Batal
+            </button>
+            <button type="button" className="btn danger"
+              disabled={!deleteUnderstood || (needsForceDelete && !forceUnderstood) || remove.isPending}
+              onClick={() => remove.mutate()}>
+              <Icon name="trash" size={16} />
+              {remove.isPending ? "Menghapus…" : needsForceDelete ? "Tetap hapus permanen" : "Ya, hapus permanen"}
             </button>
           </div>
-        </div>
+        </section>
       )}
-      <div className="contact-foot">
-        <button className="btn" onClick={() => setEditing(true)}>Ubah kontak</button>
-        <button className="btn ghost" onClick={() => { setError(""); setConfirm("arsip"); }}>Arsipkan kontak</button>
-        <span className="spacer" />
-        <button className="btn danger" onClick={() => { setError(""); setPaham(false); setConfirm("hapus"); }}>Hapus</button>
-      </div>
+
+      {!editing && (
+        <SheetFooter>
+          <button className="btn" disabled={busy}
+            onClick={() => { setSuccess(""); setEditing(true); }}>
+            <Icon name="pencil" size={16} /> Ubah kontak
+          </button>
+          <button className={`btn ghost${archived ? " cd-restore-btn" : ""}`} disabled={busy}
+            onClick={() => { setSuccess(""); setConfirmArchive(true); }}>
+            <Icon name={archived ? "restore" : "archive"} size={16} />
+            {archived ? "Pulihkan kontak" : "Arsipkan kontak"}
+          </button>
+          <button className="btn cd-delete-btn" disabled={busy}
+            onClick={() => {
+              setSuccess("");
+              setDeleteUnderstood(false);
+              setForceUnderstood(false);
+              setServerBlocked(false);
+              setConfirmDelete(true);
+            }}>
+            <Icon name="trash" size={16} /> Hapus
+          </button>
+        </SheetFooter>
+      )}
+
+      {selectedOutlet && (
+        <OutletDetailModal
+          ctx={ctx}
+          outlet={selectedOutlet}
+          contactName={contactName}
+          licenses={outletLicenses}
+          devices={devices}
+          onClose={() => setOutletId(null)}
+        />
+      )}
     </div>
   );
 }
 
+function contactHeaderSub(c: Row): string {
+  const kode = s(c.kode_referral);
+  return kode ? `Kode referral ${kode}` : "Belum ada kode referral";
+}
+
 function openContact(ctx: Ctx, c: Row) {
-  const identity = rows(ctx.data, "global_identities").find((g) => s(g.id) === s(c.global_identity_id));
-  const namaUser = (identity && s(identity.display_name)) || s(c.nama) || "Kontak";
+  const clientId = s(c.client_id);
+  const partnerId = s(c.partner_id);
+  const identityKey = s(c.identity_key);
   ctx.open({
-    title: namaUser,
-    sub: s(c.kode_referral) ? `Kode referral ${s(c.kode_referral)}` : "Belum ada kode referral",
-    icon: "klien", tone: "blue", wide: true, hideFooter: true,
+    // Header = nama pemilik (c.nama ternormalisasi), bukan nama usaha/akun.
+    title: s(c.nama) || "Kontak",
+    sub: contactHeaderSub(c),
+    icon: "klien", tone: "blue", wide: true, className: "contact",
+    footerSlot: true,
     body: <ContactDetail ctx={ctx} c={c} />,
+    render: (freshCtx) => {
+      const fresh = rows(freshCtx.data, "crm_contacts").find(
+        (x) =>
+          (clientId && s(x.client_id) === clientId) ||
+          (partnerId && s(x.partner_id) === partnerId) ||
+          (identityKey && s(x.identity_key) === identityKey),
+      );
+      const shown = fresh ?? c;
+      const name = s(shown.nama) || "Kontak";
+      return {
+        title: name,
+        sub: fresh ? contactHeaderSub(shown) : "Kontak sudah terhapus",
+        avatarText: initials(name),
+        body: (
+          <ContactDetail
+            key={`${clientId}|${partnerId}|${identityKey}`}
+            ctx={freshCtx}
+            c={shown}
+            gone={!fresh}
+          />
+        ),
+      };
+    },
   });
 }
 
@@ -2310,7 +4733,7 @@ function Laporan({ ctx }: { ctx: Ctx }) {
     <>
       <div className="strip">
         <div className="strip-ico"><Icon name="info" /></div>
-        <div><b>Ringkasan keuangan operasional.</b> Pantau penjualan Ide Bisnis, pembayaran klien, pencairan mitra, dan saldo dompet dalam satu laporan.</div>
+        <div><b>Ringkasan keuangan.</b> Pantau penjualan Ide Bisnis, pembayaran klien, pencairan mitra, dan saldo dompet dalam satu laporan.</div>
       </div>
       <div className="kpi-grid" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(190px,1fr))" }}>
         <div className="kpi" style={{ "--kpi-c": "var(--green)" } as React.CSSProperties}>
@@ -2342,19 +4765,22 @@ function Laporan({ ctx }: { ctx: Ctx }) {
         </div>
         {orders.length === 0 ? <Empty title="Belum ada pesanan" text="Pesanan Ide Bisnis yang masuk akan tampil di sini." /> : (
           <div className="table-wrap"><table className="data">
-            <thead><tr><th>Pembeli</th><th>Blueprint</th><th>Paket</th><th style={{ textAlign: "right" }}>Nominal</th><th>Tanggal</th><th>Status</th><th>Aksi</th></tr></thead>
+            <thead><tr><th>Pembeli</th><th>Blueprint</th><th>Paket</th><th style={{ textAlign: "right" }}>Nominal</th><th>Tanggal</th><th>Status</th><th aria-label="Detail" /></tr></thead>
             <tbody>{orders.map((o) => (
-              <tr key={s(o.id)}>
+              <tr key={s(o.id)} className="clickable-row" tabIndex={0}
+                aria-label={`Lihat detail pesanan ${s(o.buyer_name) || "pembeli"}`}
+                onClick={() => openOrderDetail(ctx, o)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    openOrderDetail(ctx, o);
+                  }
+                }}>
                 <td><b>{s(o.buyer_name) || "—"}</b><br /><span style={{ color: "var(--muted)" }}>{s(o.buyer_wa)}</span></td>
                 <td>{displayName(o.blueprint_slug)}</td><td>{displayName(o.package_key)}</td>
                 <td style={{ textAlign: "right", fontWeight: 800 }}>{rp(o.amount)}</td>
                 <td>{fmtDate(o.created_at)}</td><td>{statusChip(s(o.status))}</td>
-                <td><span className="row-actions">
-                  {s(o.status) !== "terverifikasi" && (
-                    <QuickCrudButton entity="order" row={o} data={{ status: "terverifikasi", verified_at: new Date().toISOString() }} label="Verifikasi" tone="green" />
-                  )}
-                  <button className="mini-btn" onClick={() => ctx.crud(orderConfig(), o)}>Ubah</button>
-                </span></td>
+                <td><span className="chev"><Icon name="chev" size={18} /></span></td>
               </tr>))}
             </tbody></table></div>
         )}
@@ -2368,18 +4794,15 @@ function Laporan({ ctx }: { ctx: Ctx }) {
           </div>
           {payouts.length === 0 ? <Empty title="Belum ada pencairan" text="Permintaan pencairan mitra akan tampil di sini." /> :
             payouts.map((p) => (
-              <div key={s(p.id)} className="row-item" style={{ cursor: "default" }}>
+              <button key={s(p.id)} type="button" className="row-item"
+                aria-label={`Lihat detail pencairan ${rp(p.amount_rupiah)}`}
+                onClick={() => openPayoutDetail(ctx, p)}>
                 <span className="qico amber"><Icon name="wallet" /></span>
                 <span className="row-main"><b>{rp(p.amount_rupiah)}</b>
                   <span>{s(p.bank_name)} · {num(n(p.points_used))} poin · {fmtDate(p.created_at)}</span></span>
                 {statusChip(s(p.status))}
-                <span className="row-actions">
-                  {s(p.status) !== "paid" && (
-                    <QuickCrudButton entity="payout" row={p} data={{ status: "paid", paid_at: new Date().toISOString() }} label="Tandai dibayar" tone="green" />
-                  )}
-                  <button className="mini-btn" onClick={() => ctx.crud(payoutConfig(), p)}>Ubah</button>
-                </span>
-              </div>
+                <span className="chev"><Icon name="chev" size={18} /></span>
+              </button>
             ))}
         </section>
         <section className="card">
@@ -2389,17 +4812,17 @@ function Laporan({ ctx }: { ctx: Ctx }) {
           </div>
           {codes.length === 0 ? <Empty title="Belum ada kode" text="Kode diskon dan referral yang dibuat akan tampil di sini." /> :
             codes.slice(0, 12).map((c) => (
-              <div key={s(c.id)} className="row-item" style={{ cursor: "default" }}>
+              <button key={s(c.id)} type="button" className="row-item"
+                aria-label={`Lihat detail kode ${s(c.code_masked)}`}
+                onClick={() => openCodeDetail(ctx, c)}>
                 <span className="qico orange"><Icon name="key" /></span>
                 <span className="row-main">
                   <b className="mono">{s(c.code_masked)}</b>
                   <span>{titleCase(s(c.kind))} · {titleCase(s(c.app_type) || "semua")} · terpakai {num(n(c.discount_used_count) + n(c.redeem_used_count))}×</span>
                 </span>
                 {statusChip(s(c.status))}
-                <span className="row-actions">
-                  <button className="mini-btn" onClick={() => ctx.crud(codeConfig(), c)}>Ubah</button>
-                </span>
-              </div>
+                <span className="chev"><Icon name="chev" size={18} /></span>
+              </button>
             ))}
           {codes.length > 12 && <p style={{ color: "var(--muted)", fontSize: 12.5 }}>Menampilkan 12 dari {codes.length} kode.</p>}
         </section>
@@ -2409,6 +4832,35 @@ function Laporan({ ctx }: { ctx: Ctx }) {
 }
 
 /* ---------- Agent AI ---------- */
+
+function openAgentDraftDetail(ctx: Ctx, o: Row) {
+  ctx.open({
+    title: s(o.judul) || "Draft agent",
+    sub: `${s(o.agent)} · ${s(o.jenis)} · model ${s(o.model) || "—"} · ${fmtDateTime(o.created_at)}`,
+    icon: "agent", tone: "blue", wide: true,
+    body: (
+      <div>
+        <div style={{ marginBottom: 12 }}>{statusChip(s(o.status))}</div>
+        <p style={{ whiteSpace: "pre-wrap", lineHeight: 1.65, margin: 0 }}>{s(o.isi) || "Isi kosong."}</p>
+        {s(o.review_note) && <p style={{ color: "var(--muted)" }}>Catatan tinjauan: {s(o.review_note)}</p>}
+        <p style={{ color: "var(--muted)", fontSize: 12.5 }}>Draft hanya digunakan setelah disetujui admin.</p>
+      </div>
+    ),
+    footer: (
+      <>
+        {s(o.status) !== "approved" && (
+          <QuickCrudButton entity="agentDraft" row={o} data={{ status: "approved", reviewed_at: new Date().toISOString() }} label="Setujui draft" tone="green" onDone={ctx.close} />
+        )}
+        {s(o.status) !== "ditolak" && (
+          <QuickCrudButton entity="agentDraft" row={o} data={{ status: "ditolak", reviewed_at: new Date().toISOString() }} label="Tolak" tone="danger" onDone={ctx.close} />
+        )}
+        <button className="btn ghost" onClick={() => ctx.crud(agentDraftConfig(), o)}>Ubah draft</button>
+      </>
+    ),
+    reopen: (fresh) => openAgentDraftDetail(fresh, freshRow(fresh, "agent_outputs", o)),
+  });
+}
+
 function AgentAI({ ctx }: { ctx: Ctx }) {
   const [tab, setTab] = useState<"draft" | "tugas" | "materi">("draft");
   const d = ctx.data;
@@ -2429,7 +4881,7 @@ function AgentAI({ ctx }: { ctx: Ctx }) {
         <div className="kpi" style={{ "--kpi-c": "var(--blue)" } as React.CSSProperties}>
           <span className="k-label"><span className="k-dot" />Tugas agent</span>
           <div className="k-num">{tasks.length}</div>
-          <span className="k-note info">{tasks.filter((t) => s(t.status) === "done").length} selesai · {tasks.filter((t) => s(t.status) === "error").length} error</span>
+          <span className="k-note info">{tasks.filter((t) => s(t.status) === "done").length} selesai · {tasks.filter((t) => s(t.status) === "error").length} gagal</span>
         </div>
         <div className="kpi" style={{ "--kpi-c": "var(--green)" } as React.CSSProperties}>
           <span className="k-label"><span className="k-dot" />Bank materi</span>
@@ -2437,8 +4889,8 @@ function AgentAI({ ctx }: { ctx: Ctx }) {
           <span className="k-note">{materials.filter((m) => m.dipakai === true).length} sudah dipakai</span>
         </div>
         <div className="kpi" style={{ "--kpi-c": "var(--accent)" } as React.CSSProperties}>
-          <span className="k-label"><span className="k-dot" />Mesin Agent</span>
-          <div className="k-num" style={{ fontSize: 20, paddingTop: 8 }}>{s(heartbeat.runner) || "Belum terhubung"}</div>
+          <span className="k-label"><span className="k-dot" />Agent AI</span>
+          <div className="k-num" style={{ fontSize: 20, paddingTop: 8 }}>{s(heartbeat.runner) || "Belum aktif"}</div>
           <span className="k-note info">Aktif terakhir {fmtDateTime(heartbeat.at)}</span>
         </div>
       </div>
@@ -2460,26 +4912,7 @@ function AgentAI({ ctx }: { ctx: Ctx }) {
         {tab === "draft" && (outputs.length === 0
           ? <Empty title="Belum ada draft" text="Hasil kerja Agent AI yang menunggu tinjauan akan tampil di sini." />
           : outputs.map((o) => (
-              <button key={s(o.id)} className="row-item" onClick={() => ctx.open({
-                title: s(o.judul) || "Draft agent",
-                sub: `${s(o.agent)} · ${s(o.jenis)} · model ${s(o.model) || "—"} · ${fmtDateTime(o.created_at)}`,
-                icon: "agent", tone: "blue", wide: true,
-                body: <div>
-                  <div style={{ marginBottom: 12 }}>{statusChip(s(o.status))}</div>
-                  <p style={{ whiteSpace: "pre-wrap", lineHeight: 1.65, margin: 0 }}>{s(o.isi) || "Isi kosong."}</p>
-                  {s(o.review_note) && <p style={{ color: "var(--muted)" }}>Catatan tinjauan: {s(o.review_note)}</p>}
-                  <p style={{ color: "var(--muted)", fontSize: 12.5 }}>Draft hanya digunakan setelah disetujui admin.</p>
-                  <div className="section-actions">
-                    {s(o.status) !== "approved" && (
-                      <QuickCrudButton entity="agentDraft" row={o} data={{ status: "approved", reviewed_at: new Date().toISOString() }} label="Setujui draft" tone="green" onDone={ctx.close} />
-                    )}
-                    {s(o.status) !== "ditolak" && (
-                      <QuickCrudButton entity="agentDraft" row={o} data={{ status: "ditolak", reviewed_at: new Date().toISOString() }} label="Tolak" tone="danger" onDone={ctx.close} />
-                    )}
-                    <button className="btn ghost" onClick={() => ctx.crud(agentDraftConfig(), o)}>Ubah draft</button>
-                  </div>
-                </div>,
-              })}>
+              <button key={s(o.id)} className="row-item" onClick={() => openAgentDraftDetail(ctx, o)}>
                 <span className="qico blue"><Icon name="agent" /></span>
                 <span className="row-main"><b>{s(o.judul) || "Tanpa judul"}</b>
                   <span>{s(o.agent)} · {s(o.jenis)} · {fmtDate(o.created_at)}</span></span>
@@ -2490,40 +4923,36 @@ function AgentAI({ ctx }: { ctx: Ctx }) {
         {tab === "tugas" && (tasks.length === 0
           ? <Empty title="Belum ada tugas" text="Tugas Agent AI yang dijadwalkan dan dijalankan akan tampil di sini." />
           : tasks.map((t) => (
-              <div key={s(t.id)} className="row-item" style={{ cursor: "default" }}>
+              <button key={s(t.id)} type="button" className="row-item"
+                aria-label={`Lihat detail tugas ${s(t.agent)} ${s(t.tipe)}`}
+                onClick={() => openAgentTaskDetail(ctx, t)}>
                 <span className="qico blue"><Icon name="agent" /></span>
                 <span className="row-main"><b>{s(t.agent)} · {s(t.tipe)}</b>
                   <span>Prioritas {s(t.priority)} · percobaan {num(n(t.attempts))}/{num(n(t.max_attempts))} · {fmtDateTime(t.created_at)}
                     {s(t.last_error) ? ` · kendala: ${s(t.last_error).slice(0, 90)}` : ""}</span></span>
                 {statusChip(s(t.status))}
-                <span className="row-actions">
-                  {s(t.status) !== "done" && (
-                    <QuickCrudButton entity="agentTask" row={t} data={{ status: "done", finished_at: new Date().toISOString() }} label="Selesai" tone="green" />
-                  )}
-                  <button className="mini-btn" onClick={() => ctx.crud(agentTaskConfig(), t)}>Ubah</button>
-                </span>
-              </div>
+                <span className="chev"><Icon name="chev" size={18} /></span>
+              </button>
             )))}
         {tab === "materi" && (materials.length === 0
           ? <Empty title="Bank materi masih kosong" text="Materi konten yang disiapkan untuk Agent AI akan tampil di sini." />
           : materials.slice(0, 40).map((m) => (
-              <div key={s(m.id)} className="row-item" style={{ cursor: "default" }}>
+              <button key={s(m.id)} type="button" className="row-item"
+                aria-label={`Lihat detail materi ${s(m.judul) || "tanpa judul"}`}
+                onClick={() => openMaterialDetail(ctx, m)}>
                 <span className="qico green"><Icon name="konten" /></span>
                 <span className="row-main"><b>{s(m.judul) || "Tanpa judul"}</b>
                   <span>{s(m.kategori)} · {s(m.platform)} · {fmtDate(m.created_at)}</span></span>
                 {m.dipakai === true ? <span className="chip green">Dipakai</span> : <span className="chip grey">Belum dipakai</span>}
-                <span className="row-actions">
-                  <QuickCrudButton entity="material" row={m} data={{ dipakai: m.dipakai !== true }} label={m.dipakai === true ? "Tandai belum dipakai" : "Tandai dipakai"} />
-                  <button className="mini-btn" onClick={() => ctx.crud(materialConfig(), m)}>Ubah</button>
-                </span>
-              </div>
+                <span className="chev"><Icon name="chev" size={18} /></span>
+              </button>
             )))}
         {tab === "materi" && materials.length > 40 &&
           <p style={{ color: "var(--muted)", fontSize: 12.5 }}>Menampilkan 40 dari {materials.length} materi.</p>}
       </section>
 
       <section className="card">
-        <div className="card-head"><div><h2>Konfigurasi Agent AI</h2><div className="card-sub">Aturan kerja Agent AI terhubung ke Otak AI Global di Pengaturan.</div></div></div>
+        <div className="card-head"><div><h2>Pengaturan Agent AI</h2><div className="card-sub">Aturan kerja Agent AI. Layanan AI-nya diatur di menu Pengaturan.</div></div></div>
         <dl className="kv">
           <dt>Model</dt><dd className="mono">{s(config.model) || "—"}</dd>
           <dt>Variasi</dt><dd>{config.variasi === null || config.variasi === undefined ? "—" : s(config.variasi)}</dd>
@@ -2536,7 +4965,7 @@ function AgentAI({ ctx }: { ctx: Ctx }) {
             onClick={() => ctx.crud(
               settingConfig(
                 "agent_config",
-                "Konfigurasi Agent AI",
+                "Pengaturan Agent AI",
                 "agent",
                 "blue",
                 [
@@ -2594,7 +5023,9 @@ function Pegawai({ ctx }: { ctx: Ctx }) {
         {employees.length === 0
           ? <Empty title="Belum ada pegawai tercatat" text="Tambahkan anggota tim pertama untuk mulai mengelola peran dan akses Control." />
           : employees.map((employee) => (
-              <div key={s(employee.id)} className="row-item" style={{ cursor: "default" }}>
+              <button key={s(employee.id)} type="button" className="row-item"
+                aria-label={`Lihat detail pegawai ${s(employee.nama)}`}
+                onClick={() => openEmployeeDetail(ctx, employee)}>
                 <span className="avatar" style={{ width: 42, height: 42 }}>{initials(s(employee.nama))}</span>
                 <span className="row-main">
                   <b>{s(employee.nama)}</b>
@@ -2602,10 +5033,8 @@ function Pegawai({ ctx }: { ctx: Ctx }) {
                   <span>{[s(employee.no_whatsapp), s(employee.email)].filter(Boolean).join(" · ") || "Kontak belum tercatat"}</span>
                 </span>
                 {statusChip(s(employee.status) || "aktif")}
-                <span className="row-actions">
-                  <button className="mini-btn" onClick={() => ctx.crud(employeeConfig(), employee)}>Ubah</button>
-                </span>
-              </div>
+                <span className="chev"><Icon name="chev" size={18} /></span>
+              </button>
             ))}
       </section>
 
@@ -2618,17 +5047,17 @@ function Pegawai({ ctx }: { ctx: Ctx }) {
           {jobs.length === 0
             ? <Empty title="Belum ada lowongan" text="Lowongan pekerjaan yang dibuka akan tampil di sini." />
             : jobs.map((job) => (
-                <div key={s(job.id)} className="row-item" style={{ cursor: "default" }}>
+                <button key={s(job.id)} type="button" className="row-item"
+                  aria-label={`Lihat detail lowongan ${s(job.judul)}`}
+                  onClick={() => openJobDetail(ctx, job)}>
                   <span className="qico amber"><Icon name="pegawai" /></span>
                   <span className="row-main">
                     <b>{s(job.judul)}</b>
                     <span>{[s(job.departemen), s(job.lokasi), displayName(job.tipe)].filter(Boolean).join(" · ")}</span>
                   </span>
                   {statusChip(s(job.status))}
-                  <span className="row-actions">
-                    <button className="mini-btn" onClick={() => ctx.crud(jobOpeningConfig(), job)}>Ubah</button>
-                  </span>
-                </div>
+                  <span className="chev"><Icon name="chev" size={18} /></span>
+                </button>
               ))}
         </section>
 
@@ -2640,17 +5069,17 @@ function Pegawai({ ctx }: { ctx: Ctx }) {
           {candidates.length === 0
             ? <Empty title="Belum ada kandidat" text="Kandidat yang melamar akan tampil di sini untuk ditindaklanjuti." />
             : candidates.map((candidate) => (
-                <div key={s(candidate.id)} className="row-item" style={{ cursor: "default" }}>
+                <button key={s(candidate.id)} type="button" className="row-item"
+                  aria-label={`Lihat detail kandidat ${s(candidate.nama)}`}
+                  onClick={() => openCandidateDetail(ctx, candidate)}>
                   <span className="avatar" style={{ width: 42, height: 42 }}>{initials(s(candidate.nama))}</span>
                   <span className="row-main">
                     <b>{s(candidate.nama)}</b>
                     <span>{s(candidate.posisi)} · {[s(candidate.no_whatsapp), s(candidate.email)].filter(Boolean).join(" · ")}</span>
                   </span>
                   {statusChip(s(candidate.status))}
-                  <span className="row-actions">
-                    <button className="mini-btn" onClick={() => ctx.crud(candidateConfig(), candidate)}>Ubah</button>
-                  </span>
-                </div>
+                  <span className="chev"><Icon name="chev" size={18} /></span>
+                </button>
               ))}
         </section>
       </div>
@@ -2679,7 +5108,9 @@ function Kontak({ ctx }: { ctx: Ctx }) {
         {inbox.length === 0
           ? <Empty title="Kotak masuk masih kosong" text="Pesan yang masuk akan tampil di sini untuk ditindaklanjuti." />
           : inbox.map((message) => (
-              <div key={s(message.id)} className="row-item" style={{ cursor: "default" }}>
+              <button key={s(message.id)} type="button" className="row-item"
+                aria-label={`Lihat detail pesan ${s(message.subjek) || "masuk"}`}
+                onClick={() => openInboxDetail(ctx, message)}>
                 <span className="qico blue"><Icon name="kontak" /></span>
                 <span className="row-main">
                   <b>{s(message.subjek) || "Pesan masuk"}</b>
@@ -2687,13 +5118,8 @@ function Kontak({ ctx }: { ctx: Ctx }) {
                   <span style={{ whiteSpace: "normal" }}>{s(message.pesan)}</span>
                 </span>
                 {statusChip(s(message.status) || "baru")}
-                <span className="row-actions">
-                  {s(message.status) !== "selesai" && (
-                    <QuickCrudButton entity="inboxMessage" row={message} data={{ status: "selesai" }} label="Selesai" tone="green" />
-                  )}
-                  <button className="mini-btn" onClick={() => ctx.crud(inboxConfig(), message)}>Ubah</button>
-                </span>
-              </div>
+                <span className="chev"><Icon name="chev" size={18} /></span>
+              </button>
             ))}
       </section>
       <section className="card">
@@ -2707,11 +5133,14 @@ function Kontak({ ctx }: { ctx: Ctx }) {
               .sort((a, b) => s(b.created_at).localeCompare(s(a.created_at)))
               .slice(0, 15)
               .map((m) => (
-                <div key={s(m.id)} className="row-item" style={{ cursor: "default" }}>
+                <button key={s(m.id)} type="button" className="row-item"
+                  aria-label="Lihat detail pesan WhatsApp"
+                  onClick={() => openWaDetail(ctx, m)}>
                   <span className="qico green"><Icon name="wa" /></span>
                   <span className="row-main"><b style={{ whiteSpace: "normal" }}>{s(m.message_text)}</b>
                     <span>{s(m.phone_e164)} · {fmtDateTime(m.created_at)}</span></span>
-                </div>
+                  <span className="chev"><Icon name="chev" size={18} /></span>
+                </button>
               ))}
       </section>
     </>
@@ -2734,6 +5163,25 @@ const CONTENT_LABELS: Record<string, string> = {
   pulseEvents: "Aktivitas Terbaru",
 };
 
+
+function openContentSectionDetail(ctx: Ctx, row: Row) {
+  const label = CONTENT_LABELS[s(row.key)] ?? titleCase(s(row.key));
+  ctx.open({
+    title: label,
+    sub: `Bagian konten publik · diperbarui ${fmtDateTime(row.updated_at)}`,
+    icon: "konten", tone: "green", wide: true,
+    body: <ContentDetail ctx={ctx} value={row.value} />,
+    footer: (
+      <button className="btn" onClick={() => ctx.crud(contentSectionConfig(), row)}>Ubah bagian konten</button>
+    ),
+    reopen: (fresh) => {
+      const item = rows(fresh.data, "site_content")
+        .find((x) => s(x.key) === s(row.key)) ?? row;
+      openContentSectionDetail(fresh, item);
+    },
+  });
+}
+
 function Konten({ ctx }: { ctx: Ctx }) {
   const d = ctx.data;
   const content = rows(d, "site_content");
@@ -2749,21 +5197,9 @@ function Konten({ ctx }: { ctx: Ctx }) {
           <button className="btn small" onClick={() => ctx.crud(contentSectionConfig())}>+ Tambah bagian</button>
         </div>
       </div>
-      {content.length === 0 ? <Empty title="Belum ada konten web" text="Konten halaman publik yang diterbitkan akan tampil di sini." /> :
+      {content.length === 0 ? <Empty title="Belum ada konten web" text="Konten halaman publik yang ditambahkan akan tampil di sini." /> :
         content.map((row) => (
-          <button key={s(row.key)} className="row-item" onClick={() => ctx.open({
-            title: label(s(row.key)),
-            sub: `Bagian konten publik · diperbarui ${fmtDateTime(row.updated_at)}`,
-            icon: "konten", tone: "green", wide: true,
-            body: (
-              <div>
-                <ContentDetail value={row.value} />
-                <div className="section-actions">
-                  <button className="btn" onClick={() => ctx.crud(contentSectionConfig(), row)}>Ubah bagian konten</button>
-                </div>
-              </div>
-            ),
-          })}>
+          <button key={s(row.key)} className="row-item" onClick={() => openContentSectionDetail(ctx, row)}>
             <span className="qico green"><Icon name="konten" /></span>
             <span className="row-main"><b>{label(s(row.key))}</b>
               <span>{readableValue(row.value)} · diperbarui {fmtDate(row.updated_at)}</span></span>
@@ -2774,18 +5210,99 @@ function Konten({ ctx }: { ctx: Ctx }) {
   );
 }
 
+function providerCrudConfig(providers: Row[], provider: Row | null, index: number | null): CrudConfig {
+  return settingConfig(
+    "ai_providers",
+    "Layanan AI",
+    "agent",
+    "blue",
+    [
+      { key: "nama", label: "Nama layanan AI", required: true },
+      { key: "baseUrl", label: "Alamat layanan", placeholder: "https://…" },
+      { key: "apiKey", label: "API key", type: "password", hint: "Kosongkan bila API key tidak diganti. Key hanya ditampilkan tersamar." },
+      { key: "models", label: "Model tersedia", format: "comma", placeholder: "model-a, model-b", hint: "Pisahkan dengan koma.", wide: true },
+      { key: "fallbackModel", label: "Model cadangan" },
+      { key: "aktif", label: "Layanan AI aktif", type: "checkbox" },
+    ],
+    {
+      nama: s(provider?.nama),
+      baseUrl: s(provider?.baseUrl),
+      apiKey: "",
+      models: arr(provider?.models).map(s).join(", "),
+      fallbackModel: s(provider?.fallbackModel),
+      aktif: provider ? provider.aktif === true : true,
+    },
+    (values) => {
+      const nextProvider: Row = {
+        ...(provider ?? {}),
+        id: s(provider?.id) || newCrudId("setting"),
+        nama: s(values.nama),
+        baseUrl: s(values.baseUrl),
+        models: s(values.models).split(",").map((x) => x.trim()).filter(Boolean),
+        fallbackModel: s(values.fallbackModel),
+        aktif: values.aktif === true,
+      };
+      if (s(values.apiKey)) nextProvider.apiKey = s(values.apiKey);
+      const next = [...providers];
+      if (index === null) next.push(nextProvider);
+      else next[index] = nextProvider;
+      return next;
+    },
+    index !== null,
+  );
+}
 
-/* Tier referral Ide Bisnis: 0-10 penjualan 8%, 11-50 10%, 51+ 15%,
-   cap Rp300rb/pesanan, payout min Rp100rb, kode sendiri tanpa fee. */
-const ideTierPct = (sales: number) => (sales < 10 ? 8 : sales < 50 ? 10 : 15);
-function ideReferralOf(d: Data, code: string) {
-  const orders = rows(d, "ide_bisnis_orders").filter((o) =>
-    code && s(o.referral_code).toUpperCase() === code.toUpperCase() &&
-    s(o.status) === "terverifikasi" && n(o.referral_fee) > 0);
-  const feeTotal = orders.reduce((a, o) => a + n(o.referral_fee), 0);
-  const feeReady = orders.filter((o) => !o.referral_paid_at && s(o.referral_ready_at) <= new Date().toISOString())
-    .reduce((a, o) => a + n(o.referral_fee), 0);
-  return { orders, sales: orders.length, pct: ideTierPct(orders.length), feeTotal, feeReady };
+
+function openProviderDetail(ctx: Ctx, index: number) {
+  const providers = arr(settingValue(ctx.data, "ai_providers")) as Row[];
+  const p = providers[index];
+  if (!p) return;
+  const settingRow = rows(ctx.data, "settings").find((r) => s(r.key) === "ai_providers") ?? null;
+  openDetail(ctx, {
+    title: s(p.nama) || `Layanan AI ${index + 1}`,
+    sub: s(p.baseUrl) || "Alamat bawaan layanan AI",
+    icon: "agent", tone: "blue", wide: true,
+    fields: [
+      ["Nama layanan AI", s(p.nama)],
+      ["Alamat layanan", s(p.baseUrl) || "Alamat bawaan layanan AI"],
+      ["API key", <span className="mono" key="key">{p.apiKeyConfigured === true ? s(p.apiKeyMasked) : "Belum diisi"}</span>],
+      ["Model", <span className="mono" key="model">{arr(p.models).map(s).join(", ") || "—"}</span>],
+      ["Model cadangan", <span className="mono" key="fallback">{s(p.fallbackModel) || "—"}</span>],
+      ["Prioritas", `#${index + 1}${index === 0 ? " (utama)" : " (cadangan)"}`],
+      ["Status", p.aktif === true
+        ? <span className="chip green" key="status">Aktif</span>
+        : <span className="chip grey" key="status">Nonaktif</span>],
+    ],
+    actions: (
+      <>
+        <QuickCrudButton
+          entity="setting"
+          row={settingRow ?? { key: "ai_providers", _crud_origin: "local" }}
+          data={{
+            key: "ai_providers",
+            value: providers.map((provider, i) =>
+              i === index ? { ...provider, aktif: provider.aktif !== true } : provider),
+          }}
+          label={p.aktif === true ? "Nonaktifkan" : "Aktifkan"}
+          onDone={ctx.close}
+        />
+        <QuickCrudButton
+          entity="setting"
+          row={settingRow ?? { key: "ai_providers", _crud_origin: "local" }}
+          data={{
+            key: "ai_providers",
+            value: providers.filter((_, i) => i !== index),
+          }}
+          label="Hapus layanan AI"
+          tone="danger"
+          onDone={ctx.close}
+        />
+      </>
+    ),
+    editLabel: "Ubah layanan AI",
+    onEdit: () => ctx.crud(providerCrudConfig(providers, p, index)),
+    reopen: (fresh) => openProviderDetail(fresh, index),
+  });
 }
 
 /* ---------- Pengaturan + Otak AI Global ---------- */
@@ -2803,45 +5320,7 @@ function Pengaturan({ ctx }: { ctx: Ctx }) {
     rows(d, "settings").find((r) => s(r.key) === key) ?? null;
 
   const providerConfig = (provider: Row | null, index: number | null): CrudConfig =>
-    settingConfig(
-      "ai_providers",
-      "Layanan AI",
-      "agent",
-      "blue",
-      [
-        { key: "nama", label: "Nama layanan AI", required: true },
-        { key: "baseUrl", label: "Alamat layanan", placeholder: "https://…" },
-        { key: "apiKey", label: "API key", type: "password", hint: "Kosongkan bila API key tidak diganti. Key hanya ditampilkan tersamar." },
-        { key: "models", label: "Model tersedia", format: "comma", placeholder: "model-a, model-b", hint: "Pisahkan dengan koma.", wide: true },
-        { key: "fallbackModel", label: "Model fallback" },
-        { key: "aktif", label: "Layanan AI aktif", type: "checkbox" },
-      ],
-      {
-        nama: s(provider?.nama),
-        baseUrl: s(provider?.baseUrl),
-        apiKey: "",
-        models: arr(provider?.models).map(s).join(", "),
-        fallbackModel: s(provider?.fallbackModel),
-        aktif: provider ? provider.aktif === true : true,
-      },
-      (values) => {
-        const nextProvider: Row = {
-          ...(provider ?? {}),
-          id: s(provider?.id) || newCrudId("setting"),
-          nama: s(values.nama),
-          baseUrl: s(values.baseUrl),
-          models: s(values.models).split(",").map((x) => x.trim()).filter(Boolean),
-          fallbackModel: s(values.fallbackModel),
-          aktif: values.aktif === true,
-        };
-        if (s(values.apiKey)) nextProvider.apiKey = s(values.apiKey);
-        const next = [...providers];
-        if (index === null) next.push(nextProvider);
-        else next[index] = nextProvider;
-        return next;
-      },
-      index !== null,
-    );
+    providerCrudConfig(providers, provider, index);
 
   return (
     <>
@@ -2984,10 +5463,22 @@ function Pengaturan({ ctx }: { ctx: Ctx }) {
             {Object.keys(links).length === 0
               ? <p style={{ color: "var(--muted)" }}>Belum ada tautan aplikasi.</p>
               : Object.entries(links).map(([app, url]) => (
-                  <div key={app} className="row-item" style={{ cursor: "default" }}>
+                  <button key={app} type="button" className="row-item"
+                    aria-label={`Lihat detail tautan ${titleCase(app)}`}
+                    onClick={() => openDetail(ctx, {
+                      title: `Tautan ${titleCase(app)}`,
+                      sub: "Tautan aplikasi KasirSolo",
+                      icon: "konten", tone: "blue", wide: true,
+                      fields: [
+                        ["Aplikasi", titleCase(app)],
+                        ["Tautan", s(url)],
+                      ],
+                      note: "Daftar tautan aplikasi diubah lewat Ubah tautan di Pengaturan.",
+                    })}>
                     <span className="qico blue"><Icon name="konten" /></span>
                     <span className="row-main"><b>{titleCase(app)}</b><span>{s(url)}</span></span>
-                  </div>
+                    <span className="chev"><Icon name="chev" size={18} /></span>
+                  </button>
                 ))}
           </section>
         </div>
@@ -2999,7 +5490,7 @@ function Pengaturan({ ctx }: { ctx: Ctx }) {
             <div className="strip-ico"><Icon name="agent" /></div>
             <div>
               <b>Otak AI Global.</b> {providers.length === 0
-                ? "Belum ada layanan AI AI yang terhubung."
+                ? "Belum ada layanan AI yang terhubung."
                 : `${providers.filter((p) => p.aktif === true).length} dari ${providers.length} layanan AI aktif. API key ditampilkan tersamar untuk keamanan.`}
             </div>
             <button className="btn" style={{ marginLeft: "auto" }} onClick={() => ctx.crud(providerConfig(null, null))}>
@@ -3007,75 +5498,48 @@ function Pengaturan({ ctx }: { ctx: Ctx }) {
             </button>
           </div>
           {providers.length === 0
-            ? <section className="card"><Empty title="Otak AI Global belum aktif" text="Hubungkan layanan AI dan API key agar Agent AI dapat menghasilkan draft dan menjalankan tugas." /></section>
+            ? <section className="card"><Empty title="Otak AI Global belum aktif" text="Sambungkan layanan AI dan isi API key-nya agar Agent AI bisa membuat draft dan menjalankan tugas." /></section>
             : providers.map((p, i) => (
-                <section className="card" key={s(p.id) || i}>
+                <section className="card clickable-card" key={s(p.id) || i}
+                  role="button" tabIndex={0}
+                  aria-label={`Lihat detail layanan AI ${s(p.nama) || `Layanan AI ${i + 1}`}`}
+                  onClick={() => openProviderDetail(ctx, i)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      e.currentTarget.click();
+                    }
+                  }}>
                   <div className="card-head">
                     <span className="qico blue"><Icon name="agent" /></span>
                     <div><h2>{s(p.nama) || `Layanan AI ${i + 1}`}</h2>
-                      <div className="card-sub mono">{s(p.baseUrl) || "Alamat layanan bawaan layanan AI"}</div></div>
-                    <div className="spacer">
+                      <div className="card-sub mono">{s(p.baseUrl) || "Alamat bawaan layanan AI"}</div></div>
+                    <div className="spacer" style={{ display: "flex", alignItems: "center", gap: 8 }}>
                       {p.aktif === true ? <span className="chip green">Aktif</span> : <span className="chip grey">Nonaktif</span>}
+                      <span className="chev"><Icon name="chev" size={18} /></span>
                     </div>
                   </div>
                   <dl className="kv">
-                    <dt>API key</dt><dd className="mono">{p.apiKeyConfigured === true ? s(p.apiKeyMasked) : "Belum terhubung"}</dd>
+                    <dt>API key</dt><dd className="mono">{p.apiKeyConfigured === true ? s(p.apiKeyMasked) : "Belum diisi"}</dd>
                     <dt>Model</dt><dd className="mono">{arr(p.models).map(s).join(", ") || "—"}</dd>
-                    <dt>Model fallback</dt><dd className="mono">{s(p.fallbackModel) || "—"}</dd>
-                    <dt>Prioritas</dt><dd>#{i + 1}{i === 0 ? " (utama)" : " (fallback)"}</dd>
+                    <dt>Model cadangan</dt><dd className="mono">{s(p.fallbackModel) || "—"}</dd>
+                    <dt>Prioritas</dt><dd>#{i + 1}{i === 0 ? " (utama)" : " (cadangan)"}</dd>
                   </dl>
-                  <div className="section-actions">
-                    <button className="btn small" onClick={() => ctx.crud(providerConfig(p, i))}>Ubah layanan AI</button>
-                    <QuickCrudButton
-                      entity="setting"
-                      row={settingRow("ai_providers") ?? { key: "ai_providers", _crud_origin: "local" }}
-                      data={{
-                        key: "ai_providers",
-                        value: providers.map((provider, index) =>
-                          index === i ? { ...provider, aktif: provider.aktif !== true } : provider),
-                      }}
-                      label={p.aktif === true ? "Nonaktifkan" : "Aktifkan"}
-                    />
-                    <QuickCrudButton
-                      entity="setting"
-                      row={settingRow("ai_providers") ?? { key: "ai_providers", _crud_origin: "local" }}
-                      data={{
-                        key: "ai_providers",
-                        value: providers.filter((_, index) => index !== i),
-                      }}
-                      label="Hapus layanan AI"
-                      tone="danger"
-                    />
-                  </div>
                 </section>
               ))}
           <section className="card">
             <div className="card-head"><div><h2>Pemakaian Agent AI</h2><div className="card-sub">Aktivitas tugas, draft, dan penggunaan layanan AI.</div></div></div>
             <dl className="kv">
               <dt>Model agent</dt><dd className="mono">{s(config.model) || "—"}</dd>
-              <dt>Tugas tercatat</dt><dd>{rows(d, "agent_tasks").length} ({rows(d, "agent_tasks").filter((t) => s(t.status) === "done").length} selesai, {rows(d, "agent_tasks").filter((t) => s(t.status) === "error").length} error)</dd>
+              <dt>Tugas tercatat</dt><dd>{rows(d, "agent_tasks").length} ({rows(d, "agent_tasks").filter((t) => s(t.status) === "done").length} selesai, {rows(d, "agent_tasks").filter((t) => s(t.status) === "error").length} gagal)</dd>
               <dt>Draft dihasilkan</dt><dd>{rows(d, "agent_outputs").length}</dd>
-              <dt>Kuota layanan AI</dt><dd>Belum ada catatan kuota layanan AI.</dd>
+              <dt>Kuota layanan AI</dt><dd>Belum ada catatan kuota.</dd>
             </dl>
           </section>
         </>
       )}
 
-      {tab === "referral" && (<>
-        <section className="card" style={{ marginBottom: 14 }}>
-          <div className="card-head"><div><h2>Tier Referral Ide Bisnis</h2><div className="card-sub">Fee penjualan terverifikasi kumulatif per pemilik kode. Naik tier berlaku pesanan berikutnya, tidak retroaktif. Cap Rp300.000 per pesanan. Fee cair sesudah verifikasi + masa refund, payout minimal Rp100.000. Beli kode sendiri tidak menghasilkan fee.</div></div></div>
-          <dl className="kv">
-            <dt>0–10 penjualan</dt><dd>Fee 8%</dd>
-            <dt>11–50 penjualan</dt><dd>Fee 10%</dd>
-            <dt>51+ penjualan</dt><dd>Fee 15%</dd>
-            <dt>Fee terkumpul</dt><dd>{rp(rows(d, "ide_bisnis_orders").reduce((a, o) => a + n(o.referral_fee), 0))} · siap payout {rp(rows(d, "ide_bisnis_orders").filter((o) => !o.referral_paid_at && s(o.referral_ready_at) <= new Date().toISOString()).reduce((a, o) => a + n(o.referral_fee), 0))}</dd>
-          </dl>
-          {rows(d, "ide_bisnis_orders").filter((o) => n(o.referral_fee) > 0).map((o) => (
-            <div key={s(o.id)} className="row-item" style={{ cursor: "default" }}>
-              <span className="row-main"><b>{s(o.blueprint_slug)} · kode {s(o.referral_code)}</b>
-              <span>Penjualan ke-{n(o.referral_sale_no)} · fee {n(o.referral_tier_pct)}% = {rp(o.referral_fee)} · {o.referral_paid_at ? "sudah cair" : `siap ${fmtDate(o.referral_ready_at)}`}</span></span>
-            </div>))}
-        </section>
+      {tab === "referral" && (
         <section className="card">
           <div className="card-head">
             <div><h2>Referral & poin</h2><div className="card-sub">Aturan poin, komisi, dan pencairan mitra.</div></div>
@@ -3106,7 +5570,7 @@ function Pengaturan({ ctx }: { ctx: Ctx }) {
             </div>
           </div>
           {Object.keys(referral).length === 0
-            ? <Empty title="Aturan referral belum ditetapkan" text="Konfigurasi referral dan poin akan tampil di sini setelah ditetapkan." />
+            ? <Empty title="Aturan referral belum ditetapkan" text="Aturan referral dan poin akan tampil di sini setelah ditetapkan." />
             : <dl className="kv">
                 {Object.entries(referral).map(([k, v]) => (
                   <div key={k} style={{ display: "contents" }}>
@@ -3115,56 +5579,12 @@ function Pengaturan({ ctx }: { ctx: Ctx }) {
                 ))}
               </dl>}
         </section>
-        </>)}
+      )}
     </>
   );
 }
 
 /* ---------- Sinkronisasi ---------- */
-
-const socialPostConfig = (): CrudConfig => ({
-  entity: "socialPost", title: "Posting Grow Up", icon: "growup", tone: "green", idField: "id",
-  defaults: { status: "draft", platform: "facebook" },
-  fields: [
-    { key: "platform", label: "Platform", type: "select", options: opts(["facebook","Facebook"],["instagram","Instagram"],["threads","Threads"],["tiktok","TikTok"]) },
-    { key: "caption", label: "Caption", type: "textarea", rows: 6, required: true },
-    { key: "status", label: "Status", type: "select", options: opts(["draft","Draf"],["scheduled","Terjadwal"],["posted","Terbit"],["failed","Gagal"]) },
-  ],
-  deleteLabel: "Hapus posting ini dari antrian Grow Up?",
-});
-
-function GrowUp({ ctx }: { ctx: Ctx }) {
-  const posts = rows(ctx.data, "social_posts");
-  const materials = rows(ctx.data, "content_materials");
-  return (
-    <div>
-      <div className="card">
-        <div className="card-head"><div><h3>Antrian posting</h3><div className="card-sub">{num(posts.length)} posting di antrian Grow Up.</div></div>
-          <button className="btn" onClick={() => ctx.crud(socialPostConfig())}>Tambah posting</button></div>
-        {posts.length === 0 ? <Empty title="Antrian kosong" text="Belum ada posting terjadwal. Tambahkan posting pertama." /> :
-          posts.slice(0, 50).map((r) => (
-            <button key={s(r.id)} className="row-item" onClick={() => ctx.crud(socialPostConfig(), r)}>
-              <span className="qico green"><Icon name="growup" /></span>
-              <span className="row-main"><b>{s(r.caption ?? r.title ?? r.judul) || "Posting tanpa caption"}</b>
-              <span>{titleCase(s(r.platform))} · {fmtDateTime(r.scheduled_at ?? r.created_at)}</span></span>
-              <span className="chip">{statusLabel(s(r.status))}</span>
-            </button>))}
-      </div>
-      <div className="card" style={{ marginTop: 16 }}>
-        <div className="card-head"><div><h3>Bank materi</h3><div className="card-sub">{num(materials.length)} materi konten tersimpan.</div></div>
-          <button className="btn ghost" onClick={() => ctx.crud(materialConfig())}>Tambah materi</button></div>
-        {materials.length === 0 ? <Empty title="Bank materi kosong" text="Belum ada materi konten." /> :
-          materials.slice(0, 50).map((r) => (
-            <button key={s(r.id)} className="row-item" onClick={() => ctx.crud(materialConfig(), r)}>
-              <span className="qico blue"><Icon name="konten" /></span>
-              <span className="row-main"><b>{s(r.judul) || "Materi"}</b><span>{s(r.kategori)} · {s(r.platform)}</span></span>
-              <span className="chip">{r.dipakai === true ? "Dipakai" : "Siap"}</span>
-            </button>))}
-      </div>
-    </div>
-  );
-}
-
 function Sinkronisasi({ ctx, onPanel }: { ctx: Ctx; onPanel: () => void }) {
   const d = ctx.data;
   const total = d.tables.reduce((a, t) => a + t.count, 0);
@@ -3174,28 +5594,28 @@ function Sinkronisasi({ ctx, onPanel }: { ctx: Ctx; onPanel: () => void }) {
         <div className="card-head">
           <span className={`qico ${d.ok ? "green" : "amber"}`}><Icon name="sinkron" /></span>
           <div>
-            <h2>{d.ok ? "Data terbaru" : "Data terbaru sebagian"}</h2>
-            <div className="card-sub">Terakhir diperbarui {fmtDateTime(d.fetchedAt)} · {num(total)} data operasional.</div>
+            <h2>{d.ok ? "Data terbaru" : "Data belum lengkap"}</h2>
+            <div className="card-sub">Terakhir diperbarui {fmtDateTime(d.fetchedAt)} · {num(total)} data.</div>
           </div>
           <div className="spacer" style={{ display: "flex", gap: 8 }}>
-            <button className="btn ghost" onClick={onPanel}>Detail sumber data</button>
+            <button className="btn ghost" onClick={onPanel}>Rincian data</button>
             <button className="btn" onClick={ctx.refresh}><Icon name="sinkron" size={17} /> Muat ulang</button>
           </div>
         </div>
         <p style={{ color: "var(--muted)", fontSize: 13.5, lineHeight: 1.6, margin: 0 }}>
-          Control memuat data operasional terbaru setiap kali dibuka atau dimuat ulang.
-          Periksa status setiap sumber data di bawah bila ada layar yang belum menampilkan informasi terbaru.
+          Data terbaru dimuat setiap kali Control dibuka atau dimuat ulang.
+          Bila ada layar yang belum menampilkan data terbaru, periksa daftar di bawah lalu muat ulang.
         </p>
       </section>
       <section className="card">
-        <div className="card-head"><div><h2>Status sumber data</h2><div className="card-sub">Jumlah data pada pembaruan terakhir.</div></div></div>
+        <div className="card-head"><div><h2>Rincian data</h2><div className="card-sub">Jumlah data pada pembaruan terakhir.</div></div></div>
         <div className="table-wrap"><table className="data">
-          <thead><tr><th>Sumber data</th><th style={{ textAlign: "right" }}>Data</th><th>Status</th></tr></thead>
+          <thead><tr><th>Bagian</th><th style={{ textAlign: "right" }}>Data</th><th>Status</th></tr></thead>
           <tbody>{d.tables.map((t) => (
             <tr key={t.name}>
               <td><b>{t.label}</b></td>
               <td style={{ textAlign: "right", fontWeight: 800 }}>{num(t.count)}</td>
-              <td>{t.ok ? <span className="chip green">Terbaru</span> : <span className="chip red">Belum terhubung</span>}</td>
+              <td>{t.ok ? <span className="chip green">Terbaru</span> : <span className="chip red">Belum termuat</span>}</td>
             </tr>))}
           </tbody></table></div>
       </section>
@@ -3229,7 +5649,7 @@ function SearchResults({ ctx, query }: { ctx: Ctx; query: string }) {
   const q = query.toLowerCase();
   const products = rows(d, "products").filter((p) => s(p.name).toLowerCase().includes(q)).slice(0, 6);
   const contacts = rows(d, "crm_contacts").filter((c) =>
-    `${s(c.nama)} ${s(c.wa)} ${s(c.kota)}`.toLowerCase().includes(q)).slice(0, 8);
+    contactSearchText(d, c).includes(q)).slice(0, 8);
   const outreach = rows(d, "outreach_contacts").filter((o) =>
     `${s(o.nama)} ${s(o.nomor_wa)}`.toLowerCase().includes(q)).slice(0, 8);
   const orders = rows(d, "ide_bisnis_orders").filter((o) =>
@@ -3253,19 +5673,24 @@ function SearchResults({ ctx, query }: { ctx: Ctx; query: string }) {
       {contacts.map((c, i) => (
         <button key={s(c.identity_key) || i} className="row-item" onClick={() => openContact(ctx, c)}>
           <span className="avatar" style={{ width: 42, height: 42 }}>{initials(s(c.nama))}</span>
-          <span className="row-main"><b>{s(c.nama)}</b><span>{s(c.wa)} · {s(c.kota)}</span></span>
+          <span className="row-main"><b>{s(c.nama) || "Tanpa nama"}</b><span>{s(c.wa)} · {s(c.kota)}</span></span>
           <span className="chip blue">{arr(c.kinds).map((kind) => titleCase(s(kind))).join(" + ")}</span>
         </button>
       ))}
       {outreach.map((o) => (
-        <button key={s(o.id)} className="row-item" onClick={() => ctx.go("klien")}>
+        <button key={s(o.id)} type="button" className="row-item"
+          aria-label={`Lihat detail outreach ${s(o.nama)}`}
+          onClick={() => openOutreachDetail(ctx, o,
+            rows(d, "outreach_whatsapp_messages").filter((m) => s(m.outreach_contact_id) === s(o.id)))}>
           <span className="qico amber"><Icon name="send" /></span>
           <span className="row-main"><b>{s(o.nama)}</b><span>Outreach · {s(o.kategori)} · {s(o.nomor_wa)}</span></span>
           {statusChip(s(o.status))}
         </button>
       ))}
       {orders.map((o) => (
-        <button key={s(o.id)} className="row-item" onClick={() => ctx.go("laporan")}>
+        <button key={s(o.id)} type="button" className="row-item"
+          aria-label={`Lihat detail pesanan ${s(o.buyer_name)}`}
+          onClick={() => openOrderDetail(ctx, o)}>
           <span className="qico green"><Icon name="wallet" /></span>
           <span className="row-main"><b>{s(o.buyer_name)} · {rp(o.amount)}</b><span>Pesanan {displayName(o.blueprint_slug)}</span></span>
           {statusChip(s(o.status))}

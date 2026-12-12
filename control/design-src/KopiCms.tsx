@@ -13,6 +13,9 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { api } from "./api";
+import { pushToast } from "./toast";
+import { SheetFooter } from "./sheet-footer";
+import { CustomTextArea, CustomTextInput } from "./controls";
 import { KOPI_CHAPTERS } from "./cms/kopi-content";
 import { KOPI_WORKSHEET } from "./cms/kopi-worksheet";
 import { KOPI_SOP_DOCUMENTS } from "./cms/kopi-sop";
@@ -78,19 +81,19 @@ export function KopiCms({ onBack }: { onBack: () => void }) {
     return (
       <div className="cms-loading">
         <div className="spinner" />
-        <p>Memuat CMS Kopi Gerobakan…</p>
+        <p>Memuat konten Kopi Gerobakan…</p>
       </div>
     );
   }
   if (query.isError) {
     return (
       <div className="empty">
-        <b>CMS belum bisa dimuat</b>
+        <b>Konten belum bisa dimuat</b>
         <p>{query.error instanceof Error ? query.error.message : "Dokumen konten belum dapat dibaca. Coba muat ulang."}</p>
-        <p style={{ marginTop: 14 }}>
-          <button className="btn" onClick={() => void query.refetch()}>Coba lagi</button>{" "}
+        <SheetFooter>
+          <button className="btn" onClick={() => void query.refetch()}>Coba lagi</button>
           <button className="btn ghost" onClick={onBack}>Kembali</button>
-        </p>
+        </SheetFooter>
       </div>
     );
   }
@@ -148,7 +151,9 @@ function KopiCmsEditor({
       setSaveError("");
     },
     onError: (error) => {
-      setSaveError(error instanceof Error ? error.message : "Gagal menyimpan.");
+      const message = error instanceof Error ? error.message : "Gagal menyimpan.";
+      setSaveError(message);
+      pushToast("error", `Gagal menyimpan: ${message}`);
     },
   });
 
@@ -219,11 +224,9 @@ function KopiCmsEditor({
 
       <div className="cms-head">
         <div style={{ flex: 1, minWidth: 220 }}>
-          <h3 style={{ margin: 0, fontSize: 19 }}>CMS Konten — Kopi Gerobakan</h3>
+          <h3 style={{ margin: 0, fontSize: 19 }}>Konten Blueprint — Kopi Gerobakan</h3>
           <p className="cms-sub">
-            Kelola isi blueprint seperti artikel. Tentukan status Draf atau Tayang;
-            versi Tayang adalah versi yang dibaca pembeli, sehingga pembaruan konten
-            tidak memerlukan rilis ulang aplikasi.
+            Kelola isi blueprint di sini. Versi Tayang adalah versi yang dibaca pembeli.
           </p>
           <div className="cms-counts">
             <span className="chip orange">{total.bab} bab</span>
@@ -254,12 +257,13 @@ function KopiCmsEditor({
           <p className="cms-status-note">
             {doc.status === "draf"
               ? "Draf: hanya terlihat di Control, pembeli belum melihat versi ini."
-              : "Tayang: versi inilah yang dibaca web pembeli."}
+              : "Tayang: versi inilah yang dibaca pembeli."}
           </p>
         </div>
       </div>
 
-      <div className="cms-savebar">
+      {/* Bar simpan tinggal di footer modal, bukan di dalam konten. */}
+      <SheetFooter>
         <span className={validation || saveError ? "cms-save-error" : "cms-save-note"} role="status">
           {saveLabel}
         </span>
@@ -283,26 +287,26 @@ function KopiCmsEditor({
         >
           Simpan
         </button>
-      </div>
+      </SheetFooter>
       <p className="cms-scope">
         Perubahan tersimpan otomatis. Harga dan paket Ide Bisnis dikelola terpisah
         dari konten blueprint.
       </p>
 
-      <div className="tabs cms-tabs" role="tablist" aria-label="Bagian CMS Kopi Gerobakan">
-        <button className={tab === "materi" ? "on" : ""} onClick={() => setTab("materi")}>
+      <div className="tabs cms-tabs" role="tablist" aria-label="Bagian konten Kopi Gerobakan">
+        <button className={tab === "materi" ? "on" : ""} onClick={(e) => { setTab("materi"); e.currentTarget.closest(".sheet-body")?.scrollTo({ top: 0 }); }}>
           Bab &amp; Materi · {total.bab}
         </button>
-        <button className={tab === "checklist" ? "on" : ""} onClick={() => setTab("checklist")}>
+        <button className={tab === "checklist" ? "on" : ""} onClick={(e) => { setTab("checklist"); e.currentTarget.closest(".sheet-body")?.scrollTo({ top: 0 }); }}>
           Checklist · {total.checklist}
         </button>
-        <button className={tab === "worksheet" ? "on" : ""} onClick={() => setTab("worksheet")}>
+        <button className={tab === "worksheet" ? "on" : ""} onClick={(e) => { setTab("worksheet"); e.currentTarget.closest(".sheet-body")?.scrollTo({ top: 0 }); }}>
           Worksheet · {total.field} kolom
         </button>
-        <button className={tab === "sop" ? "on" : ""} onClick={() => setTab("sop")}>
+        <button className={tab === "sop" ? "on" : ""} onClick={(e) => { setTab("sop"); e.currentTarget.closest(".sheet-body")?.scrollTo({ top: 0 }); }}>
           Dokumen SOP · {total.sop}
         </button>
-        <button className={tab === "pratinjau" ? "on" : ""} onClick={() => setTab("pratinjau")}>
+        <button className={tab === "pratinjau" ? "on" : ""} onClick={(e) => { setTab("pratinjau"); e.currentTarget.closest(".sheet-body")?.scrollTo({ top: 0 }); }}>
           Pratinjau Pembeli
         </button>
       </div>
@@ -388,7 +392,7 @@ function TextArea({
   placeholder?: string;
 }) {
   return (
-    <textarea
+    <CustomTextArea
       className="cms-input cms-textarea"
       aria-label={ariaLabel}
       value={value}
@@ -574,7 +578,7 @@ function MateriTab({
         </div>
 
         <Labeled label="Judul bab">
-          <input
+          <CustomTextInput
             className="cms-input cms-title-input"
             aria-label="Judul bab"
             value={chapter.title}
@@ -582,7 +586,7 @@ function MateriTab({
           />
         </Labeled>
         <Labeled label="Subjudul">
-          <input
+          <CustomTextInput
             className="cms-input"
             aria-label="Subjudul bab"
             value={chapter.subtitle}
@@ -637,7 +641,7 @@ function MateriTab({
               />
             </div>
             <Labeled label="Judul subbab">
-              <input
+              <CustomTextInput
                 className="cms-input"
                 aria-label={`Judul subbab ${si + 1}`}
                 value={section.heading}
@@ -784,7 +788,7 @@ function ChecklistTab({
       {chapter.checklist.map((item, i) => (
         <div key={i} className="cms-row cms-check-row">
           <span className="cms-list-num">{i + 1}</span>
-          <input
+          <CustomTextInput
             className="cms-input"
             aria-label={`Checklist ${i + 1} bab ${babIdx + 1}`}
             value={item}
@@ -897,8 +901,8 @@ function WorksheetTab({
       <BabChips doc={doc} babIdx={babIdx} setSelBab={setSelBab} />
       <p className="cms-sub">
         Worksheet Bab {babIdx + 1} — {chapter.title}. Kolom dikelompokkan per butir
-        checklist. Kode kolom adalah identitas jawaban pembeli: jangan diganti
-        sembarangan sesudah tayang.
+        checklist. Kode kolom menandai jawaban pembeli, jadi jangan diganti
+        sesudah tayang.
       </p>
       {chapter.checklist.map((item, ci) => {
         const group = groupFor(ci);
@@ -920,7 +924,7 @@ function WorksheetTab({
               <div key={fi} className="cms-field-card">
                 <div className="cms-field-grid">
                   <Labeled label="Nama kolom">
-                    <input
+                    <CustomTextInput
                       className="cms-input"
                       aria-label={`Nama kolom ${fi + 1} checklist ${ci + 1}`}
                       value={field.label}
@@ -931,7 +935,7 @@ function WorksheetTab({
                     />
                   </Labeled>
                   <Labeled label="Kode kolom">
-                    <input
+                    <CustomTextInput
                       className="cms-input mono"
                       aria-label={`Kode kolom ${fi + 1} checklist ${ci + 1}`}
                       value={field.key}
@@ -942,7 +946,7 @@ function WorksheetTab({
                     />
                   </Labeled>
                   <Labeled label="Contoh isian">
-                    <input
+                    <CustomTextInput
                       className="cms-input"
                       aria-label={`Contoh isian kolom ${fi + 1} checklist ${ci + 1}`}
                       value={field.placeholder}
@@ -953,7 +957,7 @@ function WorksheetTab({
                     />
                   </Labeled>
                   <Labeled label="Satuan (boleh kosong)">
-                    <input
+                    <CustomTextInput
                       className="cms-input"
                       aria-label={`Satuan kolom ${fi + 1} checklist ${ci + 1}`}
                       value={field.unit ?? ""}
@@ -1132,7 +1136,7 @@ function SopTab({
               {doc.content.chapters.filter((c) => c.documents.includes(sopDoc.id)).length} bab
             </p>
             <Labeled label="Judul dokumen">
-              <input
+              <CustomTextInput
                 className="cms-input cms-title-input"
                 aria-label="Judul dokumen SOP"
                 value={sopDoc.title}
@@ -1140,7 +1144,7 @@ function SopTab({
               />
             </Labeled>
             <Labeled label="Kategori">
-              <input
+              <CustomTextInput
                 className="cms-input"
                 aria-label="Kategori dokumen SOP"
                 value={sopDoc.category}
@@ -1177,7 +1181,7 @@ function SopTab({
                   />
                 </div>
                 <Labeled label="Judul bagian">
-                  <input
+                  <CustomTextInput
                     className="cms-input"
                     aria-label={`Judul bagian SOP ${si + 1}`}
                     value={section.heading}
@@ -1262,8 +1266,8 @@ function PreviewTab({ doc }: { doc: CmsDocument }) {
         <b>{tayang ? "Status: Tayang" : "Status: Draf"}</b>
         <span>
           {tayang
-            ? "Versi di bawah inilah yang dibaca web pembeli."
-            : "Pembeli belum melihat versi ini. Di bawah adalah tampilan yang akan tampil begitu kamu ubah statusnya jadi Tayang."}
+            ? "Versi di bawah inilah yang dibaca pembeli."
+            : "Pembeli belum melihat versi ini. Di bawah adalah tampilan yang akan tampil begitu statusnya diubah jadi Tayang."}
           {" "}Pratinjau mengikuti isi editor saat ini, termasuk yang belum tersimpan.
         </span>
       </div>
@@ -1381,7 +1385,7 @@ function PreviewTab({ doc }: { doc: CmsDocument }) {
         <div className="cms-preview-hero" style={{ marginTop: 22 }}>
           <span className="chip blue">Template SOP</span>
           <h4>{total.sop} dokumen siap pakai</h4>
-          <p>Dokumen operasional yang menyertai blueprint ini.</p>
+          <p>Dokumen SOP yang menyertai blueprint ini.</p>
         </div>
         {doc.content.sop.map((sopDoc, i) => {
           const open = openSop === i;

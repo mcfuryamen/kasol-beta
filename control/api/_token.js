@@ -18,8 +18,8 @@
 
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 
-/** Default TTL: 12 jam (ms) */
-export const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+/** Default TTL: 30 hari (ms) — sesi login tersimpan, keputusan pemilik. */
+export const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
 /**
  * Hitung signature HMAC-SHA256 dari payload JSON terurut menggunakan ADMIN_KEY.
