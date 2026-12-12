@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- BUILD-MODULAR-V1 · REDESIGN-V2 (shell Kaki5 dari proto2 + kontainer JS admin) -->
+<!-- Control Center KasirSolo -->
 <html lang="id">
 <head>
 <meta charset="UTF-8">
@@ -17,7 +17,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700&family=Space+Mono:wght@500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=20261102h">
+<link rel="stylesheet" href="style.css?v=20261212b">
 <script src="dexie.min.js"></script>
 <script src="js/env-loader.js?v=20261001c"></script>
 </head>
@@ -33,34 +33,25 @@
       <div class="brand-mark"><img src="assets/logo.png" alt="KASIRSOLO"></div>
       <div class="brand-text">
         <div class="brand-name">KASIRSOLO</div>
-        <div class="brand-sub">Control</div>
+        <div class="brand-sub">Control Center</div>
       </div>
     </div>
 
     <nav class="sidebar-nav" id="sidebarNav">
-      <button class="nav-link active" data-screen="dashboard" aria-current="page">
-        <span class="nav-ic">▦</span><span class="nav-tx">Dashboard</span>
-      </button>
-      <button class="nav-link" data-screen="catalog">
-        <span class="nav-ic">◧</span><span class="nav-tx">Katalog</span>
-        <span class="nav-count" id="sideCountCatalog">0</span>
-      </button>
-      <button class="nav-link" data-screen="content">
-        <span class="nav-ic">✎</span><span class="nav-tx">Konten Web</span>
-      </button>
-      <button class="nav-link" data-screen="crm">
-        <span class="nav-ic">👥</span><span class="nav-tx">CRM</span>
-        <span class="nav-count" id="sideCountClients">0</span>
-      </button>
-      <button class="nav-link" data-screen="growup">
-        <span class="nav-ic">🚀</span><span class="nav-tx">Grow Up</span>
-      </button>
-      <button class="nav-link" data-screen="agents">
-        <span class="nav-ic">🤖</span><span class="nav-tx">Agent AI</span>
-      </button>
-      <button class="nav-link" data-screen="settings">
-        <span class="nav-ic">⚙</span><span class="nav-tx">Pengaturan</span>
-      </button>
+      <div class="nav-group">Utama</div>
+      <button class="nav-link active" data-screen="dashboard" aria-current="page"><span class="nav-ic">▦</span><span class="nav-tx">Analitik</span></button>
+      <button class="nav-link" data-screen="catalog"><span class="nav-ic">◧</span><span class="nav-tx">Katalog</span><span class="nav-count" id="sideCountCatalog">0</span></button>
+      <button class="nav-link" data-screen="crm"><span class="nav-ic">👥</span><span class="nav-tx">Klien &amp; Mitra</span><span class="nav-count" id="sideCountClients">0</span></button>
+      <button class="nav-link" data-screen="laporan"><span class="nav-ic">▤</span><span class="nav-tx">Laporan</span></button>
+      <div class="nav-group">Pengelolaan</div>
+      <button class="nav-link" data-screen="pegawai"><span class="nav-ic">♟</span><span class="nav-tx">Pegawai</span></button>
+      <button class="nav-link" data-screen="kontak"><span class="nav-ic">✉</span><span class="nav-tx">Kontak</span></button>
+      <button class="nav-link" data-screen="content"><span class="nav-ic">✎</span><span class="nav-tx">Konten Web</span></button>
+      <button class="nav-link" data-screen="growup"><span class="nav-ic">🚀</span><span class="nav-tx">Grow Up</span></button>
+      <button class="nav-link" data-screen="agents"><span class="nav-ic">🤖</span><span class="nav-tx">Agent AI</span><span class="nav-count" id="sideCountAgents"></span></button>
+      <button class="nav-link" data-screen="settings"><span class="nav-ic">⚙</span><span class="nav-tx">Pengaturan</span></button>
+      <button class="nav-link" data-screen="sinkronisasi"><span class="nav-ic">⇅</span><span class="nav-tx">Sinkronisasi</span></button>
+      <button class="nav-link" data-screen="bantuan"><span class="nav-ic">?</span><span class="nav-tx">Bantuan</span></button>
     </nav>
 
     <div class="sidebar-foot">
@@ -79,7 +70,7 @@
         <div class="mh-logo"><img src="assets/logo.png" alt="KASIRSOLO"></div>
       </div>
       <div class="mh-center">
-        <h1 id="pageTitle-mobile" class="mh-title">Dashboard</h1>
+        <h1 id="pageTitle-mobile" class="mh-title">Analitik</h1>
       </div>
       <div class="mh-right">
         <button class="icon-btn-sm" id="refreshBtn-mobile" title="Muat ulang data" onclick="window.refreshCurrentScreen()">⟳</button>
@@ -92,15 +83,16 @@
         <span></span><span></span><span></span>
       </button>
       <div class="topbar-title">
-        <h1 id="pageTitle">Dashboard</h1>
+        <h1 id="pageTitle">Analitik</h1><p class="topbar-sub" id="pageSubtitle">Pantau pertumbuhan, antrean tindakan, dan kesehatan ekosistem KasirSolo.</p>
       </div>
       <div class="topbar-right">
+        <button class="icon-btn" id="themeToggle" title="Mode terang/gelap" aria-label="Ganti mode terang atau gelap">◐</button>
         <button class="icon-btn" id="refreshBtn" title="Muat ulang data" onclick="window.refreshCurrentScreen()">⟳</button>
         <div class="user-chip">
           <div class="user-avatar">A</div>
           <div class="user-meta">
             <span class="user-name" id="bizNameHeader">Admin</span>
-            <span class="user-role">Marketing</span>
+            <span class="user-role">Administrator</span>
           </div>
         </div>
       </div>
@@ -110,7 +102,7 @@
     <main class="content" id="main">
 
       <!-- ============ DASHBOARD — papan komando ============ -->
-      <section class="screen active" id="screen-dashboard" aria-label="Dashboard">
+      <section class="screen active" id="screen-dashboard" aria-label="Analitik">
         <div class="db-hero" id="dbHero"></div>
         <div class="db-funnel" id="dbFunnel"></div>
 
@@ -365,7 +357,7 @@
       </section>
 
       <!-- ============ CRM — Kontak | Klien | Mitra (merge 2026-10-28) ============ -->
-      <section class="screen" id="screen-crm" aria-label="CRM">
+      <section class="screen" id="screen-crm" aria-label="Klien dan Mitra">
         <div class="content-tabs" id="crmTabs" role="tablist" style="margin-bottom:10px">
           <button type="button" class="content-tab active" data-ctab="kontak" role="tab" aria-selected="true">Kontak</button>
           <button type="button" class="content-tab" data-ctab="klien" role="tab" aria-selected="false">Klien</button>
@@ -570,11 +562,18 @@
         </div>
       </section>
 
+      <section class="screen" id="screen-laporan" aria-label="Laporan"><div id="prodLaporan"></div></section>
+      <section class="screen" id="screen-pegawai" aria-label="Pegawai"><div id="prodPegawai"></div></section>
+      <section class="screen" id="screen-kontak" aria-label="Kontak"><div id="prodKontak"></div></section>
+      <section class="screen" id="screen-sinkronisasi" aria-label="Sinkronisasi"><div id="prodSinkronisasi"></div></section>
+      <section class="screen" id="screen-bantuan" aria-label="Bantuan"><div id="prodBantuan"></div></section>
+
       <!-- ============ PENGATURAN ============ -->
       <section class="screen" id="screen-settings" aria-label="Pengaturan">
         <div class="content-tabs" id="settingsTabs" role="tablist" style="margin-bottom:12px">
           <button type="button" class="content-tab active" data-stab="umum" role="tab" aria-selected="true">Umum</button>
           <button type="button" class="content-tab" data-stab="pembayaran" role="tab" aria-selected="false">Pembayaran</button>
+          <button type="button" class="content-tab" data-stab="ai" role="tab" aria-selected="false">Otak AI Global</button>
           <button type="button" class="content-tab" data-stab="data" role="tab" aria-selected="false">Data</button>
         </div>
 
@@ -636,11 +635,13 @@
                   <input id="setAccountName" placeholder="Nama sesuai rekening">
                 </div>
               </div>
-              <div class="payment-settings-note">Kosongkan jika belum siap. Kaki5 akan menampilkan preview demo dan mencegah pengiriman bukti pembayaran palsu.</div>
+              <div class="payment-settings-note">Isi QRIS dan rekening resmi agar pembeli dapat menyelesaikan pembayaran dan mengirim bukti untuk diverifikasi.</div>
               <div class="btn-block-row panel-foot"><button class="btn btn-primary" onclick="savePaymentSettings()">Simpan Pembayaran</button></div>
             </div>
           </div>
         </div>
+
+        <div id="setViewAi" hidden><div class="panel"><div class="panel-head"><div><h3 class="panel-t">Otak AI Global</h3><p class="panel-sub">Satu layanan AI untuk seluruh aplikasi KasirSolo. Persona asisten diatur di masing-masing aplikasi.</p></div></div><div class="panel-body" id="prodAiSettings"></div></div></div>
 
         <!-- ── Data: backup & reset ── -->
         <div id="setViewData" hidden>
@@ -664,26 +665,11 @@
   <!-- BOTTOM NAVBAR (mobile native-style, 5 menu utama — CMS pindah ke Lainnya) -->
   <nav class="bottom-nav" id="bottomNav" aria-label="Navigasi bawah">
     <div class="bottom-nav-inner">
-      <button class="bnav-item active" data-screen="dashboard" aria-current="page">
-        <span class="bnav-ic">▦</span>
-        <span class="bnav-tx">Dashboard</span>
-      </button>
-      <button class="bnav-item" data-screen="catalog">
-        <span class="bnav-ic">◧</span>
-        <span class="bnav-tx">Katalog</span>
-      </button>
-      <button class="bnav-item" data-screen="crm">
-        <span class="bnav-ic">👥</span>
-        <span class="bnav-tx">CRM</span>
-      </button>
-      <button class="bnav-item" data-screen="growup">
-        <span class="bnav-ic">🚀</span>
-        <span class="bnav-tx">Grow Up</span>
-      </button>
-      <button class="bnav-item" id="bnavMore" onclick="openMoreMenu()">
-        <span class="bnav-ic">≡</span>
-        <span class="bnav-tx">Lainnya</span>
-      </button>
+      <button class="bnav-item active" data-screen="dashboard" aria-current="page"><span class="bnav-ic">▦</span><span class="bnav-tx">Analitik</span></button>
+      <button class="bnav-item" data-screen="catalog"><span class="bnav-ic">◧</span><span class="bnav-tx">Katalog</span></button>
+      <button class="bnav-item" data-screen="crm"><span class="bnav-ic">👥</span><span class="bnav-tx">Klien &amp; Mitra</span></button>
+      <button class="bnav-item" data-screen="laporan"><span class="bnav-ic">▤</span><span class="bnav-tx">Laporan</span></button>
+      <button class="bnav-item" id="bnavMore" onclick="openMoreMenu()"><span class="bnav-ic">≡</span><span class="bnav-tx">Lainnya</span></button>
     </div>
   </nav>
 
@@ -750,30 +736,14 @@
     <div class="sheet-handle"></div>
     <div class="sheet-title"><span>Menu Lainnya</span><span class="sheet-close" role="button" aria-label="Tutup" onclick="closeSheet('sheetMoreMenu')">✕</span></div>
     <div class="more-menu-list">
-      <button class="more-menu-item" onclick="switchScreen('content'); closeSheet('sheetMoreMenu');">
-        <span class="mmi-ic">✎</span>
-        <div class="mmi-text">
-          <div class="mmi-title">CMS</div>
-          <div class="mmi-desc">Konten website kasirsolo.com</div>
-        </div>
-        <span class="mmi-arrow">›</span>
-      </button>
-      <button class="more-menu-item" onclick="switchScreen('agents'); closeSheet('sheetMoreMenu');">
-        <span class="mmi-ic">🤖</span>
-        <div class="mmi-text">
-          <div class="mmi-title">Agent AI</div>
-          <div class="mmi-desc">Review draft otomatis</div>
-        </div>
-        <span class="mmi-arrow">›</span>
-      </button>
-      <button class="more-menu-item" onclick="switchScreen('settings'); closeSheet('sheetMoreMenu');">
-        <span class="mmi-ic">⚙</span>
-        <div class="mmi-text">
-          <div class="mmi-title">Pengaturan</div>
-          <div class="mmi-desc">Konfigurasi app & backup</div>
-        </div>
-        <span class="mmi-arrow">›</span>
-      </button>
+      <button class="more-menu-item" onclick="switchScreen('pegawai'); closeSheet('sheetMoreMenu');"><span class="mmi-ic">♟</span><div class="mmi-text"><div class="mmi-title">Pegawai</div><div class="mmi-desc">Tim, lowongan, dan kandidat</div></div><span class="mmi-arrow">›</span></button>
+      <button class="more-menu-item" onclick="switchScreen('kontak'); closeSheet('sheetMoreMenu');"><span class="mmi-ic">✉</span><div class="mmi-text"><div class="mmi-title">Kontak</div><div class="mmi-desc">Pesan masuk dan riwayat WhatsApp</div></div><span class="mmi-arrow">›</span></button>
+      <button class="more-menu-item" onclick="switchScreen('content'); closeSheet('sheetMoreMenu');"><span class="mmi-ic">✎</span><div class="mmi-text"><div class="mmi-title">Konten Web</div><div class="mmi-desc">Konten website kasirsolo.com</div></div><span class="mmi-arrow">›</span></button>
+      <button class="more-menu-item" onclick="switchScreen('growup'); closeSheet('sheetMoreMenu');"><span class="mmi-ic">🚀</span><div class="mmi-text"><div class="mmi-title">Grow Up</div><div class="mmi-desc">Antrian posting dan kalender konten</div></div><span class="mmi-arrow">›</span></button>
+      <button class="more-menu-item" onclick="switchScreen('agents'); closeSheet('sheetMoreMenu');"><span class="mmi-ic">🤖</span><div class="mmi-text"><div class="mmi-title">Agent AI</div><div class="mmi-desc">Tinjau draft dan provider AI</div></div><span class="mmi-arrow">›</span></button>
+      <button class="more-menu-item" onclick="switchScreen('settings'); closeSheet('sheetMoreMenu');"><span class="mmi-ic">⚙</span><div class="mmi-text"><div class="mmi-title">Pengaturan</div><div class="mmi-desc">Usaha, pembayaran, dan Otak AI Global</div></div><span class="mmi-arrow">›</span></button>
+      <button class="more-menu-item" onclick="switchScreen('sinkronisasi'); closeSheet('sheetMoreMenu');"><span class="mmi-ic">⇅</span><div class="mmi-text"><div class="mmi-title">Sinkronisasi</div><div class="mmi-desc">Status koneksi dan pembaruan data</div></div><span class="mmi-arrow">›</span></button>
+      <button class="more-menu-item" onclick="switchScreen('bantuan'); closeSheet('sheetMoreMenu');"><span class="mmi-ic">?</span><div class="mmi-text"><div class="mmi-title">Bantuan</div><div class="mmi-desc">Panduan bekerja di Control</div></div><span class="mmi-arrow">›</span></button>
     </div>
   </div>
 </div>
@@ -802,6 +772,6 @@
 <div id="toast" class="toast-host" role="status" aria-live="polite"></div>
 
 <!-- APP MODULE -->
-<script type="module" src="js/app.js?v=20261212a"></script>
+<script type="module" src="js/app.js?v=20261212b"></script>
 </body>
 </html>

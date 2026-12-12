@@ -1,6 +1,6 @@
 /**
  * CMS Konten Kopi Gerobakan — di dalam produk Ide Bisnis (Katalog).
- * Porting prototype control-kasol-live (KopiCms.tsx) ke vanilla JS
+ * CMS konten Kopi Gerobakan
  * Control. Dokumen tersimpan di site_content
  * ide_bisnis_cms_kopi_gerobakan lewat proxy admin yang sama;
  * status Draf/Tayang diputuskan pemilik. Harga/paket tidak disentuh.

@@ -48,7 +48,8 @@ export function initSettings() {
       b.setAttribute('aria-selected', String(on));
     });
     const v = (id) => { const el = document.getElementById(id); if (el) el.hidden = id !== `setView${tab.charAt(0).toUpperCase()}${tab.slice(1)}`; };
-    v('setViewUmum'); v('setViewPembayaran'); v('setViewData');
+    v('setViewUmum'); v('setViewPembayaran'); v('setViewAi'); v('setViewData');
+    if (tab === 'ai') window.refreshProductionPage?.('settings');
   };
   window.switchSettingsTab('umum');
   document.querySelectorAll('#settingsTabs .content-tab').forEach((b) => {
@@ -113,7 +114,7 @@ export function renderSettingsForm() {
   const qrisPreview = document.getElementById('qrisUploadPreview');
   if (qrisPreview) {
     qrisPreview.innerHTML = payment.qrisUrl
-      ? `<img src="${escapeAttribute(payment.qrisUrl)}" alt="Preview QRIS merchant" loading="lazy"><span>QRIS tersimpan</span>`
+      ? `<img src="${escapeAttribute(payment.qrisUrl)}" alt="Gambar QRIS merchant" loading="lazy"><span>QRIS tersimpan</span>`
       : '';
     qrisPreview.hidden = !payment.qrisUrl;
   }
@@ -121,7 +122,7 @@ export function renderSettingsForm() {
   const paymentStatus = document.getElementById('paymentSettingsStatus');
   if (paymentStatus) {
     const configured = payment.qrisUrl || payment.bank || payment.accountNumber || payment.accountName;
-    paymentStatus.textContent = configured ? 'Siap dipakai' : 'Mode demo';
+    paymentStatus.textContent = configured ? 'Siap dipakai' : 'Belum diatur';
     paymentStatus.classList.toggle('is-ready', !!configured);
   }
 }
@@ -248,7 +249,7 @@ async function handleQrisUpload(event) {
 
   const localUrl = URL.createObjectURL(file);
   if (preview) {
-    preview.innerHTML = `<img src="${escapeAttribute(localUrl)}" alt="Preview QRIS yang dipilih"><span>Meng-upload QRIS…</span>`;
+    preview.innerHTML = `<img src="${escapeAttribute(localUrl)}" alt="Gambar QRIS yang dipilih"><span>Meng-upload QRIS…</span>`;
     preview.hidden = false;
   }
 
@@ -259,7 +260,7 @@ async function handleQrisUpload(event) {
   }
   const urlInput = document.getElementById('setQrisUrl');
   if (urlInput) urlInput.value = upload.data.publicUrl;
-  if (preview) preview.innerHTML = `<img src="${escapeAttribute(upload.data.publicUrl)}" alt="Preview QRIS merchant"><span>QRIS berhasil di-upload</span>`;
+  if (preview) preview.innerHTML = `<img src="${escapeAttribute(upload.data.publicUrl)}" alt="Gambar QRIS merchant"><span>QRIS berhasil di-upload</span>`;
   showToast('QRIS berhasil di-upload. Klik Simpan untuk menerapkan.', 3000, 'success');
 }
 

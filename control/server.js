@@ -48,7 +48,11 @@ const allowedTables = new Set([
   // Status situs dan lisensi Masjid — dibaca tab CRM > Masjid.
   'masjid_sites', 'masjid_website',
   // Pesanan Ide Bisnis — parity api/rest.js.
-  'ide_bisnis_orders', 'ide_bisnis_promos'
+  'ide_bisnis_orders', 'ide_bisnis_promos',
+  // Tabel pelengkap Control (2026-12-12) — parity api/rest.js.
+  'employees', 'job_openings', 'job_candidates', 'contact_inbox_messages',
+  'hardware_stock', 'hardware_units', 'service_schedules', 'service_bookings',
+  'finance_transactions', 'admin_notifications', 'sync_status', 'sync_errors', 'help_articles'
 ]);
 const allowedFunctions = new Set([
   'activate-license',

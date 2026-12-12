@@ -227,7 +227,7 @@ function listHeadline(key, item) {
 }
 
 function listHint(key) {
-  if (key === 'projects')     return 'Proyek portofolio tampil di /portfolio, preview beranda, dan halaman /kota. Slug URL dibuat otomatis dari Klien + Kota. ⚠️ Ganti URL gambar Unsplash dengan foto instalasi asli sebelum launch.';
+  if (key === 'projects')     return 'Proyek portofolio tampil di /portfolio, preview beranda, dan halaman /kota. Slug URL dibuat otomatis dari Klien + Kota. Gunakan foto instalasi asli agar portofolio meyakinkan.';
   if (key === 'testimonials') return '⚠️ Data saat ini MASIH CONTOH. Ganti dengan testimoni asli (nama + usaha nyata) sebelum situs dipasarkan.';
   if (key === 'pulseEvents')  return '⚠️ Data saat ini MASIH CONTOH. Idealnya diisi otomatis dari orders/leads riil — jangan biarkan feed palsu saat launch.';
   if (key === 'services')     return 'Kartu Jasa Digital di beranda company.';

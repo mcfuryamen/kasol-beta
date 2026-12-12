@@ -1187,7 +1187,7 @@ function renderAccountPage() {
           const aktif = g.status === 'active';
           const last = g.items.map((d) => d.last_seen || d.activated_at || '').sort().pop();
           return `
-          <span class="hub-dev hub-dev-group ${esc(g.status)}" title="${esc(g.items.length + ' baris perangkat dengan awalan kode dan label yang sama — biasanya sesi preview/audit dari perangkat yang sama, bukan ' + g.items.length + ' perangkat berbeda')}">
+          <span class="hub-dev hub-dev-group ${esc(g.status)}" title="${esc(g.items.length + ' baris perangkat dengan awalan kode dan label yang sama — biasanya sesi dari perangkat yang sama, bukan ' + g.items.length + ' perangkat berbeda')}">
             ${aktif ? '●' : '○'} ${esc(g.prefix)}${g.label ? ' · ' + esc(g.label) : ''} · ${g.items.length} baris${last ? ' · terakhir ' + esc(formatRelativeTime(last)) : ''}
             <button type="button" class="dev-toggle" data-dev-group-toggle aria-expanded="false"
                     title="Lihat ${g.items.length} baris perangkat ini"

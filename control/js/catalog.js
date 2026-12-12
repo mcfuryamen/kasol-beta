@@ -600,7 +600,7 @@ window.openCatalogPage = function(idx = null) {
         <div class="field field-span-2">
           <label class="field-label">Domain Vercel (vercel_url)</label>
           <input type="url" id="catVercelUrl" value="${escapeHtml(app.vercelUrl || '')}" placeholder="https://kasirsolo-retail.vercel.app">
-          <small class="field-hint">Domain preview/staging (opsional).</small>
+          <small class="field-hint">Domain alternatif (opsional).</small>
         </div>
         <div class="field field-span-2">
           <label class="field-label">
@@ -1628,7 +1628,7 @@ window.openIdeProductPage = function () {
     <div class="cd-sec">
       <div class="cd-sec-t">Identitas produk ekosistem</div>
       <small class="field-hint">Web Ide Bisnis adalah produk ekosistem Kasol di katalog Control, sejajar produk software lain. Daftar blueprint, harga, pesanan, dan verifikasi pembayaran web itu dikelola di dalam produk ini, di bawah identitas ini.</small>
-      ${app.ideSynthetic ? `<small class="field-hint" style="display:block;margin-top:8px"><b>Belum tersimpan sebagai baris produk.</b> Baris ini baru definisi lokal UI beta; belum ada data produksi yang ditulis dan harga produk tidak dikarang. Tekan <b>Simpan produk Ide Bisnis</b> untuk menyimpannya menjadi baris <b>products</b> (app_type <b>idebisnis</b>, kode <b>IDB</b>) di Supabase Control. Harga jualan tetap per blueprint, diisi di daftar blueprint di bawah.</small>` : ''}
+      ${app.ideSynthetic ? `<small class="field-hint" style="display:block;margin-top:8px"><b>Belum tersimpan sebagai baris produk.</b> Baris ini belum tersimpan di database. Tekan <b>Simpan produk Ide Bisnis</b> untuk menyimpannya menjadi baris <b>products</b> (app_type <b>idebisnis</b>, kode <b>IDB</b>) di Supabase Control. Harga jualan tetap per blueprint, diisi di daftar blueprint di bawah.</small>` : ''}
       <div class="field-grid" style="margin-top:12px">
         <div class="field"><label class="field-label" for="ideProdName">Nama produk</label>
           <input id="ideProdName" value="${escapeHtml(app.name || 'Ide Bisnis')}"></div>
@@ -2032,7 +2032,7 @@ window.deleteIdePromo = async function (idx, btn) {
  * Aliran data checkout web Ide Bisnis ke Control, tetap di dalam detail
  * produk Ide Bisnis. Sumber: tabel ide_bisnis_orders (migrasi diterapkan
  * 2026-12-11 atas persetujuan nobi). Bila data belum terbaca, bagian ini
- * tampil kosong jujur, tidak ada data contoh. Bukti bayar privat di bucket
+ * tampil kosong apa adanya. Bukti bayar privat di bucket
  * `bukti` dengan path
  * ide-bisnis/<gid>/<orderId>/... dibuka lewat signed URL berumur pendek
  * sesudah proxy memverifikasi proof_path milik pesanan itu.

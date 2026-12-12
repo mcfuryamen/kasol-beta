@@ -249,7 +249,7 @@ function renderMateri() {
     </div>
     <div class="kal-materi-list">
       ${list.length === 0
-        ? '<p class="muted">Tidak ada materi. Jalankan <code>node control/scripts/seed-marketing-kit.mjs</code> untuk mengisi bank materi dari folder marketing-kit.</p>'
+        ? '<p class="muted">Belum ada materi. Tambahkan materi konten untuk dipakai pada kalender.</p>'
         : list.map((m) => `
           <div class="kal-mat" data-mat-id="${m.id}">
             <div class="kal-mat-head">

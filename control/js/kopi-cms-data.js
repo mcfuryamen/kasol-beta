@@ -1,4 +1,4 @@
-/* Seed CMS Kopi Gerobakan — disalin dari prototype control-kasol-live
+/* Konten awal CMS Kopi Gerobakan
    (perdalan 2026-12-12): 8 bab, worksheet, 11 dokumen SOP.
    Isi awal saja; sesudah disimpan dari CMS, versi site_content
    ide_bisnis_cms_kopi_gerobakan di Supabase Control yang berlaku.
@@ -7,8 +7,7 @@
 /* Isi awal CMS Kopi Gerobakan: 8 bab, 39 section, checklist 36.
    Disalin apa adanya dari perdalan terbaru 2026-12-12
    (ide-bisnis-kasirsolo/client/src/kopi-content.ts). Ini bahan
-   awal prototype CMS di preview Control; sesudah nobi mengedit
-   di CMS, versi tersimpan di database preview yang berlaku.
+   awal CMS; sesudah diedit di CMS, versi tersimpan di database yang berlaku.
    Angka contoh di materi adalah preset katalog/kalkulator,
    bukan janji hasil (penjelasan lengkap di file sumber). */
 

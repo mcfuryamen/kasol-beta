@@ -18,18 +18,23 @@ const navState = { hashChangeLocked: false };
 // 'social' & 'kalender' lama melebur ke modul Grow Up (2026-10-28).
 // 'content' & 'growup' naik jadi menu langsung bottom-nav (6 item, 2026-10-28)
 // — bukan sekunder lagi, jadi item bnav-nya sendiri yang menyala.
-const SECONDARY_SCREENS = ['content', 'agents', 'settings'];
+const SECONDARY_SCREENS = ['pegawai', 'kontak', 'content', 'growup', 'agents', 'settings', 'sinkronisasi', 'bantuan'];
 let lastPrimaryScreen = 'dashboard';
 
 // Page title/subtitle mapping (moved from .page-head to topbar)
 const PAGE_META = {
-  dashboard: { title: 'Ringkasan', subtitle: 'Performa leads, katalog, dan lisensi secara real-time.' },
-  catalog: { title: 'Katalog Aplikasi', subtitle: 'Produk yang tampil di landing page. Sync otomatis ke Supabase.' },
-  content: { title: 'Konten Website', subtitle: 'Editor data situs kasirsolo.com (company). Simpan = tersinkron ke Supabase; situs menariknya saat build.' },
-  crm: { title: 'CRM', subtitle: 'Kontak, Klien, Mitra & Outreach dalam satu papan — follow-up, lisensi, komisi, kampanye.' },
-  agents: { title: 'Agent AI', subtitle: 'Draft hasil agent lokal (runner + Omniroute). Review: setujui, tolak, tandai dipakai.' },
-  growup: { title: 'Grow Up', subtitle: 'Mesin konten: antrian posting sosmed (AI + Facebook) & kalender konten manual per bulan.' },
-  settings: { title: 'Pengaturan', subtitle: 'Info usaha, konfigurasi landing, dan backup data.' },
+  dashboard: { title: 'Analitik', subtitle: 'Pantau pertumbuhan, antrean tindakan, dan kesehatan ekosistem KasirSolo.' },
+  catalog: { title: 'Katalog', subtitle: 'Kelola software, hardware, jasa layanan, lisensi, promo, dan konten blueprint.' },
+  crm: { title: 'Klien & Mitra', subtitle: 'Kelola klien, mitra, verifikasi pembayaran, lisensi, outreach, dan riwayat WhatsApp.' },
+  laporan: { title: 'Laporan', subtitle: 'Pantau pendapatan, pembayaran, pencairan, dan dompet mitra.' },
+  pegawai: { title: 'Pegawai', subtitle: 'Kelola tim internal, lowongan, kandidat, dan akses Control.' },
+  kontak: { title: 'Kontak', subtitle: 'Tinjau pesan masuk dan riwayat komunikasi WhatsApp.' },
+  content: { title: 'Konten Web', subtitle: 'Kelola konten website kasirsolo.com.' },
+  agents: { title: 'Agent AI', subtitle: 'Tinjau draft agent dan kelola provider Otak AI Global.' },
+  growup: { title: 'Grow Up', subtitle: 'Kelola antrian posting dan kalender konten.' },
+  settings: { title: 'Pengaturan', subtitle: 'Atur profil usaha, pembayaran, Otak AI Global, dan keamanan.' },
+  sinkronisasi: { title: 'Sinkronisasi', subtitle: 'Periksa status koneksi dan pembaruan data operasional.' },
+  bantuan: { title: 'Bantuan', subtitle: 'Panduan singkat untuk bekerja di setiap menu Control.' },
 };
 
 function setPageMeta(screen) {
@@ -38,6 +43,8 @@ function setPageMeta(screen) {
   const ptMobile = document.getElementById('pageTitle-mobile');
   if (pt) pt.textContent = meta.title || screen;
   if (ptMobile) ptMobile.textContent = meta.title || screen;
+  const ps = document.getElementById('pageSubtitle');
+  if (ps) ps.textContent = meta.subtitle || '';
   // Tombol kembali hanya di halaman sekunder (mobile header)
   const backBtn = document.getElementById('mhBackBtn');
   if (backBtn) backBtn.hidden = !SECONDARY_SCREENS.includes(screen);

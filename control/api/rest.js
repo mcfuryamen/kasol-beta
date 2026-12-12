@@ -44,7 +44,13 @@ const ALLOWED_REST_TABLES = new Set([
   'masjid_sites', 'masjid_website',
   // Pesanan Ide Bisnis (checkout web + bukti bayar) — dikelola di kartu
   // Katalog Ide Bisnis. Tabel dibuat lewat migrasi usulan docs/13.
-  'ide_bisnis_orders', 'ide_bisnis_promos'
+  'ide_bisnis_orders', 'ide_bisnis_promos',
+  // Tabel pelengkap Control (2026-12-12): pegawai, kontak masuk, hardware,
+  // jasa, keuangan terpadu, notifikasi, sinkronisasi, bantuan.
+  // Migrasi: docs/control-lengkap.migration.sql. Parity server.js.
+  'employees', 'job_openings', 'job_candidates', 'contact_inbox_messages',
+  'hardware_stock', 'hardware_units', 'service_schedules', 'service_bookings',
+  'finance_transactions', 'admin_notifications', 'sync_status', 'sync_errors', 'help_articles'
 ]);
 const ALLOWED_FUNCTIONS = new Set([
   'activate-license',
