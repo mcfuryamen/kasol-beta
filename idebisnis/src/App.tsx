@@ -1720,15 +1720,6 @@ function KasolLogin({ onAuth }: { onAuth: (token: string) => void }) {
   const [pin, setPin] = useState("");
   const [pin2, setPin2] = useState("");
   const [error, setError] = useState("");
-  /* Nomor WA admin untuk lupa PIN dibaca dari kontak Control yang
-     sama dengan konfirmasi pembayaran (getPaymentMethods), tidak
-     hardcode; tanpa nomor, teksnya tetap jujur tanpa tautan. */
-  const paymentMethods = useQuery({
-    queryKey: ["payment-methods"],
-    queryFn: () => api.getPaymentMethods({}),
-    staleTime: 60_000,
-  });
-  const adminWhatsapp = paymentMethods.data?.adminWhatsapp ?? null;
   const auth = useMutation({
     mutationFn: async () =>
       tab === "daftar"
@@ -1787,12 +1778,9 @@ function KasolLogin({ onAuth }: { onAuth: (token: string) => void }) {
           Daftar
         </button>
       </div>
-      <h4>{tab === "masuk" ? "Masuk dengan Akun Kasol" : "Daftar Akun Kasol"}</h4>
       <p className="sub">
-        Masuk dengan nomor WA + PIN Akun Kasolmu. Blueprint, favorit, dan
-        progress belajarmu nempel ke akun ini.
-        Sesimu tersimpan di perangkat ini, jadi kamu tidak perlu masuk lagi
-        setiap membuka halaman ini.
+        WA + PIN 6 digit membuka Blueprint Saya, favorit, checkout, dan
+        progress belajarmu.
       </p>
       {tab === "daftar" && (
         <>
@@ -1829,6 +1817,7 @@ function KasolLogin({ onAuth }: { onAuth: (token: string) => void }) {
         spellCheck={false}
         placeholder="08xxxxxxxxxx"
       />
+      <div className={tab === "daftar" ? "pin-grid" : undefined}>
       <PinField
         id="kasol-pin"
         label="PIN 6 digit"
@@ -1848,33 +1837,19 @@ function KasolLogin({ onAuth }: { onAuth: (token: string) => void }) {
           autoComplete="new-password"
         />
       )}
+      </div>
       {error && (
         <p className="alert" role="alert" style={{ marginBottom: 12 }}>
           {error}
         </p>
       )}
       <button type="submit" className="btn btn-lime" style={{ width: "100%" }} disabled={auth.isPending}>
-        {auth.isPending ? "Memproses…" : tab === "masuk" ? "Masuk →" : "Daftar & Masuk →"}
+        {auth.isPending ? "Memproses…" : tab === "masuk" ? "Masuk →" : "Daftar Mitra"}
       </button>
       <p style={{ color: "var(--muted)", fontSize: 14, lineHeight: 1.65, margin: "12px 0 0" }}>
         {tab === "masuk" ? (
           <>
-            Belum punya akun? Pindah ke tab Daftar. Lupa PIN?{" "}
-            {adminWhatsapp ? (
-              <a
-                className="inline-wa-link"
-                href={`https://wa.me/${adminWhatsapp}?text=${encodeURIComponent(
-                  "Halo admin KasirSolo, saya lupa PIN Akun Kasol saya. Mohon dibantu reset PIN-nya ya.",
-                )}`}
-                target="_blank"
-                rel="noreferrer"
-              >
-                Hubungi admin KasirSolo via WhatsApp
-              </a>
-            ) : (
-              "Hubungi admin KasirSolo via WhatsApp."
-            )}{" "}
-            PIN tidak bisa direset sendiri dari halaman ini.
+            Belum punya akun? Pindah ke tab Daftar.
           </>
         ) : (
           "Sudah punya Akun Kasol dari kaki5 / mitra? Pindah ke tab Masuk."
@@ -10089,7 +10064,7 @@ function Mine({
 
   if (!account) {
     return (
-      <div className="section">
+      <div className="section account-page">
         {/* Grid 2 kolom termasuk area judul (keputusan pemilik
             2026-12-12): judul + deskripsi tetap di kolom kiri,
             kartu info di bawahnya, form masuk bertukar ke kolom
@@ -10108,8 +10083,8 @@ function Mine({
           <KasolLogin onAuth={onAuth} />
           <div className="mine-login-notes">
             <div className="step">
-              <h4>Satu akun untuk blueprintmu</h4>
-              <p>WA + PIN 6 digit membuka Blueprint Saya, favorit, checkout, dan progress belajarmu.</p>
+              <h4>Masuk dengan Akun Kasol</h4>
+              <p>Masuk dengan nomor WA + PIN Akun Kasolmu. Blueprint, favorit, dan progress belajarmu nempel ke akun ini. Sesimu tersimpan di perangkat ini, jadi kamu tidak perlu masuk lagi setiap membuka halaman ini.</p>
             </div>
             <div className="step">
               <h4>Progress tidak hilang</h4>
@@ -10126,7 +10101,7 @@ function Mine({
   }
 
   return (
-    <div className="section">
+    <div className="section account-page">
       <span className="eyebrow">Blueprint Saya · Akun Kasol terhubung</span>
       <h3 className="sec" style={{ fontSize: "clamp(23px,3.1vw,32px)" }}>
         Halo, {account.name.split(/\s+/)[0]} — lanjut belajar yuk

@@ -3752,3 +3752,41 @@ html, body { overflow-x: clip; }
 @media (max-width: 560px) {
   .template-hero img { width: 100%; height: 150px; }
 }
+
+/* === Samakan preview terbaru 2026-12-13: satu kode lokal=preview=deploy === */
+/* Footer nempel di bawah layar semua halaman, tidak ikut konten. */
+.foot {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 45;
+  margin: 0; padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+  background: var(--surface); border-top: 1px solid var(--line);
+  backdrop-filter: blur(10px);
+}
+.wrap { padding-bottom: 84px; }
+@media (max-width: 860px) {
+  /* Di HP footer di atas navigasi bawah. */
+  .foot { bottom: 64px; padding-bottom: 10px; }
+  .wrap { padding-bottom: 148px; }
+}
+/* Dashboard Blueprint Saya + login: kolom tengah, tidak full area. */
+.account-page { max-width: 960px; margin-left: auto; margin-right: auto; width: 100%; box-sizing: border-box; }
+/* Kartu login/daftar sticky saat kolom kiri discroll. */
+@media (min-width: 1181px) {
+  .mine-login-grid > .auth-panel { position: sticky; top: 96px; align-self: start; }
+}
+/* Kartu info login netral, pink tidak mencolok. */
+.mine-login-notes .step:nth-child(1),
+[data-theme="dark"] .mine-login-notes .step:nth-child(1) {
+  background: var(--surface); border-color: var(--line); color: var(--ink);
+}
+.mine-login-notes .step:nth-child(1) p,
+[data-theme="dark"] .mine-login-notes .step:nth-child(1) p { color: var(--muted); }
+
+/* Preview terbaru: semua halaman kolom tengah 960px, bolong hilang, PIN 2 kolom. */
+.wrap > .site-frame { max-width: 960px; }
+.lesson p, .lesson-section { max-width: none; }
+.pin-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.pin-grid > * { min-width: 0; }
+.mine-login-grid { grid-template-rows: auto auto; }
+@media (min-width: 821px) {
+  .mine-login-grid > .auth-panel { position: sticky; top: 96px; align-self: start; }
+}
