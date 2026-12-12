@@ -38,8 +38,8 @@ input,select,textarea{font-family:inherit}
 .sidebar{width:var(--sidebar);flex:0 0 var(--sidebar);background:var(--side-bg);color:var(--side-ink);
   position:sticky;top:0;height:100dvh;display:flex;flex-direction:column;padding:18px 14px;gap:4px;overflow-y:auto}
 .brand{display:flex;align-items:center;gap:11px;padding:2px 6px 16px}
-.brand-mark{width:38px;height:38px;border-radius:11px;background:linear-gradient(145deg,var(--accent2),var(--accent));
-  color:#fff;font-weight:800;font-size:19px;display:grid;place-items:center;box-shadow:0 8px 18px -8px rgba(242,92,5,.8)}
+.brand-mark{width:42px;height:42px;border-radius:11px;object-fit:contain;background:#fff;
+  box-shadow:0 8px 18px -8px rgba(242,92,5,.8)}
 .brand b{font-size:16px;display:block;line-height:1.15}
 .brand span{font-size:11.5px;color:var(--side-muted)}
 .nav-group{font-size:10.5px;letter-spacing:.14em;color:var(--side-dim);font-weight:700;padding:14px 10px 6px}

@@ -658,7 +658,7 @@ export function App() {
     <div className="shell">
       <aside className="sidebar">
         <div className="brand">
-          <div className="brand-mark">K</div>
+          <img className="brand-mark" src="assets/logo.png" alt="Logo Kasol" />
           <div><b>Kasol Control</b><span>Pusat kendali KasirSolo</span></div>
         </div>
         {(["Utama", "Pengelolaan"] as const).map((group) => (
