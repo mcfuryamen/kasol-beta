@@ -272,6 +272,20 @@ async function controlBootstrap(): Promise<Bootstrap> {
       }
     }),
   );
+  // Nama kontak = nama user Akun Kasol (display_name), lalu nama mitra,
+  // lalu nama pemilik. Nama usaha tidak dipakai sebagai nama kontak.
+  const identities = new Map((data.global_identities ?? []).map((g) => [String(g.id), g]));
+  const partnersById = new Map((data.referral_partners ?? []).map((x) => [String(x.id), x]));
+  const clientsById = new Map((data.clients ?? []).map((x) => [String(x.id), x]));
+  data.crm_contacts = (data.crm_contacts ?? []).map((c) => {
+    const identity = c.global_identity_id ? identities.get(String(c.global_identity_id)) : undefined;
+    const partner = c.partner_id ? partnersById.get(String(c.partner_id)) : undefined;
+    const client = c.client_id ? clientsById.get(String(c.client_id)) : undefined;
+    const namaUser = String(identity?.display_name ?? "").trim()
+      || String(partner?.nama ?? "").trim()
+      || String(client?.nama_pemilik ?? "").trim();
+    return namaUser ? { ...c, nama: namaUser } : c;
+  });
   // Alias nama tabel yang dipakai desain
   data.candidates = data.job_candidates ?? [];
   data.contact_messages = data.contact_inbox_messages ?? [];
@@ -506,6 +520,10 @@ async function saveContact(args: CrudArgs): Promise<{ ok: true; externalId: stri
 
   const done: string[] = [];
   try {
+    const gid = String(input.global_identity_id ?? "").trim();
+    if (gid) {
+      await rest("PATCH", `/rest/v1/global_identities?id=eq.${encodeURIComponent(gid)}`, { display_name: nama });
+    }
     if (kinds.includes("klien")) {
       if (clientId) {
         await rest("PATCH", `/rest/v1/clients?id=eq.${encodeURIComponent(clientId)}`, {
@@ -594,6 +612,61 @@ async function archiveContact(identityKey: string) {
   }
   if (kinds.includes("mitra") && check?.status_mitra !== "nonaktif") {
     throw new Error("Nonaktifkan mitra belum terkonfirmasi terbaca kembali.");
+  }
+  return { ok: true as const, externalId: identityKey };
+}
+
+async function deleteContactPermanent(identityKey: string) {
+  const contact = await findContact(identityKey);
+  if (!contact) throw new Error("Kontak tidak ditemukan di daftar klien & mitra.");
+  const gid = String(contact.global_identity_id ?? "");
+  const clientFilter = gid
+    ? `global_identity_id=eq.${encodeURIComponent(gid)}`
+    : `id=eq.${encodeURIComponent(String(contact.client_id ?? ""))}`;
+  const partnerFilter = gid
+    ? `global_identity_id=eq.${encodeURIComponent(gid)}`
+    : `id=eq.${encodeURIComponent(String(contact.partner_id ?? ""))}`;
+  const [clientRows, partnerRows] = await Promise.all([
+    contact.client_id || gid
+      ? getRows(`/rest/v1/clients?select=id,price_paid&${clientFilter}&limit=100`) : Promise.resolve([]),
+    contact.partner_id || gid
+      ? getRows(`/rest/v1/referral_partners?select=id,code&${partnerFilter}&limit=100`) : Promise.resolve([]),
+  ]);
+  if (clientRows.some((x) => Number(x.price_paid ?? 0) > 0)) {
+    throw new Error("Kontak ini punya pembayaran tercatat, jadi belum bisa dihapus permanen. Pakai Arsipkan kontak.");
+  }
+  const partnerIds = partnerRows.map((x) => String(x.id)).filter(Boolean);
+  if (partnerIds.length) {
+    const inList = `in.(${partnerIds.map(encodeURIComponent).join(",")})`;
+    const [wallets, payouts, redemptions] = await Promise.all([
+      getRows(`/rest/v1/referral_wallets?select=points_balance,rupiah_balance,withdrawable&partner_id=${inList}&limit=100`),
+      getRows(`/rest/v1/payout_requests?select=id&partner_id=${inList}&limit=1`),
+      getRows(`/rest/v1/code_redemptions?select=id&referrer_partner_id=${inList}&limit=1`),
+    ]);
+    if (wallets.some((w) => Number(w.points_balance ?? 0) > 0 || Number(w.rupiah_balance ?? 0) > 0 || Number(w.withdrawable ?? 0) > 0)) {
+      throw new Error("Kontak ini masih punya saldo mitra, jadi belum bisa dihapus permanen. Pakai Arsipkan kontak.");
+    }
+    if (payouts.length || redemptions.length) {
+      throw new Error("Kontak ini punya riwayat pencairan atau referral terpakai, jadi belum bisa dihapus permanen. Pakai Arsipkan kontak.");
+    }
+  }
+  try {
+    if (partnerIds.length) {
+      await rest("DELETE", `/rest/v1/referral_partners?id=in.(${partnerIds.map(encodeURIComponent).join(",")})`);
+    }
+    const clientIds = clientRows.map((x) => String(x.id)).filter(Boolean);
+    if (clientIds.length) {
+      await rest("DELETE", `/rest/v1/clients?id=in.(${clientIds.map(encodeURIComponent).join(",")})`);
+    }
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : "";
+    throw new Error(/delete_not_allowed|forbidden/i.test(msg)
+      ? "Hapus permanen belum diizinkan untuk kontak ini. Pakai Arsipkan kontak."
+      : `Kontak belum bisa dihapus permanen dan datanya belum terhapus. ${msg || "Coba lagi sebentar lagi."}`);
+  }
+  const check = await findContact(identityKey);
+  if (check && (check.client_id || check.partner_id)) {
+    throw new Error("Kontak belum terhapus seluruhnya. Periksa daftar lalu coba lagi, atau pakai Arsipkan kontak.");
   }
   return { ok: true as const, externalId: identityKey };
 }
@@ -701,6 +774,7 @@ export const api = {
   controlBootstrap: (_args: Record<string, never>) => controlBootstrap(),
   saveCrudRecord,
   deleteCrudRecord,
+  deleteContactPermanent,
   getKopiCms: (_args: Record<string, never>) => getKopiCms(),
   saveKopiCms,
   adminLogout,

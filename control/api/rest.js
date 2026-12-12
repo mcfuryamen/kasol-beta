@@ -378,9 +378,14 @@ export default async function handler(req, res) {
       return res.status(403).json({ error: 'forbidden_method', method: m });
     }
     // Tabel/view yang di UI hanya dibaca — tulis ditolak di proxy.
-    const READ_ONLY = new Set(['masjid_sites', 'masjid_website', 'crm_contacts', 'code_redemptions', 'referral_wallets', 'payout_requests']);
+    const READ_ONLY = new Set(['masjid_sites', 'masjid_website', 'crm_contacts', 'code_redemptions', 'payout_requests']);
     if (READ_ONLY.has(table) && !['GET', 'HEAD'].includes(m)) {
       return res.status(403).json({ error: 'read_only_table', table });
+    }
+    // Dompet mitra hanya boleh dibuat saat mitra baru ditambahkan;
+    // saldo tidak diubah/dihapus lewat proxy ini.
+    if (table === 'referral_wallets' && !['GET', 'HEAD', 'POST'].includes(m)) {
+      return res.status(403).json({ error: 'create_only_table', table });
     }
     // DELETE hanya untuk tabel yang memang punya aksi hapus di UI.
     const DELETE_ALLOWED = new Set(['clients', 'referral_partners', 'social_posts', 'products', 'ide_bisnis_promos', 'content_materials', 'outreach_contacts', 'license_codes', 'agent_tasks', 'agent_outputs', 'employees', 'job_openings', 'job_candidates', 'contact_inbox_messages', 'hardware_stock', 'hardware_units', 'service_schedules', 'service_bookings', 'finance_transactions', 'admin_notifications', 'sync_status', 'help_articles']);

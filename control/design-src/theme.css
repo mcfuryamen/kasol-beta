@@ -384,3 +384,27 @@ select.form-input{appearance:none}
   .row-item .row-main{flex:1 1 150px}
   .row-actions{width:100%;padding-left:53px}
 }
+
+/* ---------- detail kontak: ringkasan, tab, footer aksi ---------- */
+.sheet-head{position:sticky;top:0;z-index:5;background:var(--surface);padding-bottom:12px;border-bottom:1px solid var(--line)}
+.contact-summary{background:var(--surface2);border:1px solid var(--line);border-radius:18px;padding:16px;margin-bottom:14px}
+.contact-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+.contact-stats span{display:block;font-size:11px;font-weight:800;letter-spacing:.06em;color:var(--muted)}
+.contact-stats b{display:block;font-size:16px;margin:3px 0 2px}
+.contact-stats small{color:var(--muted);font-size:12px}
+.contact-tabs{overflow-x:auto;flex-wrap:nowrap}
+.contact-tabs button{white-space:nowrap}
+.tab-count{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 5px;margin-left:6px;border-radius:99px;background:var(--surface2);font-size:11px;font-weight:800}
+.contact-confirm{border:1px solid var(--amber);background:var(--amber-soft,var(--surface2));border-radius:16px;padding:14px 16px;margin-top:14px}
+.contact-confirm.danger{border-color:var(--red)}
+.contact-confirm p{margin:0 0 12px;font-size:13.5px;line-height:1.55}
+.contact-confirm-actions{display:flex;gap:9px;justify-content:flex-end;margin-top:12px;flex-wrap:wrap}
+.contact-foot{position:sticky;bottom:0;z-index:5;display:flex;gap:9px;flex-wrap:wrap;align-items:center;
+  background:var(--surface);border-top:1px solid var(--line);margin:16px -22px -8px;padding:13px 22px}
+.contact-foot .spacer{margin-left:auto}
+@media(max-width:640px){
+  .contact-stats{grid-template-columns:1fr 1fr}
+  .contact-foot .btn{flex:1 1 40%;justify-content:center}
+  .contact-foot .btn.danger{flex:1 1 100%}
+  .contact-foot .spacer{display:none}
+}
