@@ -6,12 +6,21 @@
 //   • boot sequence standar ekosistem: ensureUnitId → reanchor → sync →
 //     verify serial-bound → push profil → gate → realtime + interval 60 dtk
 import { setLicenseRefs, checkLicenseGate, enforceRevoked, renderLicenseInfoCard, updateTrialChip, hideQuotaBanner, openLicenseSheet as openLicenseSheetFromUI } from './license.ui.js';
-import { syncLicenseStatus, reanchorUnitId, verifyAndAssignSerial, fetchLicenseStatusFromCloud } from './license.sync.js';
+import { syncLicenseStatus, syncAkunLicense, reanchorUnitId, verifyAndAssignSerial, fetchLicenseStatusFromCloud } from './license.sync.js';
 import { startTrial, incrementTxCount, isLicensed, getLicenseStatus, getUnitId, ensureUnitId, getDeviceCode, getLicense, getLicense as getLicenseState, persistCloudLicense } from './license.logic.js';
 import { openPurchaseSheet as modOpenPurchaseSheet, pollLicenseStatus, subscribeToLicenseUpdates } from './purchase.js';
-import { migrateLegacyLicenseState, setSetting, getSetting } from './db.js';
+import { migrateLegacyLicenseState, setSetting, getSetting, initDexie } from './db.js';
 import { showToast } from './helpers.js';
 import { pullCloudProfileIfOnline } from './sync.js';
+import {
+  BACKUP_FORMAT_VERSION, buildBackupPayload, sanitizeProfileSettings,
+  validateBackupData, generateBackupSignature, verifyBackupSignature,
+  getBackupTrust, createCloudBackupEnvelope, unwrapCloudBackup,
+  exportData, importData, cloudSaveBackup, cloudRestoreLatest,
+  maybeOfferCloudRestore, confirmClearAll
+} from './backup.js';
+import { runSyncDiagnostics, openSyncDiag, copySyncDiag, sendDiagWA, closeSyncDiag } from './sync.health.js';
+import { setupPWA } from './pwa.js';
 
 /* ---- wrappers untuk POS laundry (index.html) ---- */
 async function canCreateTx(){
@@ -49,7 +58,10 @@ function bindDataActions(){
     const a = el.getAttribute('data-action');
     if (a === 'open-purchase-sheet'){ e.preventDefault(); openPurchaseSheet(); }
     else if (a === 'check-license-status'){ e.preventDefault(); (async () => {
-      await syncLicenseStatus().catch(() => {});
+      // Item 1: cek manual juga lewat runLicenseSync — syncLicenseStatus()
+      // langsung akan mentok di pagar 'account-managed' dan tidak me-refresh
+      // lisensi akun (mis. pencabutan di server tak terlihat).
+      await runLicenseSync().catch(() => {});
       await refreshLicenseUI();
     })(); }
     else if (a === 'buy-gate'){ e.preventDefault(); openPurchaseSheet(); }
@@ -89,8 +101,52 @@ function bindDataActions(){
   });
 }
 
+/* ---- Fase B1: lisensi mengikuti AKUN, bukan perangkat (Item 1) ---- */
+let _licenseSyncInFlight = null;
+async function runLicenseSync(){
+  if (!navigator.onLine || _licenseSyncInFlight) return _licenseSyncInFlight;
+  _licenseSyncInFlight = (async () => {
+    // Kalau ada sesi Akun Kasol, RPC `app_my_license` adalah SATU-SATUNYA
+    // sumber kebenaran. Jalur legacy (tabel clients / unit_id) sengaja
+    // DILEWATI: pada perangkat yang belum punya baris clients, jalur itu akan
+    // menganggap lisensi "not-found" lalu mencabut lisensi akun yang sah.
+    // Tanpa sesi akun jalur legacy tetap dipakai → instalasi lama tidak mati.
+    const akun = await syncAkunLicense().catch(() => ({ handled: false, reason: 'error' }));
+    if (akun && akun.handled) {
+      return { ok: !!akun.ok, reason: akun.code || 'account', message: akun.message, data: akun.data };
+    }
+    const result = await syncLicenseStatus().catch(() => ({ ok: false, reason: 'network' }));
+    if (result && result.revoked && window._ksr_enforceRevoked) await window._ksr_enforceRevoked();
+    return result;
+  })().catch(() => ({ ok: false, reason: 'network' })).finally(() => { _licenseSyncInFlight = null; });
+  return _licenseSyncInFlight;
+}
+
 async function boot(){
+  // DEXIE (Item 2, 2026-12-06): inisialisasi + migrasi SATU KALI
+  // localStorage → IndexedDB sebagai langkah PALING AWAL boot — sebelum
+  // modul lisensi membaca setting. Tanpa dexie.min.js (vendor, ditempatkan
+  // pemilik) initDexie() no-op dan boot lanjut normal di localStorage;
+  // boot lisensi TIDAK BOLEH gagal karena Dexie.
+  try { await initDexie(); } catch (_){ /* Dexie tidak tersedia — jalur localStorage tetap jalan */ }
+
   try { await migrateLegacyLicenseState(); } catch (_){ }
+
+  // AKUN KASOL (Item 1, 2026-12-06): init akun = langkah AWAL boot — gerbang
+  // login tampil sebagai layer pertama bila belum ada sesi. Urutan boot
+  // lisensi di bawah ini TIDAK diubah.
+  try {
+    const akunUI = await import('./account.ui.js');
+    await akunUI.initAkun();
+  } catch (e){ console.warn('[AKUN] init gagal:', e?.message || e); }
+  try {
+    const akun = await import('./account.js');
+    window._ksr_akun = { peran: akun.peran, boleh: akun.boleh, sudahLogin: akun.sudahLogin, infoAkun: akun.infoAkun };
+  } catch (_){ /* jembatan peran opsional — guard inline fail-open */ }
+  try {
+    const { bindAkunSesi } = await import('./sync.js');
+    window._ksr_bindAkunSesi = bindAkunSesi;
+  } catch (_){ /* pengikat sesi opsional */ }
 
   // Wiring UI (refs ala kaki5) + jendela global untuk POS/QA
   setLicenseRefs({
@@ -105,12 +161,27 @@ async function boot(){
   window._ksr_renderLicenseInfoCard = async () => { try { await renderLicenseInfoCard(); } catch (_){ } };
   window._ksr_enforceRevoked = async () => { try { await enforceRevoked(); } catch (_){ } };
   window._ksr_pollLicenseStatus = (unitId) => { try { pollLicenseStatus(unitId); } catch (_){ } };
+  window._ksr_runLicenseSync = runLicenseSync;
   window._ksr_pullProfile = (silent = true) => { try { return pullCloudProfileIfOnline(silent); } catch (_){ return Promise.resolve(); } };
+  // BACKUP v5 + DIAGNOSA (Item 3, 2026-12-06): jembatan untuk wrapper inline
+  // di index.html (backupData/restoreData/cloudSaveBackup/cloudRestoreLatest/
+  // confirmClearAll/runDiagnosa/copyDiagResult/sendDiagWA). Modul gagal
+  // dimuat → wrapper inline menampilkan toast, bukan crash.
+  window._ksr_backup = {
+    BACKUP_FORMAT_VERSION, buildBackupPayload, sanitizeProfileSettings,
+    validateBackupData, generateBackupSignature, verifyBackupSignature,
+    getBackupTrust, createCloudBackupEnvelope, unwrapCloudBackup,
+    exportData, importData, cloudSaveBackup, cloudRestoreLatest,
+    maybeOfferCloudRestore, confirmClearAll
+  };
+  window._ksr_diag = {
+    runSyncDiagnostics, openSyncDiag, copySyncDiag, sendDiagWA, closeSyncDiag
+  };
   window.openLicenseSheet = openLicenseSheet;
   window.openPurchaseSheet = openPurchaseSheet;
   window.LicenseAPI = {
     getLicenseStatus, isLicensed, startTrial, incrementTxCount, canCreateTx, bumpTx,
-    getUnitId, getDeviceCode, getLicense: getLicenseState, syncLicenseStatus, checkLicenseGate,
+    getUnitId, getDeviceCode, getLicense: getLicenseState, syncLicenseStatus, runLicenseSync, checkLicenseGate,
     updateTrialChip, openLicenseSheet, openPurchaseSheet, enforceRevoked,
   };
 
@@ -119,10 +190,16 @@ async function boot(){
   // Boot sequence standar ekosistem (ala kaki5 app.js)
   try { await ensureUnitId(); } catch (_){ }
   try { await reanchorUnitId(); } catch (_){ }
-  try { await syncLicenseStatus(); } catch (_){ }
+  try { await runLicenseSync(); } catch (_){ }
   try {
     const lic = await getLicense();
-    if (lic && lic.status === 'active' && lic.serial){
+    // Fase B1: serial lisensi AKUN bukan baris `clients` (device-bound HMAC).
+    // verifyAndAssignSerial() akan selalu 'serial-not-found' — dan berisiko
+    // memicu overlay mismatch palsu. Validasi lisensi akun sudah otoritatif di
+    // RPC app_my_license, jadi lewati jalur lama ini.
+    if (lic && lic.source === 'account') {
+      /* lewati — lisensi akun */
+    } else if (lic && lic.status === 'active' && lic.serial){
       const unitId = await getUnitId();
       await verifyAndAssignSerial(lic.serial, unitId).catch(() => { /* self-healing opsional */ });
     }
@@ -155,20 +232,24 @@ async function boot(){
     const unitId = await getUnitId();
     if (unitId) subscribeToLicenseUpdates(unitId);
   } catch (_){ }
+  // BACKUP v5 (Item 3): tawarkan pulihkan dari cloud bila perangkat
+  // berlisensi tapi data lokal kosong (maks 1×/hari, tidak pernah
+  // mengganggu boot — semua kegagalan ditelan di dalam).
+  try { maybeOfferCloudRestore().catch(() => {}); } catch (_){ }
   // Cek berkala + saat kembali online / tab terlihat
   setInterval(async () => {
-    try { await syncLicenseStatus(); } catch (_){ }
+    try { await runLicenseSync(); } catch (_){ }
     try { await checkLicenseGate(); } catch (_){ }
   }, 60 * 1000);
   window.addEventListener('online', async () => {
-    try { await syncLicenseStatus(); } catch (_){ }
+    try { await runLicenseSync(); } catch (_){ }
     try { await checkLicenseGate(); } catch (_){ }
     // P2 paritas kaki5: kembali online → push profil nunggu (backfill-only).
     try { (await import('./sync.js')).ensureSynced({ silent: true }); } catch (_){ }
   });
   window.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible'){
-      syncLicenseStatus().catch(() => {});
+      runLicenseSync().catch(() => {});
       checkLicenseGate().catch(() => {});
     }
   });
@@ -189,6 +270,15 @@ async function boot(){
   window.acceptTC = window._ksr_acceptTC;
   try { window._ksr_tcState(); } catch (_){ }
   try { if (window.checkProfileNotification) window.checkProfileNotification(); } catch (_){ }
+  // PWA (Item 4, 2026-12-06): pola kaki5 — setupPWA setelah settings siap
+  // (di kaki5: checkProfileNotification → setupPWA → subscribeToLicenseUpdates;
+  // di laundry subscribe sudah jalan di atas — urutan boot lisensi Item 1/2/3
+  // TIDAK diubah). setupPWA: registrasi SW (+ unregister di host dev),
+  // deteksi terpasang, listener display-mode, status awal baris install.
+  // Listener beforeinstallprompt/appinstalled sudah aktif sejak modul pwa.js
+  // dievaluasi (top-level, saat impor di atas) — prompt tidak hilang walau
+  // boot masih berjalan.
+  try { setupPWA(); } catch (_){ /* PWA opsional — app tetap jalan tanpa SW */ }
   // Sinyal ke index.html: status lisensi siap (banner profil boleh dirender)
   window.dispatchEvent(new Event('laundry-license-ready'));
 }

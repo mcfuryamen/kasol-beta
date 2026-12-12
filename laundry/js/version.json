@@ -1,7 +1,8 @@
 {
-  "version": "1.0.1",
-  "cacheBust": "v2",
+  "version": "1.0.2",
+  "cacheBust": "v3",
   "notes": [
-    "Pembaruan aplikasi dan pemulihan backup kini lebih aman dengan verifikasi integritas."
+    "Aplikasi kini bisa dipasang di layar utama HP — Pengaturan → Perangkat → Pasang Aplikasi, lengkap dengan panduan pemasangan.",
+    "Aplikasi tetap bisa dibuka saat luring dan pembaruan versi kini muncul tepat waktu lewat overlay versi baru."
   ]
 }

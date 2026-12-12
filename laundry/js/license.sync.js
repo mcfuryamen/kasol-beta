@@ -6,6 +6,7 @@
 // verifikasi admin. Input serial manual hanya fallback offline.
 import { ensureSynced, pullCloudProfileTo, ensureAuthSession } from './sync.js';
 import { getUnitId, getDeviceCode, getInstallId, getDeviceIdentity, getLicense, saveLicense, markLicenseRevoked, bumpClockAnchor, currentTxMonth, cloudProfileMatchesLocal, hmacSignature } from './license.logic.js';
+import { akunKlien, clearOutletPilihan, outletTerpilih } from './account.js';
 import { quotaMarkOnline } from './quota.offline.js';
 import { setSetting, getSetting } from './db.js';
 import { rateLimiters } from './helpers.pure.js';
@@ -358,6 +359,17 @@ export async function syncLicenseStatus() {
   if (!rateLimiters.syncLicense('sync-license-status')) {
     return { ok: false, reason: 'rate-limited' };
   }
+
+  // Fase B1 (defense-in-depth): lisensi berbasis AKUN dikelola RPC
+  // `app_my_license`. Jalur legacy di bawah membaca tabel `clients` by unit_id;
+  // kalau dibiarkan jalan, baris clients yang ABSEN akan dianggap "not-found"
+  // dan markLicenseRevoked('not-found') MENCABUT lisensi akun yang sah.
+  // runLicenseSync() sudah memilih jalur akun lebih dulu — pagar ini menjaga
+  // pemanggil lain yang memanggil syncLicenseStatus() langsung.
+  try {
+    const awal = await getLicense();
+    if (awal?.source === 'account') return { ok: true, reason: 'account-managed' };
+  } catch (_) { /* storage gagal → lanjut jalur legacy seperti biasa */ }
 
   const sb = getSupabaseClient();
   if (!sb || !navigator.onLine) return { ok: false, reason: 'network' };
@@ -715,4 +727,176 @@ export async function fetchLicenseStatusFromCloud() {
   if (result.kind === 'not-found') return null;
   console.warn('fetchLicenseStatusFromCloud:', result.error?.message || result.error || result.kind);
   return null;
+}
+
+// ============================================================================
+// FASE B1 — LISENSI BERBASIS AKUN (bukan perangkat)
+// ============================================================================
+// Sumber kebenaran saat ada sesi Akun Kasol = `licenses.global_identity_id`
+// lewat RPC `app_my_license`. Perangkat ini cuma didaftarkan ke
+// `license_devices` — jumlah perangkat TIDAK dibatasi (aturan pemilik
+// 2026-12-05, §4e ACCOUNT-KASOL.md): respons `max_devices: null` diabaikan
+// sebagai batas; yang dibatasi = jumlah PENGGUNA (products.max_users).
+// Jalur lama (clients/unit_id) tetap dipakai bila TIDAK ada sesi akun, supaya
+// instalasi lama tidak mati mendadak.
+//
+// Diadaptasi dari kaki5/js/license.sync.js (v1.0.150): APP_TYPE 'laundry',
+// label perangkat 'Laundry'. Kode `device_limit` SENGAJA tidak ada di daftar
+// penolakan otoritatif — server tidak pernah lagi mengembalikannya.
+
+/** Salinan helper: expCode dihitung dari sisa hari lisensi absolut. */
+function expCodeFromExpiresAt(ts) {
+  if (!ts) return '99';
+  const end = new Date(ts);
+  if (isNaN(end.getTime())) return '99';
+  const days = Math.ceil((end.getTime() - Date.now()) / 86400000);
+  if (days <= 0) return '0D';
+  if (days <= 365) return days + 'D';
+  return String(Math.ceil(days / 30));
+}
+
+async function simpanLisensiAkun(d, deviceCode) {
+  const local = await getLicense();
+  const serial = String(d.license_serial || local.serial || '').trim().toUpperCase();
+  const expCode = expCodeFromExpiresAt(d.license_expires_at || null);
+  let expiryLabel = expCode === '99' ? 'Seumur Hidup' : 'Berlaku';
+  if (d.license_expires_at) {
+    const dt = new Date(d.license_expires_at);
+    if (!isNaN(dt.getTime())) expiryLabel = dt.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
+  }
+  await saveLicense({
+    status: 'active',
+    // getLicenseStatus() menghitung kedaluwarsa mundur dari startedAt ⇒ segarkan
+    // tiap sync sukses supaya tanggal absolut dari server tidak basi.
+    startedAt: new Date().toISOString(),
+    serial,
+    deviceCode: local.deviceCode || deviceCode,
+    expCode,
+    expiryLabel,
+    source: 'account',          // ⬅ penanda: jalur legacy TIDAK boleh menimpa
+    akunLicenseId: d.license_id,
+    akunMaxDevices: d.max_devices,   // null = tanpa batas (informasi saja)
+    akunActiveDevices: d.active_devices,
+    akunRole: d.role,
+    akunGid: d.gid,
+    akunDeviceReason: d.code
+  });
+}
+
+/**
+ * Lepas lisensi akun (logout / lisensi akun tidak berlaku) → kembali ke tier
+ * gratis berbasis perangkat. BUKAN `markLicenseRevoked()`: itu mengunci app
+ * penuh, padahal lisensi akun yang habis semestinya cuma turun ke kuota gratis
+ * (pola yang sama dengan cabang 'cloud-belum' di syncLicenseStatus).
+ */
+export async function lepasLisensiAkun(reason = 'akun-logout') {
+  const local = await getLicense();
+  if (!local || local.source !== 'account') return false;
+  const month = currentTxMonth();
+  await saveLicense({
+    status: 'trial',
+    txMonth: month,
+    txUsed: local.txMonth === month ? (Number(local.txUsed) || 0) : 0,
+    txAdjust: Number(local.txAdjust) || 0,
+    deviceCode: local.deviceCode || (await getDeviceCode()),
+    downgradedFrom: 'active',
+    downgradedAt: new Date().toISOString(),
+    downgradedReason: reason
+  });
+  return true;
+}
+
+/** Kode respons server yang BERSIFAT otoritatif (bukan gangguan jaringan). */
+const AKUN_LISENSI_TIDAK_VALID = new Set([
+  'not_signed_in', 'identity_missing', 'identity_suspended', 'no_access',
+  'no_license', 'license_revoked', 'license_expired',
+  'license_ambiguous'
+]);
+
+/**
+ * Pesan ramah untuk kode penolakan yang sering terjadi di APLIKASI.
+ * Pesan default dari server ("Minta pemilik menambahkanmu sebagai pegawai")
+ * SALAH untuk akun baru yang daftar sendiri — belum ada pemiliknya.
+ */
+const PESAN_AKUN_RAMAH = {
+  no_access: 'Akun ini belum punya lisensi di aplikasi ini. Mulai dari paket gratis — beli lisensi kapan siap.',
+  no_license: 'Belum ada lisensi aktif untuk akun ini. Beli lisensi dulu supaya lisensi ikut tersinkron.',
+  license_ambiguous: 'Lisensi akun ini ambigu (ada beberapa pemilik di toko yang sama) — minta admin merapikan.',
+  not_signed_in: 'Sesi akun habis. Silakan masuk lagi.',
+};
+
+/**
+ * Ambil status + daftarkan perangkat ini pada LISENSI MILIK AKUN.
+ *
+ * Return selalu objek:
+ *   { handled:false }  → tidak ada sesi akun; PEMANGGIL WAJIB pakai jalur
+ *                        legacy `syncLicenseStatus()` (mode perangkat/offline).
+ *   { handled:true, ok:true,  data } → lisensi akun aktif & tersimpan lokal.
+ *   { handled:true, ok:false, code, message } → server menolak; state lokal
+ *                        sudah diturunkan ke tier gratis bila otoritatif.
+ *
+ * Tidak pernah throw: kegagalan jaringan/storage dikembalikan sebagai hasil,
+ * supaya boot laundry tidak pernah terhenti (prinsip offline-first).
+ */
+export async function syncAkunLicense() {
+  const sb = akunKlien();
+  if (!sb || !navigator.onLine) return { handled: false, reason: 'no-client' };
+
+  let sess = null;
+  try { const { data } = await sb.auth.getSession(); sess = data?.session || null; }
+  catch (_) { return { handled: false, reason: 'session-error' }; }
+  if (!sess) return { handled: false, reason: 'no-session' };
+
+  const deviceCode = await getDeviceCode();
+  if (!deviceCode) {
+    return { handled: true, ok: false, code: 'missing-device', message: 'Kode perangkat tidak tersedia.' };
+  }
+
+  let data = null;
+  try {
+    const r = await sb.rpc('app_my_license', {
+      p_app_key: APP_TYPE,
+      p_device_code: deviceCode,
+      p_device_label: 'Laundry',
+      p_outlet_id: outletTerpilih() || null
+    });
+    if (r.error) {
+      return { handled: true, ok: false, code: 'rpc-error', message: r.error.message || 'Gagal menghubungi server.' };
+    }
+    data = r.data;
+  } catch (e) {
+    // Jangan turunkan ke tier gratis hanya karena jaringan putus — aturan
+    // CONTEXT.md: "error network TIDAK boleh mencabut state lokal".
+    return { handled: true, ok: false, code: 'network', message: e?.message || 'Gagal menghubungi server.' };
+  }
+
+  if (!data || data.ok !== true) {
+    const code = String(data?.code || 'unknown');
+    // Masalah SCOPE toko bukan penolakan lisensi — jangan cabut state lokal.
+    // `outlet_required` (multi-outlet belum pilih) & `invalid_outlet`
+    // (pilihan tersimpan basi) cukup dilaporkan; pilihan basi dibersihkan agar
+    // pemilih toko bisa muncul lagi di siklus berikutnya.
+    if (code === 'outlet_required') {
+      return { handled: true, ok: false, code, message: 'Pilih toko dulu — akun ini aktif di beberapa toko.', data };
+    }
+    if (code === 'invalid_outlet') {
+      try { clearOutletPilihan(); } catch (_) { /* abaikan */ }
+      return { handled: true, ok: false, code, message: 'Pilihan toko tidak berlaku lagi — pilih toko dulu.', data };
+    }
+    if (AKUN_LISENSI_TIDAK_VALID.has(code)) {
+      try { await lepasLisensiAkun('akun-' + code); } catch (_) { /* abaikan */ }
+    }
+    return {
+      handled: true, ok: false, code,
+      message: PESAN_AKUN_RAMAH[code] || data?.reason || 'Lisensi akun belum tersedia.',
+      max_devices: data?.max_devices, active_devices: data?.active_devices,
+      data
+    };
+  }
+
+  try { await simpanLisensiAkun(data, deviceCode); }
+  catch (e) {
+    return { handled: true, ok: false, code: 'storage', message: 'Lisensi akun gagal disimpan di perangkat.', error: e };
+  }
+  return { handled: true, ok: true, code: data.code || 'active', data };
 }

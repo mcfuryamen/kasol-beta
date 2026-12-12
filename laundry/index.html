@@ -136,7 +136,7 @@ input,select,textarea{font-family:inherit;font-size:16px;}
 .btn-row .btn{flex:1;}
 
 label{display:block;font-size:12.5px;font-weight:700;color:var(--ink-soft);margin:10px 0 6px;}
-input[type=text],input[type=number],input[type=tel],input[type=date],select,textarea{
+input[type=text],input[type=number],input[type=tel],input[type=password],input[type=date],select,textarea{
   width:100%;padding:12px;border-radius:var(--radius-sm);border:1.5px solid var(--border);font-size:15px;background:#fff;color:var(--ink);
 }
 textarea{resize:vertical;min-height:70px;}
@@ -182,7 +182,7 @@ textarea{resize:vertical;min-height:70px;}
 .modal-head h2{font-size:16px;margin:0;}
 .modal-close{background:var(--surface-2);border:none;width:32px;height:32px;border-radius:50%;font-size:16px;cursor:pointer;}
 
-.toast{position:fixed;left:50%;bottom:110px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:11px 18px;border-radius:30px;font-size:13px;font-weight:700;z-index:620;box-shadow:var(--shadow-lg);opacity:0;pointer-events:none;transition:opacity .2s, bottom .2s;}
+.toast{position:fixed;left:50%;bottom:110px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:11px 18px;border-radius:30px;font-size:13px;font-weight:700;z-index:650;box-shadow:var(--shadow-lg);opacity:0;pointer-events:none;transition:opacity .2s, bottom .2s;}
 .toast.show{opacity:1;bottom:130px;}
 
 .cart-row{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--border);}
@@ -267,6 +267,41 @@ hr.sep{border:none;border-top:1px solid var(--border);margin:12px 0;}
 .license-modal.revoked-page{background:var(--bg);align-items:flex-start;padding-top:80px}
 .license-sheet{position:fixed;inset:0;z-index:640;display:none}
 .license-sheet.open{display:block}
+/* ── Akun Kasol (Item 1, 2026-12-06) ────────────────────────────────
+   Lock overlay akun: di atas bottom-nav (15) / modal (600) / sheet (640),
+   di bawah toast (650) & updateOverlay (800). Latar brand OPAK menutup semua
+   elemen di belakang (paritas kaki5 .akun-lock-overlay z 645). */
+.license-modal.akun-lock-overlay{z-index:645;background:var(--brand-gradient);padding:24px;padding-bottom:calc(24px + env(safe-area-inset-bottom))}
+.license-modal.akun-lock-overlay .card{max-width:380px;width:100%;max-height:88vh;overflow-y:auto;text-align:left}
+.akun-brand{text-align:center;margin-bottom:14px}
+.akun-brand-logo img{width:56px;height:56px;border-radius:50%;object-fit:cover}
+.akun-brand-name{font-weight:800;font-size:19px;margin-top:8px}
+.akun-brand-sub{font-size:12.5px;color:var(--ink-soft);margin-top:2px}
+.akun-tabs{display:flex;gap:6px;background:var(--surface-2);border:1px solid var(--border);border-radius:14px;padding:4px;margin-bottom:14px}
+.akun-tab{flex:1;text-align:center;padding:9px 10px;border:none;border-radius:11px;font-size:13px;font-weight:700;color:var(--ink-soft);cursor:pointer;background:transparent;font-family:inherit}
+.akun-tab.active{background:var(--brand-gradient);color:#fff}
+.akun-msg{min-height:16px;margin-top:10px;white-space:normal;line-height:1.5}
+.akun-note{white-space:normal;line-height:1.5}
+.akun-badge{display:inline-block;margin-left:6px;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:800;background:var(--surface-2);color:var(--ink-soft);vertical-align:1px}
+.akun-badge-owner{background:#FFF1E6;color:var(--brand-orange-dark)}
+.akun-badge-manajer{background:#EAF2FE;color:#2563EB}
+.akun-badge-kasir{background:var(--surface-2);color:var(--ink-soft)}
+.akun-badge-none{background:var(--danger-bg);color:var(--danger)}
+.akun-outlet-list{display:flex;flex-direction:column;gap:8px}
+.akun-outlet-item{width:100%;display:flex;align-items:center;justify-content:space-between;gap:10px;text-align:left}
+.akun-outlet-name{font-weight:700}
+/* Modal kelola pegawai: kartu bisa discroll bila daftar panjang. */
+#staffModal .card{max-width:420px;width:100%;max-height:86vh;overflow-y:auto;text-align:left}
+#staffModal .modal-head h2{font-size:16px;margin:0}
+.staff-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border:1px solid var(--border);border-radius:12px;background:#fff;margin-bottom:8px}
+.staff-row:last-child{margin-bottom:0}
+.staff-info{flex:1;min-width:0}
+.staff-info .s-title{white-space:normal}
+.staff-info .s-desc{white-space:normal}
+.staff-actions{display:flex;align-items:center;gap:8px;flex-shrink:0;flex-wrap:wrap;justify-content:flex-end}
+.staff-role{flex:0 0 108px;width:108px;max-width:108px;padding:8px;min-height:42px;font-size:14px}
+#akunCard .s-desc{white-space:normal}
+#staffQuota{white-space:normal;line-height:1.5}
 .license-sheet-backdrop{position:absolute;inset:0;background:rgba(43,29,20,.5)}
 .license-sheet-panel{position:absolute;left:0;right:0;bottom:0;max-width:520px;margin:0 auto;background:#fff;border-radius:24px 24px 0 0;max-height:88vh;overflow-y:auto;padding:10px 18px calc(24px + var(--safe-bottom))}
 .toast-success{background:var(--success)} .toast-error{background:var(--danger)} .toast-warning{background:var(--warning)} .toast-info{background:var(--ink)}
@@ -346,6 +381,13 @@ hr.sep{border:none;border-top:1px solid var(--border);margin:12px 0;}
 .video-item iframe{width:100%;aspect-ratio:16/9;border:0;border-radius:14px;display:block;}
 .video-item .v-title{font-size:13px;font-weight:700;margin-top:6px;}
 .video-item .v-dur{font-size:11.5px;color:var(--ink-soft);}
+/* ── Sheet S&K (Item 5a, pola kaki5 #sheetSyarat): z 646 di atas gerbang
+   login 645; scroll HANYA di body, header (judul + ✕) tetap di tempat. */
+#sheetSyarat{position:fixed;inset:0;z-index:646;display:none;}
+#sheetSyarat.open{display:block;}
+#sheetSyarat .syarat-sheet-backdrop{position:absolute;inset:0;background:rgba(43,29,20,.5);}
+#sheetSyarat .license-sheet-panel{display:flex;flex-direction:column;overflow:hidden;}
+#sheetSyarat .syarat-body{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;}
 </style>
 </head>
 <body>
@@ -365,8 +407,8 @@ hr.sep{border:none;border-top:1px solid var(--border);margin:12px 0;}
         </div>
       </div>
       <div class="topbar-right header-actions">
-        <button class="icon-btn" onclick="go('bantuan')" aria-label="Bantuan" title="Bantuan">📖</button>
-        <div class="trial-badge" id="trialChip" role="button" tabindex="0" onclick="openLicenseSheetSafe()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openLicenseSheetSafe();}" aria-label="Status lisensi" title="Status Lisensi"><div class="trial-label-xs">GRATIS</div><div class="trial-value-sm">100 trx</div></div>
+        <button class="icon-btn" data-action="go" data-view="bantuan" aria-label="Bantuan" title="Bantuan">📖</button>
+        <div class="trial-badge" id="trialChip" role="button" tabindex="0" data-action="open-license-sheet" aria-label="Status lisensi" title="Status Lisensi"><div class="trial-label-xs">GRATIS</div><div class="trial-value-sm">100 trx</div></div>
       </div>
     </div>
   </header>
@@ -379,8 +421,8 @@ hr.sep{border:none;border-top:1px solid var(--border);margin:12px 0;}
       <div style="flex:1;min-width:0;">
         <span class="muted" id="quotaBannerText" style="font-size:12.5px;"></span>
       </div>
-      <button class="btn btn-primary btn-sm" onclick="openPurchaseSheetSafe()">Beli Lisensi</button>
-      <button class="quota-x" onclick="dismissQuotaBanner()" aria-label="Tutup">✕</button>
+      <button class="btn btn-primary btn-sm" data-action="open-purchase-sheet-safe">Beli Lisensi</button>
+      <button class="quota-x" data-action="dismiss-quota-banner" aria-label="Tutup">✕</button>
     </div>
 
     <!-- DASHBOARD -->
@@ -403,10 +445,10 @@ hr.sep{border:none;border-top:1px solid var(--border);margin:12px 0;}
       <div id="kasCard"></div>
       <div class="section-title">Menu Cepat</div>
       <div class="quick-grid">
-        <div class="quick-btn" onclick="openOrderForm()"><div class="ic">🧺</div><span>Order Baru</span></div>
-        <div class="quick-btn" onclick="go('antrian')"><div class="ic">📋</div><span>Antrian</span></div>
-        <div class="quick-btn" onclick="go('layanan')"><div class="ic">🏷️</div><span>Layanan</span></div>
-        <div class="quick-btn" onclick="go('laporan')"><div class="ic">📊</div><span>Laporan</span></div>
+        <div class="quick-btn" data-action="open-order-form"><div class="ic">🧺</div><span>Order Baru</span></div>
+        <div class="quick-btn" data-action="go" data-view="antrian"><div class="ic">📋</div><span>Antrian</span></div>
+        <div class="quick-btn" data-action="go" data-view="layanan"><div class="ic">🏷️</div><span>Layanan</span></div>
+        <div class="quick-btn" data-action="go" data-view="laporan"><div class="ic">📊</div><span>Laporan</span></div>
       </div>
 
       <div class="section-title">Siap Diambil / Perlu Perhatian</div>
@@ -418,12 +460,13 @@ hr.sep{border:none;border-top:1px solid var(--border);margin:12px 0;}
 
     <!-- ORDER BARU (KASIR) -->
     <section class="view" id="view-kasir">
-      <div class="search-box"><span>🔎</span><input type="text" id="posSearch" placeholder="Cari layanan / produk..." oninput="renderPosProducts()"></div>
+      <div class="search-box"><span>🔎</span><input type="text" id="posSearch" placeholder="Cari layanan / produk..." data-action="pos-search"></div>
       <div class="tabs" id="posTabs">
-        <div class="tab active" data-cat="all" onclick="setPosCat('all')">Semua</div>
-        <div class="tab" data-cat="layanan" onclick="setPosCat('layanan')">Layanan Cuci</div>
-        <div class="tab" data-cat="produk" onclick="setPosCat('produk')">Produk Eceran</div>
+        <div class="tab active" data-cat="all" data-action="set-pos-cat" data-cat="all">Semua</div>
+        <div class="tab" data-cat="layanan" data-action="set-pos-cat" data-cat="layanan">Layanan Cuci</div>
+        <div class="tab" data-cat="produk" data-action="set-pos-cat" data-cat="produk">Produk Eceran</div>
       </div>
+      <div id="heldBar" style="margin-bottom:12px;"></div>
       <div id="posProductGrid" class="stat-grid" style="grid-template-columns:1fr 1fr;"></div>
       <div style="height:90px;"></div>
     </section>
@@ -431,9 +474,9 @@ hr.sep{border:none;border-top:1px solid var(--border);margin:12px 0;}
     <!-- ANTRIAN -->
     <section class="view" id="view-antrian">
       <div class="tabs">
-        <div class="tab active" data-s="aktif" onclick="setOrderTab('aktif')">Aktif</div>
-        <div class="tab" data-s="selesai" onclick="setOrderTab('selesai')">Selesai</div>
-        <div class="tab" data-s="semua" onclick="setOrderTab('semua')">Semua</div>
+        <div class="tab active" data-s="aktif" data-action="set-order-tab" data-s="aktif">Aktif</div>
+        <div class="tab" data-s="selesai" data-action="set-order-tab" data-s="selesai">Selesai</div>
+        <div class="tab" data-s="semua" data-action="set-order-tab" data-s="semua">Semua</div>
       </div>
       <div class="card" id="orderListWrap"></div>
     </section>
@@ -443,11 +486,11 @@ hr.sep{border:none;border-top:1px solid var(--border);margin:12px 0;}
 
     <!-- LAYANAN & STOK -->
     <section class="view" id="view-layanan">
-      <div class="search-box"><span>🔎</span><input type="text" id="produkSearch" placeholder="Cari layanan / produk..." oninput="renderProdukList()"></div>
+      <div class="search-box"><span>🔎</span><input type="text" id="produkSearch" placeholder="Cari layanan / produk..." data-action="produk-search"></div>
       <div class="tabs">
-        <div class="tab active" data-pc="all" onclick="setProdukCat('all')">Semua</div>
-        <div class="tab" data-pc="layanan" onclick="setProdukCat('layanan')">Layanan Cuci</div>
-        <div class="tab" data-pc="produk" onclick="setProdukCat('produk')">Produk Eceran</div>
+        <div class="tab active" data-pc="all" data-action="set-produk-cat" data-pc="all">Semua</div>
+        <div class="tab" data-pc="layanan" data-action="set-produk-cat" data-pc="layanan">Layanan Cuci</div>
+        <div class="tab" data-pc="produk" data-action="set-produk-cat" data-pc="produk">Produk Eceran</div>
       </div>
       <div class="card" id="produkListWrap"></div>
     </section>
@@ -459,7 +502,7 @@ hr.sep{border:none;border-top:1px solid var(--border);margin:12px 0;}
 
     <!-- PELANGGAN -->
     <section class="view" id="view-pelanggan">
-      <div class="search-box"><span>🔎</span><input type="text" id="pelangganSearch" placeholder="Cari pelanggan..." oninput="renderPelangganList()"></div>
+      <div class="search-box"><span>🔎</span><input type="text" id="pelangganSearch" placeholder="Cari pelanggan..." data-action="pelanggan-search"></div>
       <div class="card" id="pelangganListWrap"></div>
     </section>
 
@@ -471,10 +514,10 @@ hr.sep{border:none;border-top:1px solid var(--border);margin:12px 0;}
     <!-- LAPORAN -->
     <section class="view" id="view-laporan">
       <div class="tabs">
-        <div class="tab active" data-r="harian" onclick="setLaporanPeriod('harian')">Harian</div>
-        <div class="tab" data-r="mingguan" onclick="setLaporanPeriod('mingguan')">Mingguan</div>
-        <div class="tab" data-r="bulanan" onclick="setLaporanPeriod('bulanan')">Bulanan</div>
-        <div class="tab" data-r="custom" onclick="setLaporanPeriod('custom')">Custom</div>
+        <div class="tab active" data-r="harian" data-action="set-laporan-period" data-p="harian">Harian</div>
+        <div class="tab" data-r="mingguan" data-action="set-laporan-period" data-p="mingguan">Mingguan</div>
+        <div class="tab" data-r="bulanan" data-action="set-laporan-period" data-p="bulanan">Bulanan</div>
+        <div class="tab" data-r="custom" data-action="set-laporan-period" data-p="custom">Custom</div>
       </div>
       <div class="date-nav" id="lapDateNav"></div>
       <div class="stat-grid">
@@ -486,6 +529,7 @@ hr.sep{border:none;border-top:1px solid var(--border);margin:12px 0;}
         <div class="stat-card red"><div class="lbl">🛒 Pembelian</div><div class="val" id="lapBeli">Rp0</div></div>
         <div class="stat-card red"><div class="lbl">⏳ Piutang (semua)</div><div class="val" id="lapPiutang">Rp0</div></div>
         <div class="stat-card blue"><div class="lbl">📊 Margin Kotor</div><div class="val" id="lapMargin">0%</div></div>
+        <div class="stat-card green"><div class="lbl">💵 Kas Masuk (Diterima)</div><div class="val" id="lapKasMasuk">Rp0</div><div class="muted" id="lapKasMasukDet" style="font-size:11px;margin-top:2px;"></div></div>
       </div>
       <div id="lapChartWrap"></div>
       <div class="section-title">Order dalam Rentang</div>
@@ -494,14 +538,16 @@ hr.sep{border:none;border-top:1px solid var(--border);margin:12px 0;}
       <div class="card" id="lapTopLayanan"></div>
       <div class="section-title">Stok Menipis</div>
       <div class="card" id="lapStokTipis"></div>
+      <div class="section-title">Piutang Aging</div>
+      <div class="card" id="lapAging"></div>
     </section>
 
     <!-- PENGATURAN -->
     <section class="view" id="view-bantuan">
       <div class="bantuan-tabs" role="tablist" aria-label="Bagian bantuan">
-        <button type="button" class="bantuan-tab active" id="btTabTutorial" role="tab" aria-selected="true" onclick="bantuanTab('tutorial')">📖 Tutorial</button>
-        <button type="button" class="bantuan-tab" id="btTabVideo" role="tab" aria-selected="false" onclick="bantuanTab('video')">🎬 Video</button>
-        <button type="button" class="bantuan-tab" id="btTabTc" role="tab" aria-selected="false" onclick="bantuanTab('tc')">📜 S &amp; K</button>
+        <button type="button" class="bantuan-tab active" id="btTabTutorial" role="tab" aria-selected="true" data-action="bantuan-tab" data-tab="tutorial">📖 Tutorial</button>
+        <button type="button" class="bantuan-tab" id="btTabVideo" role="tab" aria-selected="false" data-action="bantuan-tab" data-tab="video">🎬 Video</button>
+        <button type="button" class="bantuan-tab" id="btTabTc" role="tab" aria-selected="false" data-action="bantuan-tab" data-tab="tc">📜 S &amp; K</button>
       </div>
 
       <div id="btPanelTutorial">
@@ -527,20 +573,16 @@ hr.sep{border:none;border-top:1px solid var(--border);margin:12px 0;}
       <div id="btPanelTc" style="display:none">
         <div class="card">
           <div class="card-title">📜 Syarat &amp; Ketentuan</div>
-          <div class="muted" style="font-size:12px;line-height:1.65;">
-            <p><b>1. Penggunaan.</b> Aplikasi Kasir Solo - Laundry disediakan oleh PT Mesin Kasir Solo untuk membantu operasional usaha laundry Anda.</p>
-            <p><b>2. Data Anda.</b> Semua data usaha tersimpan di perangkat ini (offline). Jaga perangkat Anda dan lakukan Backup rutin dari menu Pengaturan.</p>
-            <p><b>3. Gratis &amp; Lisensi.</b> Masa gratis memberi 100 transaksi per bulan. Untuk pemakaian tanpa batas kuota, beli lisensi langsung dari aplikasi (QRIS/transfer) — diverifikasi admin PT Mesin Kasir Solo.</p>
-            <p><b>4. Larangan.</b> Dilarang menjual, menyebarkan, atau membongkar aplikasi tanpa izin tertulis dari PT Mesin Kasir Solo.</p>
-            <p><b>5. Dukungan.</b> Bantuan teknis via WhatsApp 08816566935.</p>
-          </div>
-          <div id="tcAcceptRow" style="margin-top:10px;">
-            <button class="btn btn-primary btn-sm" style="width:100%;" onclick="acceptTC()">✓ Saya Setuju</button>
-          </div>
+          <p class="muted" style="font-size:12.5px;line-height:1.6;margin:0 0 12px;">Syarat &amp; Ketentuan layanan kini dibuka sebagai lembar bawah (bottom-sheet) supaya bisa dibaca dari mana saja — termasuk dari formulir daftar akun.</p>
+          <button class="btn btn-primary" style="width:100%;" data-action="buka-syarat">📜 Lihat Syarat &amp; Ketentuan</button>
         </div>
       </div>
     </section>
     <section class="view" id="view-settings">
+      <div class="card">
+        <div class="card-title">🔐 Akun &amp; Peran</div>
+        <div id="akunCard"><p class="s-desc">Memuat status akun…</p></div>
+      </div>
       <div class="card">
         <div class="card-title">👤 Profil Usaha</div>
         <p class="muted" style="font-size:12px;line-height:1.5;margin:0 0 14px;">Lengkapi semua data di bawah, lalu tekan <b>Simpan Profil</b>. Identitas perangkat baru dikirim ke server hanya setelah tombol ini ditekan.</p>
@@ -560,7 +602,7 @@ hr.sep{border:none;border-top:1px solid var(--border);margin:12px 0;}
         <select class="form-input" id="profileDesa" disabled><option value="">Pilih Desa / Kelurahan</option></select>
         <label class="form-label" style="margin-top:12px;">Detail Alamat <span class="kreq">*</span></label>
         <textarea class="form-input" id="profileAlamat" rows="3" placeholder="Contoh: Jl. Merdeka No. 10"></textarea>
-        <button class="btn btn-primary" style="width:100%;margin-top:16px;" onclick="saveProfileForm()">💾 Simpan Profil</button>
+        <button class="btn btn-primary" style="width:100%;margin-top:16px;" data-action="save-profile-form">💾 Simpan Profil</button>
         <div class="muted" style="font-size:11px;line-height:1.45;margin-top:9px;">Data disimpan lokal terlebih dahulu. Sinkronisasi cloud berjalan setelah profil lengkap dan tombol Simpan Profil ditekan.</div>
       </div>
 
@@ -569,77 +611,77 @@ hr.sep{border:none;border-top:1px solid var(--border);margin:12px 0;}
         <div class="setting-item">
           <div class="setting-icon kbg-green">💵</div>
           <div class="setting-info"><div class="s-title">Tunai</div><div class="s-desc">Uang diterima langsung saat order</div></div>
-          <label class="toggle-switch"><input type="checkbox" id="payOptTunai" onchange="savePayOptions()" checked><span class="toggle-slider"></span></label>
+          <label class="toggle-switch"><input type="checkbox" id="payOptTunai" data-action="save-pay-options" checked><span class="toggle-slider"></span></label>
         </div>
         <div class="setting-item">
           <div class="setting-icon kbg-blue">📱</div>
           <div class="setting-info"><div class="s-title">QRIS</div><div class="s-desc">Pembeli scan → bayar saat ambil</div></div>
-          <label class="toggle-switch"><input type="checkbox" id="payOptQris" onchange="savePayOptions()" checked><span class="toggle-slider"></span></label>
+          <label class="toggle-switch"><input type="checkbox" id="payOptQris" data-action="save-pay-options" checked><span class="toggle-slider"></span></label>
         </div>
         <div class="setting-item">
           <div class="setting-icon kbg-orange">🏦</div>
           <div class="setting-info"><div class="s-title">Transfer</div><div class="s-desc">Pembeli transfer bank</div></div>
-          <label class="toggle-switch"><input type="checkbox" id="payOptTransfer" onchange="savePayOptions()" checked><span class="toggle-slider"></span></label>
+          <label class="toggle-switch"><input type="checkbox" id="payOptTransfer" data-action="save-pay-options" checked><span class="toggle-slider"></span></label>
         </div>
         <div class="setting-item">
           <div class="setting-icon kbg-green">💰</div>
           <div class="setting-info"><div class="s-title">Buka / Tutup Kas</div><div class="s-desc" id="fiturKasDesc">Laci punya modal awal; order diblok kalau kas belum dibuka</div></div>
-          <label class="toggle-switch"><input type="checkbox" id="fiturKasToggle" onchange="saveFiturKas()" checked><span class="toggle-slider"></span></label>
+          <label class="toggle-switch"><input type="checkbox" id="fiturKasToggle" data-action="save-fitur-kas" checked><span class="toggle-slider"></span></label>
         </div>
       </div>
 
       <div class="card">
         <div class="card-title">📱 Perangkat</div>
-        <div class="setting-item" onclick="window.LDPrinter&&LDPrinter.connect()">
+        <div class="setting-item" data-action="printer-connect">
           <div class="setting-icon kbg-blue">📡</div>
           <div class="setting-info"><div class="s-title">Hubungkan Printer</div><div class="s-desc" id="ldPrinterStatus">Belum terhubung</div></div>
           <div class="setting-arrow">›</div>
         </div>
-        <div class="setting-item" onclick="window.LDPrinter&&LDPrinter.test()">
+        <div class="setting-item" data-action="printer-test">
           <div class="setting-icon kbg-green">📄</div>
           <div class="setting-info"><div class="s-title">Cetak Tes</div><div class="s-desc">Cek apakah printer berfungsi</div></div>
           <div class="setting-arrow">›</div>
         </div>
-        <div class="setting-item" onclick="window.LDPrinter&&LDPrinter.disconnect()">
+        <div class="setting-item" data-action="printer-disconnect">
           <div class="setting-icon kbg-red">❌</div>
           <div class="setting-info"><div class="s-title">Putuskan Printer</div><div class="s-desc">Lepas koneksi Bluetooth</div></div>
           <div class="setting-arrow">›</div>
         </div>
-        <div class="setting-item" id="pwaInstallRow" onclick="installPwa()">
+        <div class="setting-item" id="pwaInstallRow" data-action="install-pwa">
           <div class="setting-icon kbg-green">📲</div>
           <div class="setting-info"><div class="s-title" id="pwaInstallTitle">Pasang Aplikasi</div><div class="s-desc" id="pwaInstallDesc">Buka kayak app native di HP</div></div>
           <div class="setting-arrow">›</div>
         </div>
-        <div class="setting-item" onclick="runDiagnosa()">
-          <div class="setting-icon kbg-orange">🩺</div>
-          <div class="setting-info"><div class="s-title">Diagnosa</div><div class="s-desc">Cek koneksi &amp; penyimpanan, hasil bisa dikirim ke admin</div></div>
-          <div class="setting-arrow">›</div>
-        </div>
       </div>
-      <div class="card">
+      <div class="card" data-role="manajer">
         <div class="card-title">💾 Data &amp; Cadangan</div>
-        <div class="setting-item" onclick="backupData()">
+        <div class="setting-item" data-action="backup-data">
           <div class="setting-icon kbg-green">💾</div>
           <div class="setting-info"><div class="s-title">Simpan Cadangan</div><div class="s-desc">Simpan layanan, order &amp; data usaha ke file HP</div></div>
           <div class="setting-arrow">›</div>
         </div>
-        <div class="setting-item" onclick="document.getElementById('restoreFile').click()">
+        <div class="setting-item" data-action="restore-file-click">
           <div class="setting-icon kbg-blue">📂</div>
           <div class="setting-info"><div class="s-title">Pulihkan Data</div><div class="s-desc">Pulihkan dari file cadangan — konfirmasi dulu sebelum mengganti</div></div>
           <div class="setting-arrow">›</div>
-          <input type="file" id="restoreFile" accept=".json" style="display:none;" onchange="restoreData(event)">
+          <input type="file" id="restoreFile" accept=".json" style="display:none;" data-action="restore-data">
         </div>
-        <div class="setting-item" onclick="cloudSaveBackup()">
+        <div class="setting-item" data-action="cloud-save-backup">
           <div class="setting-icon kbg-green">☁️</div>
-          <div class="setting-info"><div class="s-title">Cadangan Cloud</div><div class="s-desc">Simpan data usaha ke server · 🔒 khusus lisensi aktif</div></div>
+          <div class="setting-info"><div class="s-title">Cadangan Cloud</div><div class="s-desc">Simpan data usaha ke server · 10 versi terakhir · 🔒 khusus lisensi aktif</div></div>
           <div class="setting-arrow">›</div>
         </div>
-        <div class="setting-item" onclick="cloudRestoreLatest()">
+        <div class="setting-item" data-action="cloud-restore-latest">
           <div class="setting-icon kbg-blue">☁️</div>
           <div class="setting-info"><div class="s-title">Pulihkan Cloud</div><div class="s-desc">Ambil cadangan terakhir dari server · 🔒 khusus lisensi aktif</div></div>
           <div class="setting-arrow">›</div>
         </div>
-        <div class="setting-item" onclick="confirmClearAll()">
+        <div class="setting-item" data-action="run-diagnosa">
+          <div class="setting-icon kbg-orange">🩺</div>
+          <div class="setting-info"><div class="s-title">Diagnosa Sinkronisasi</div><div class="s-desc">Cek koneksi &amp; penyimpanan (13 langkah), hasil bisa dikirim ke admin</div></div>
+          <div class="setting-arrow">›</div>
+        </div>
+        <div class="setting-item" data-action="confirm-clear-all">
           <div class="setting-icon kbg-red">🗑️</div>
           <div class="setting-info"><div class="s-title">Hapus Semua Data</div><div class="s-desc">Hati-hati! Data tidak bisa kembali</div></div>
           <div class="setting-arrow">›</div>
@@ -651,7 +693,7 @@ hr.sep{border:none;border-top:1px solid var(--border);margin:12px 0;}
       <div class="card">
         <img src="assets/logo-kasirsolo.png" alt="Logo Kasir Solo" style="width:64px;height:64px;border-radius:50%;display:block;margin:0 auto;object-fit:cover;">
         <div style="font-weight:800;font-size:18px;text-align:center;margin-top:10px;">Kasir Solo - Laundry</div>
-        <button type="button" onclick="openChangelogSheet()" style="display:block;margin:6px auto 10px;background:none;border:none;color:var(--ink-soft);font-size:13px;cursor:pointer;">Versi <span id="aboutVersionLabel">1.0.1</span> · 🕓 riwayat versi ›</button>
+        <button type="button" data-action="open-changelog-sheet" style="display:block;margin:6px auto 10px;background:none;border:none;color:var(--ink-soft);font-size:13px;cursor:pointer;">Versi <span id="aboutVersionLabel">1.0.2</span> · 🕓 riwayat versi ›</button>
         <div class="muted" style="font-size:12px;text-align:center;">PT Mesin Kasir Solo</div>
         <div style="margin-top:8px;display:flex;gap:14px;justify-content:center;flex-wrap:wrap;">
           <a href="https://wa.me/628816566935" style="color:var(--success);font-weight:600;font-size:12px;text-decoration:none;">📱 0881-6566-935</a>
@@ -665,25 +707,25 @@ hr.sep{border:none;border-top:1px solid var(--border);margin:12px 0;}
 
   <!-- BOTTOM NAV — maksimal 5 tombol, aksi utama di tengah (pola rosok) -->
   <nav class="bottom-nav" id="bottomNav">
-    <button class="nav-item active" data-view="dashboard" onclick="go('dashboard')"><span class="ic">🏠</span>Beranda</button>
-    <button class="nav-item" data-view="antrian" onclick="go('antrian')"><span class="ic">📋</span>Antrian</button>
-    <button class="nav-item" onclick="openOrderForm()"><span class="fab-wrap"><span>+</span></span>Order</button>
-    <button class="nav-item" data-view="laporan" onclick="go('laporan')"><span class="ic">📊</span>Laporan</button>
-    <button class="nav-item" data-view="more" onclick="openMoreSheet()"><span class="ic">☰</span>Lainnya</button>
+    <button class="nav-item active" data-view="dashboard" data-action="go"><span class="ic">🏠</span>Beranda</button>
+    <button class="nav-item" data-view="antrian" data-action="go"><span class="ic">📋</span>Antrian</button>
+    <button class="nav-item" data-action="open-order-form"><span class="fab-wrap"><span>+</span></span>Order</button>
+    <button class="nav-item" data-view="laporan" data-role="manajer" data-action="go"><span class="ic">📊</span>Laporan</button>
+    <button class="nav-item" data-view="more" data-action="open-more-sheet"><span class="ic">☰</span>Lainnya</button>
   </nav>
 
   <!-- MORE SHEET -->
-  <div class="sheet-backdrop" id="moreBackdrop" onclick="closeMoreSheet()"></div>
+  <div class="sheet-backdrop" id="moreBackdrop"></div>
   <div class="sheet" id="moreSheet">
     <div class="sheet-handle"></div>
     <h2>Menu Lainnya</h2>
     <div class="sheet-grid">
-      <div class="sheet-item" onclick="closeMoreSheet();go('layanan')"><div class="ic" style="background:var(--c-kiloan-bg);color:var(--c-kiloan);">🏷️</div><span>Layanan &amp; Stok</span></div>
-      <div class="sheet-item" onclick="closeMoreSheet();go('pembelian')"><div class="ic" style="background:var(--c-satuan-bg);color:var(--c-satuan);">🚚</div><span>Pembelian</span></div>
-      <div class="sheet-item" onclick="closeMoreSheet();go('pelanggan')"><div class="ic" style="background:var(--c-stok-bg);color:var(--c-stok);">🧑‍🤝‍🧑</div><span>Pelanggan</span></div>
-      <div class="sheet-item" onclick="closeMoreSheet();go('supplier')"><div class="ic" style="background:var(--info-bg);color:var(--info);">🏭</div><span>Supplier</span></div>
-      <div class="sheet-item" onclick="closeMoreSheet();go('laporan')"><div class="ic" style="background:var(--success-bg);color:var(--success);">📊</div><span>Laporan</span></div>
-      <div class="sheet-item" onclick="closeMoreSheet();go('settings')"><div class="ic" style="background:var(--warning-bg);color:var(--warning);">⚙️</div><span>Pengaturan</span></div>
+      <div class="sheet-item" data-action="go" data-view="layanan"><div class="ic" style="background:var(--c-kiloan-bg);color:var(--c-kiloan);">🏷️</div><span>Layanan &amp; Stok</span></div>
+      <div class="sheet-item" data-action="go" data-view="pembelian"><div class="ic" style="background:var(--c-satuan-bg);color:var(--c-satuan);">🚚</div><span>Pembelian</span></div>
+      <div class="sheet-item" data-action="go" data-view="pelanggan"><div class="ic" style="background:var(--c-stok-bg);color:var(--c-stok);">🧑‍🤝‍🧑</div><span>Pelanggan</span></div>
+      <div class="sheet-item" data-action="go" data-view="supplier"><div class="ic" style="background:var(--info-bg);color:var(--info);">🏭</div><span>Supplier</span></div>
+      <div class="sheet-item" data-role="manajer" data-action="go" data-view="laporan"><div class="ic" style="background:var(--success-bg);color:var(--success);">📊</div><span>Laporan</span></div>
+      <div class="sheet-item" data-action="go" data-view="settings"><div class="ic" style="background:var(--warning-bg);color:var(--warning);">⚙️</div><span>Pengaturan</span></div>
     </div>
   </div>
 
@@ -695,7 +737,7 @@ hr.sep{border:none;border-top:1px solid var(--border);margin:12px 0;}
       <h2>🔐 Status Lisensi</h2>
       <div id="licenseSheetBody"></div>
       <hr class="sep">
-      <button class="btn btn-secondary" onclick="contactWA()">💬 Bantuan via WhatsApp</button>
+      <button class="btn btn-secondary" data-action="contact-wa">💬 Bantuan via WhatsApp</button>
     </div>
   </div>
 
@@ -709,6 +751,26 @@ hr.sep{border:none;border-top:1px solid var(--border);margin:12px 0;}
     </div>
   </div>
 
+  <!-- SHEET SYARAT & KETENTUAN (Item 5a — pola kaki5 #sheetSyarat, z 646 di
+       atas gerbang login 645; scroll hanya di body, header tetap di tempat). -->
+  <div class="license-sheet" id="sheetSyarat">
+    <div class="syarat-sheet-backdrop"></div>
+    <div class="license-sheet-panel">
+      <div class="sheet-handle"></div>
+      <div class="modal-head" style="flex-shrink:0;"><h2>📜 Syarat &amp; Ketentuan</h2><button class="modal-close" data-action="close-sheet-syarat" type="button">✕</button></div>
+      <div class="syarat-body muted" style="font-size:12px;line-height:1.65;">
+        <p><b>1. Penggunaan.</b> Aplikasi Kasir Solo - Laundry disediakan oleh PT Mesin Kasir Solo untuk membantu operasional usaha laundry Anda.</p>
+        <p><b>2. Data Anda.</b> Semua data usaha tersimpan di perangkat ini (offline). Jaga perangkat Anda dan lakukan Backup rutin dari menu Pengaturan.</p>
+        <p><b>3. Gratis &amp; Lisensi.</b> Masa gratis memberi 100 transaksi per bulan. Untuk pemakaian tanpa batas kuota, beli lisensi langsung dari aplikasi (QRIS/transfer) — diverifikasi admin PT Mesin Kasir Solo.</p>
+        <p><b>4. Larangan.</b> Dilarang menjual, menyebarkan, atau membongkar aplikasi tanpa izin tertulis dari PT Mesin Kasir Solo.</p>
+        <p><b>5. Dukungan.</b> Bantuan teknis via WhatsApp 08816566935.</p>
+      </div>
+      <div id="tcAcceptRowSheet" style="margin-top:12px;flex-shrink:0;">
+        <button class="btn btn-primary btn-sm" style="width:100%;" data-action="accept-tc">✓ Saya Setuju</button>
+      </div>
+    </div>
+  </div>
+
   <!-- LOCK OVERLAY (lisensi dicabut / perlu tindakan — modul kaki5) -->
   <div class="license-modal" id="lockOverlay">
     <div class="card license-lock-card" style="max-width:400px;width:100%;text-align:center;">
@@ -718,8 +780,94 @@ hr.sep{border:none;border-top:1px solid var(--border);margin:12px 0;}
     <div class="card" id="lockRevokedPage" style="display:none;max-width:400px;width:100%;text-align:center;padding:26px 22px;"></div>
   </div>
 
+  <!-- MODAL AKUN KASOL (Item 1 — gerbang login layer pertama + kartu akun).
+       Kelas akun-lock-overlay: latar brand OPAK, z 645 (di atas bottom-nav /
+       modal / sheet, di bawah toast 650 & updateOverlay 800). Selama gerbang
+       aktif, id ini terdaftar di HARD_GATE_OVERLAYS (js/modal.js) sehingga
+       closeModal() menolak menutupnya; tombol Batal disembunyikan. -->
+  <div class="license-modal akun-lock-overlay" id="akunModal" role="dialog" aria-modal="true" aria-labelledby="akunModalTitle">
+    <div class="card">
+      <div class="akun-brand">
+        <div class="akun-brand-logo"><img src="assets/logo-kasirsolo.png" alt="Logo Kasir Solo"></div>
+        <div class="akun-brand-name" id="akunModalTitle">Gunakan Akun Kasol</div>
+        <div class="akun-brand-sub">Satu akun untuk semua aplikasi Kasol</div>
+      </div>
+      <div class="akun-tabs" role="tablist" aria-label="Pilih masuk atau daftar">
+        <button type="button" class="akun-tab active" id="akunTabMasuk" data-action="akun-tab" data-mode="masuk" role="tab" aria-selected="true">Masuk</button>
+        <button type="button" class="akun-tab" id="akunTabDaftar" data-action="akun-tab" data-mode="daftar" role="tab" aria-selected="false">Daftar</button>
+      </div>
+      <div id="akunFormMasuk">
+        <label for="akunWa">Nomor WhatsApp</label>
+        <input type="tel" id="akunWa" placeholder="0812-3456-7890" inputmode="tel" autocomplete="username">
+        <label for="akunPin">PIN (min. 6 digit)</label>
+        <input type="password" id="akunPin" placeholder="••••••" inputmode="numeric" autocomplete="current-password">
+        <div class="btn-row" style="margin-top:16px;">
+          <button class="btn btn-secondary" type="button" id="akunCancel" data-action="close-akun-modal">Batal</button>
+          <button class="btn btn-primary" type="button" id="akunLoginBtn" data-action="akun-login">Masuk</button>
+        </div>
+      </div>
+      <div id="akunFormDaftar" hidden>
+        <label for="akunDaftarNama">Nama lengkap</label>
+        <input type="text" id="akunDaftarNama" placeholder="Contoh: Budi Santoso" autocomplete="name">
+        <label for="akunDaftarWa">Nomor WhatsApp</label>
+        <input type="tel" id="akunDaftarWa" placeholder="0812-3456-7890" inputmode="tel" autocomplete="username">
+        <div class="field-row">
+          <div>
+            <label for="akunDaftarPin">Buat PIN</label>
+            <input type="password" id="akunDaftarPin" placeholder="min. 6 digit" inputmode="numeric" autocomplete="new-password" maxlength="12">
+          </div>
+          <div>
+            <label for="akunDaftarPin2">Ulangi PIN</label>
+            <input type="password" id="akunDaftarPin2" placeholder="ulangi" inputmode="numeric" autocomplete="new-password" maxlength="12">
+          </div>
+        </div>
+        <p class="s-desc akun-note" style="margin-top:10px;">PIN hanya kamu yang tahu — dipakai untuk masuk di aplikasi Kasol mana pun.</p>
+        <div class="btn-row" style="margin-top:12px;">
+          <button class="btn btn-primary" type="button" id="akunDaftarBtn" data-action="akun-daftar">Buat Akun</button>
+        </div>
+        <p class="s-desc akun-note" style="margin-top:10px;">Dengan membuat akun, kamu menyetujui <button type="button" data-action="buka-syarat" style="background:none;border:none;padding:0;color:var(--brand-orange-dark);font-weight:700;font-size:12px;cursor:pointer;text-decoration:underline;">Syarat &amp; Ketentuan</button> layanan Kasir Solo.</p>
+      </div>
+      <div id="akunFormPilihOutlet" hidden>
+        <p class="s-desc akun-note" style="margin:0 0 12px;">Akun ini aktif di beberapa toko. Pilih toko yang mau dibuka:</p>
+        <div id="akunOutletList" class="akun-outlet-list"></div>
+      </div>
+      <div id="akunMsg" class="s-desc akun-msg" role="status" aria-live="polite"></div>
+    </div>
+  </div>
+
+  <!-- MODAL KELOLA PEGAWAI (Item 1 — owner-only) -->
+  <div class="license-modal" id="staffModal" role="dialog" aria-modal="true" aria-labelledby="staffModalTitle">
+    <div class="card">
+      <div class="modal-head"><h2 id="staffModalTitle">👥 Kelola Pegawai</h2><button class="modal-close" data-action="close-staff-modal" type="button">✕</button></div>
+      <div class="akun-tabs" role="tablist" aria-label="Pilih daftar atau tambah pegawai">
+        <button type="button" class="akun-tab active" id="staffTabDaftar" data-action="staff-tab" data-tab="daftar" role="tab" aria-selected="true">👥 Daftar Pegawai</button>
+        <button type="button" class="akun-tab" id="staffTabTambah" data-action="staff-tab" data-tab="tambah" role="tab" aria-selected="false">➕ Tambah Pegawai</button>
+      </div>
+      <div id="staffPanelDaftar" role="tabpanel" aria-labelledby="staffTabDaftar">
+        <div id="staffQuota" class="s-desc" style="margin:0 0 8px;"></div>
+        <div id="staffList"></div>
+      </div>
+      <div id="staffPanelTambah" role="tabpanel" aria-labelledby="staffTabTambah" hidden>
+        <label for="staffWa">Nomor WhatsApp pegawai</label>
+        <input type="tel" id="staffWa" placeholder="Contoh: 0812-3456-7890" inputmode="tel" autocomplete="off">
+        <label for="staffNama">Nama (opsional)</label>
+        <input type="text" id="staffNama" placeholder="Contoh: Budi" autocomplete="off">
+        <label for="staffRole">Peran</label>
+        <select id="staffRole">
+          <option value="kasir">Kasir — jualan &amp; kas</option>
+          <option value="manajer">Manajer — jualan, laporan</option>
+          <option value="owner">Pemilik — akses penuh</option>
+        </select>
+        <div id="staffMsg" class="s-desc" role="status" aria-live="polite" style="min-height:16px;white-space:normal;"></div>
+        <div style="margin-top:12px;">
+          <button class="btn btn-primary" type="button" id="staffAddBtn" data-action="tambah-staff">Tambah</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- GENERIC MODAL -->
-  <div class="modal-backdrop" id="modalBackdrop" onclick="if(event.target===this)closeModal()">
+  <div class="modal-backdrop" id="modalBackdrop">
     <div class="modal" id="modalBox"></div>
   </div>
 
@@ -729,7 +877,7 @@ hr.sep{border:none;border-top:1px solid var(--border);margin:12px 0;}
       <div style="font-size:40px;line-height:1;margin-bottom:8px;">🏪</div>
       <h2 style="margin:0 0 6px;">Lengkapi Profil Usaha</h2>
       <p class="muted" style="margin:0 0 14px;font-size:12.5px;line-height:1.5;">Isi nama, WhatsApp, dan alamat di halaman <b>Pengaturan</b> supaya data cloud perangkat ini rapi dan identitasmu aman.</p>
-      <button class="btn btn-primary" onclick="go('settings')">⚙️ Lengkapi di Pengaturan</button>
+      <button class="btn btn-primary" data-action="go" data-view="settings">⚙️ Lengkapi di Pengaturan</button>
     </div>
   </div>
 
@@ -745,12 +893,20 @@ hr.sep{border:none;border-top:1px solid var(--border);margin:12px 0;}
   <div class="toast" id="toast"></div>
 </div>
 
+<script src="dexie.min.js"></script>
+<!-- Dexie (Item 2, 2026-12-06): file vendor `dexie.min.js` BELUM ditempatkan
+     pemilik (salin kaki5/dexie.min.js → laundry/dexie.min.js). Selama file
+     belum ada, tag ini 404 dan aplikasi tetap jalan penuh di localStorage
+     (fallback aman di js/db.js); setelah ditempatkan, Dexie aktif. -->
 <script src="js/supabase.min.js"></script>
 <script src="js/supabase-config.js"></script>
 <script>
 /* =========================================================
    KASIR SOLO — LAUNDRY
-   Single-file offline app. Data disimpan di localStorage.
+   Single-file offline app. Data bisnis di cache in-memory + localStorage
+   (ksldry_db_v2); Dexie/IndexedDB (js/db.js, Item 2) mencerminkan data
+   yang sama secara async bila vendor dexie.min.js tersedia — selama
+   belum tersedia, localStorage tetap satu-satunya penyimpanan.
    ========================================================= */
 const DB_KEY = 'ksldry_db_v2';
 const DB_KEY_LEGACY = 'ksldry_db_v1';
@@ -826,7 +982,13 @@ function migrateLegacyDB(d){
   base.license = Object.assign(defaultLicense(), { status:'free', firstSeen, txMonth:monthLocal(), txCount:0 });
   return base;
 }
-function saveDB(){ localStorage.setItem(DB_KEY, JSON.stringify(DB)); }
+function saveDB(){
+  localStorage.setItem(DB_KEY, JSON.stringify(DB));
+  /* Dexie (Item 2, 2026-12-06): cermin async ke IndexedDB bila vendor
+     tersedia — fire-and-forget via hook js/db.js; gagal/tidak ada =
+     data tetap aman di localStorage, app tidak boleh gagal di sini. */
+  try { if (typeof window._ksrDexieFlush === 'function') window._ksrDexieFlush(DB); } catch (_){}
+}
 
 /* ---------- SEED DATA (contoh awal, hanya jika kosong) ---------- */
 function seedIfEmpty(){
@@ -891,7 +1053,7 @@ function renderPlatformCarousel(){
       <div class="plat-title">${escapeHtml(m.title)}</div>
       <div class="plat-body">${escapeHtml(m.body)}</div>
     </div>`).join('');
-  const dots = msgs.map((_, i) => `<button class="plat-dot${i===0?' active':''}" onclick="platGoTo(${i})" aria-label="Banner ${i+1}"></button>`).join('');
+  const dots = msgs.map((_, i) => `<button class="plat-dot${i===0?' active':''}" data-action="plat-goto" data-i="${i}" aria-label="Banner ${i+1}"></button>`).join('');
   el.innerHTML = `<div class="plat-carousel" id="platCarouselRoot"><div class="plat-carousel-track" id="platTrack">${slides}</div><div class="plat-carousel-dots">${dots}</div></div>`;
   platSlide = 0; platSetSlide(0); platStartAuto();
   let touchStartX = 0;
@@ -913,8 +1075,22 @@ const VIEW_TITLES = {
   layanan:'Layanan & Stok', pembelian:'Pembelian', pelanggan:'Pelanggan', supplier:'Supplier',
   laporan:'Laporan', settings:'Pengaturan', bantuan:'Bantuan'
 };
+/* Item 1 — guard peran (best-effort, tanpa dispatcher; penegakan penuh di
+   dispatcher data-action = ITEM 5). Modul akun belum termuat → fail-open
+   (perilaku lama) supaya boot tidak terkunci; setelah login, peran null/kasir
+   ditolak di titik aksi sensitif. */
+function _ksrPeranOk(tier){
+  try {
+    const a = window._ksr_akun;
+    if (!a || typeof a.boleh !== 'function') return true;
+    return !!a.boleh(tier);
+  } catch (_){ return true; }
+}
 let navStack = ['dashboard'];
 function go(view){
+  /* Item 1: nav Laporan khusus manajer ke atas (kasir disembunyikan UI-nya;
+     guard ini menahan navigasi langsung / programatik). */
+  if (view === 'laporan' && !_ksrPeranOk('manajer')) { toast('🔒 Laporan khusus manajer & pemilik.'); return; }
   if(navStack[navStack.length-1] !== view) navStack.push(view);
   renderView(view);
 }
@@ -951,6 +1127,10 @@ function renderView(view){
   if(view==='laporan') renderLaporan();
   if(view==='settings'){
     fillSettingsForm();
+    /* Item 1: tiap buka Pengaturan — prefill profil dari akun (hanya kolom
+       kosong), lalu sapu peran + render kartu Akun & Peran. */
+    if (window._ksr_prefillProfilDariAkun) window._ksr_prefillProfilDariAkun().then(changed => { if (changed) fillSettingsForm(); }).catch(()=>{});
+    if (window._ksr_applyRoleUI) { try { window._ksr_applyRoleUI(); } catch (_){} }
     /* P1 paritas kaki5: tiap buka Pengaturan tarik profil cloud dulu
        (non-silent — gagal muncul toast); baris di-refresh oleh pull. */
     if (window._ksr_pullProfile) window._ksr_pullProfile(false);
@@ -968,11 +1148,11 @@ let __confirmCb = null;
 function confirmDialog(title, msg, okLabel, onOk){
   __confirmCb = onOk;
   openModal(`
-    <div class="modal-head"><h2>${escapeHtml(title)}</h2><button class="modal-close" onclick="closeConfirm()">✕</button></div>
+    <div class="modal-head"><h2>${escapeHtml(title)}</h2><button class="modal-close" data-action="close-confirm" type="button">✕</button></div>
     <p class="muted" style="margin:4px 0 0;">${escapeHtml(msg)}</p>
     <div class="btn-row" style="margin-top:16px;">
-      <button class="btn btn-secondary" onclick="closeConfirm()">Batal</button>
-      <button class="btn btn-danger" onclick="runConfirm()">${escapeHtml(okLabel)}</button>
+      <button class="btn btn-secondary" data-action="close-confirm" type="button">Batal</button>
+      <button class="btn btn-danger" data-action="run-confirm" type="button">${escapeHtml(okLabel)}</button>
     </div>`);
 }
 function closeConfirm(){ __confirmCb = null; closeModal(); }
@@ -1225,6 +1405,10 @@ async function ensureSyncedProfile(force){
     stage = 'readback';
     if (!(await serverRowExists(sb, unitId))) throw new Error('baris tidak terbaca setelah tulis (RLS?)');
     writeSyncState({ status:'synced', syncedAt: new Date().toISOString(), verifiedAt: new Date().toISOString(), recentErrors: [] });
+    // Item 1: profil tersimpan → ikat baris app ke akun Kasol yang login
+    // (RPC app_bind_client; tanpa login / bound_other = no-op). Funnel tunggal
+    // sync profil — semua jalur (boot / form / retry) terikat di sini.
+    try { if (window._ksr_bindAkunSesi) window._ksr_bindAkunSesi().catch(()=>{}); } catch (_){}
     return { ok:true };
   } catch(e){
     const message = String((e && e.message) || e);
@@ -1244,6 +1428,10 @@ window.LaundryCore = {
   fillSettingsForm,
   ensureSyncedProfile,
   reportSyncError,
+  /* Item 5(f): keranjang dipegang inline (`let cart`); modul POS (pos.sync.js)
+     membaca/menulis lewat jembatan ini supaya tidak ada duplikat state. */
+  getCart: () => cart,
+  setCart: (c) => { cart = Array.isArray(c) ? c : []; renderCartBar(); },
 };
 
 /* =========================================================
@@ -1304,17 +1492,19 @@ function renderPosProducts(){
   const list = DB.products.filter(p=>{
     const matchCat = posCat==='all' || p.kategori===posCat;
     const matchQ = !q || p.nama.toLowerCase().includes(q);
-    return matchCat && matchQ;
+    const matchAktif = p.aktif !== 0; /* Item 5(d): grid POS hanya menu aktif */
+    return matchCat && matchQ && matchAktif;
   });
   const grid = document.getElementById('posProductGrid');
   grid.innerHTML = list.length ? list.map(p=>`
-    <div class="card" style="margin-bottom:0;padding:12px;cursor:pointer;" onclick="addToCart('${p.id}')">
+    <div class="card" style="margin-bottom:0;padding:12px;cursor:pointer;" data-action="add-to-cart" data-id="${p.id}">
       <div style="font-size:22px;">${catIcon(p)}</div>
       <div style="font-weight:700;font-size:13px;margin-top:6px;line-height:1.3;">${escapeHtml(p.nama)}</div>
       <div class="muted" style="margin-top:4px;">${p.kategori==='layanan' ? (p.tipe==='kiloan'?'per kg':'per pcs') : 'Stok: '+p.stok}</div>
       <div style="font-weight:800;color:var(--brand-orange-dark);margin-top:4px;">${fmtRp(p.hargaJual)}</div>
     </div>`).join('') : `<div class="empty" style="grid-column:1/-1;"><div class="ic">🧺</div><div class="t">Tidak ditemukan</div></div>`;
   renderCartBar();
+  if (window._ksr_pos && typeof window._ksr_pos.renderHeldBar === 'function') window._ksr_pos.renderHeldBar();
 }
 function catIcon(p){ if(p.kategori!=='layanan') return '🧴'; return p.tipe==='kiloan' ? '⚖️' : '👕'; }
 async function addToCart(pid){
@@ -1329,17 +1519,18 @@ async function addToCart(pid){
     line.qty++;
   } else cart.push({pid, qty:1});
   renderCartBar();
+  if (window._ksr_pos) window._ksr_pos.saveCart();
   toast(p.nama+' ditambahkan');
 }
 function openWeightPrompt(pid){
   const p = DB.products.find(x=>x.id===pid);
   const existing = cart.find(c=>c.pid===pid);
   openModal(`
-    <div class="modal-head"><h2>⚖️ ${escapeHtml(p.nama)}</h2><button class="modal-close" onclick="closeModal()">✕</button></div>
+    <div class="modal-head"><h2>⚖️ ${escapeHtml(p.nama)}</h2><button class="modal-close" data-action="close-modal" type="button">✕</button></div>
     <label>Berat Cucian (kg)</label>
     <input type="number" id="wPromptVal" step="0.1" min="0.1" value="${existing?existing.qty:''}" placeholder="cth: 3.5">
     <p class="muted" style="margin-top:8px;">Harga: ${fmtRp(p.hargaJual)} / kg</p>
-    <div class="btn-row" style="margin-top:14px;"><button class="btn btn-primary" onclick="confirmWeight('${pid}')">Tambahkan</button></div>
+    <div class="btn-row" style="margin-top:14px;"><button class="btn btn-primary" data-action="confirm-weight" data-id="${pid}">Tambahkan</button></div>
   `);
 }
 function confirmWeight(pid){
@@ -1347,7 +1538,7 @@ function confirmWeight(pid){
   if(!val || val<=0){ toast('Masukkan berat yang valid'); return; }
   const line = cart.find(c=>c.pid===pid);
   if(line) line.qty = val; else cart.push({pid, qty:val});
-  closeModal(); renderCartBar(); toast('Berat disimpan: '+fmtKg(val));
+  closeModal(); renderCartBar(); if (window._ksr_pos) window._ksr_pos.saveCart(); toast('Berat disimpan: '+fmtKg(val));
 }
 function renderCartBar(){
   let bar = document.getElementById('cartBar');
@@ -1361,7 +1552,7 @@ function renderCartBar(){
   const count = cart.length;
   if(!count){ bar.innerHTML=''; return; }
   bar.innerHTML = `
-    <div style="margin:0 16px;background:var(--ink);color:#fff;border-radius:16px;padding:12px 16px;display:flex;align-items:center;gap:12px;box-shadow:var(--shadow-lg);cursor:pointer;" onclick="openCartModal()">
+    <div style="margin:0 16px;background:var(--ink);color:#fff;border-radius:16px;padding:12px 16px;display:flex;align-items:center;gap:12px;box-shadow:var(--shadow-lg);cursor:pointer;" data-action="open-cart-modal">
       <div style="background:rgba(255,255,255,.18);border-radius:10px;padding:6px 10px;font-weight:800;">${count}</div>
       <div style="flex:1;font-size:13px;">Lihat Order</div>
       <div style="font-weight:800;">${fmtRp(total)}</div>
@@ -1378,17 +1569,17 @@ function openCartModal(){
         <div class="muted">${fmtRp(p.hargaJual)} ${isKg?'/kg':'/pcs'} · ${isKg?fmtKg(c.qty):c.qty+' pcs'}</div>
       </div>
       ${isKg
-        ? `<button class="btn btn-secondary btn-sm" onclick="openWeightPrompt('${c.pid}');">Ubah</button>`
+        ? `<button class="btn btn-secondary btn-sm" data-action="open-weight-prompt" data-id="${c.pid}">Ubah</button>`
         : `<div class="qty-ctrl">
-             <button class="qty-btn" onclick="changeQty('${c.pid}',-1)">−</button>
+             <button class="qty-btn" data-action="change-qty" data-id="${c.pid}" data-d="-1">−</button>
              <span style="min-width:20px;text-align:center;font-weight:700;">${c.qty}</span>
-             <button class="qty-btn" onclick="changeQty('${c.pid}',1)">+</button>
+             <button class="qty-btn" data-action="change-qty" data-id="${c.pid}" data-d="1">+</button>
            </div>`}
     </div>`;
   }).join('');
   const subtotal = cart.reduce((a,c)=>{ const p=DB.products.find(x=>x.id===c.pid); return a+p.hargaJual*c.qty; },0);
   openModal(`
-    <div class="modal-head"><h2>🧺 Order</h2><button class="modal-close" onclick="closeModal()">✕</button></div>
+    <div class="modal-head"><h2>🧺 Order</h2><button class="modal-close" data-action="close-modal" type="button">✕</button></div>
     <div id="cartRowsWrap">${rows}</div>
     <div class="total-row big"><span>Total</span><span>${fmtRp(subtotal)}</span></div>
     <label>Pelanggan</label>
@@ -1401,22 +1592,24 @@ function openCartModal(){
     <input type="date" id="cartEta" value="${defaultEta()}">
     <label>Status Pembayaran</label>
     <div class="pay-methods" id="payStatus">
-      <div class="pay-chip active" data-p="lunas" onclick="selectChip(this,'payStatus')">Lunas</div>
-      <div class="pay-chip" data-p="dp" onclick="selectChip(this,'payStatus')">DP</div>
-      <div class="pay-chip" data-p="belum" onclick="selectChip(this,'payStatus')">Belum Bayar</div>
+      <div class="pay-chip active" data-p="lunas" data-action="select-chip" data-group="payStatus">Lunas</div>
+      <div class="pay-chip" data-p="dp" data-action="select-chip" data-group="payStatus">DP</div>
+      <div class="pay-chip" data-p="belum" data-action="select-chip" data-group="payStatus">Belum Bayar</div>
     </div>
     ${(function(){
       const methods = activePayMethods();
       if (methods.length <= 1) return '';
       return `<label>Metode Bayar</label>
     <div class="pay-methods" id="payMethods">
-      ${methods.map((m,i)=>`<div class="pay-chip ${i===0?'active':''}" data-m="${m}" onclick="selectChip(this,'payMethods')">${m}</div>`).join('')}
+      ${methods.map((m,i)=>`<div class="pay-chip ${i===0?'active':''}" data-m="${m}" data-action="select-chip" data-group="payMethods">${m}</div>`).join('')}
     </div>`;
     })()}
+    ${(window._ksr_pos && window._ksr_pos.buktiFieldHtml) ? window._ksr_pos.buktiFieldHtml() : ''}
     <label>Catatan (opsional)</label><textarea id="cartCatatan" placeholder="cth: jangan pakai pewangi, ada kancing lepas"></textarea>
     <div class="btn-row" style="margin-top:16px;">
-      <button class="btn btn-danger" onclick="clearCart()">Kosongkan</button>
-      <button class="btn btn-primary" onclick="checkout()">Simpan Order</button>
+      <button class="btn btn-danger" data-action="clear-cart">Kosongkan</button>
+      <button class="btn btn-secondary" data-action="tahan-order">⏸ Tahan</button>
+      <button class="btn btn-primary" data-action="checkout">Simpan Order</button>
     </div>
   `);
 }
@@ -1429,12 +1622,15 @@ function changeQty(pid, d){
   line.qty += d;
   if(line.qty<=0) cart = cart.filter(c=>c.pid!==pid);
   else if(p.kategori==='produk' && line.qty>p.stok){ line.qty=p.stok; toast('Stok maksimal tercapai'); }
-  renderCartBar(); openCartModal();
+  renderCartBar(); if (window._ksr_pos) window._ksr_pos.saveCart(); openCartModal();
 }
-function clearCart(){ cart=[]; closeModal(); renderCartBar(); }
+function clearCart(){ cart=[]; if (window._ksr_pos) window._ksr_pos.saveCart(); closeModal(); renderCartBar(); }
 /* Nomor order aman: berbasis bulan lokal + pindai nomor terakhir yang ada
    (tahan restore/impor, tidak pernah bentrok meski data dipulihkan). */
 function nextOrderNumber(){
+  /* Item 5(e): delegasi ke js/nomor.js bila termuat; fallback = logika inline
+     yang sama (dipakai sebelum modul ESM dimuat). Format LD{yy}{mm}-{nnnn}. */
+  if (window._ksr_nomor && typeof window._ksr_nomor.nextOrderNumber === 'function') return window._ksr_nomor.nextOrderNumber();
   const mKey = monthLocal();
   const prefix = `LD${mKey.slice(2,4)}${mKey.slice(5,7)}-`;
   let max = 0;
@@ -1451,7 +1647,18 @@ function nextOrderNumber(){
 }
 async function checkout(){
   if(!cart.length) return;
-  if(!(await canCreateTx())){ closeModal(); openPurchaseSheetSafe(); toast('Kuota bulan ini habis — beli lisensi untuk lanjut'); return; }
+  /* Gerbang berantai Item 5(f) — kuota lisensi → kas shift → stok/bukti
+     (pos.js cekGerbangCheckout); fallback = cek kuota lama bila modul belum
+     termuat. Status bayar/metode/bukti dibaca dulu karena dipakai gerbang. */
+  const _sb0 = document.querySelector('#payStatus .pay-chip.active');
+  const statusBayar0 = _sb0 ? _sb0.dataset.p : 'lunas';
+  const _mc0 = document.querySelector('#payMethods .pay-chip.active');
+  const metode0 = _mc0 ? _mc0.dataset.m : (activePayMethods()[0] || 'Tunai');
+  const buktiRef0 = (document.getElementById('cartBuktiRef') || {}).value || '';
+  if (window._ksr_pos && typeof window._ksr_pos.cekGerbangCheckout === 'function'){
+    const g = await window._ksr_pos.cekGerbangCheckout({ lines: cart, statusBayar: statusBayar0, metode: metode0, buktiRef: buktiRef0 });
+    if (!g.ok) return;
+  } else if(!(await canCreateTx())){ closeModal(); openPurchaseSheetSafe(); toast('Kuota bulan ini habis — beli lisensi untuk lanjut'); return; }
   let custId = document.getElementById('cartCustomer').value;
   const namaBaru = document.getElementById('cartNamaBaru').value.trim();
   const telpBaru = document.getElementById('cartTelpBaru').value.trim();
@@ -1470,18 +1677,22 @@ async function checkout(){
     total += sub; laba += (p.hargaJual-p.hargaBeli)*c.qty;
     return {productId:p.id, nama:p.nama, kategori:p.kategori, tipe:p.tipe||null, qty:c.qty, harga:p.hargaJual, hpp:p.hargaBeli};
   });
-  const statusBayar = document.querySelector('#payStatus .pay-chip.active').dataset.p;
-  const activeChip = document.querySelector('#payMethods .pay-chip.active');
-  const metode = activeChip ? activeChip.dataset.m : (activePayMethods()[0] || 'Tunai');
+  const statusBayar = statusBayar0;
+  const metode = metode0;
   const order = {
     id: uid('o'), noOrder: nextOrderNumber(), tanggalMasuk: Date.now(),
     customerId: custId||null, namaPelanggan, items, totalKg,
     eta: document.getElementById('cartEta').value, catatan: document.getElementById('cartCatatan').value.trim(),
-    status:'diterima', statusBayar, metode, total, laba, tanggalSelesai:null
+    status:'diterima', statusBayar, metode, buktiRef: (buktiRef0 || '').trim() || null, total, laba, tanggalSelesai:null
   };
   DB.orders.push(order); await bumpTx();
+  /* Held order yang dibuka dari daftar tahanan selesai dibayar → hapus row
+     tahanannya (nomor LD… order baru sudah diterbitkan di atas). */
+  if (window._ksr_pos && typeof window._ksr_pos.selesaikanHeld === 'function'){
+    try { const hid = window._ksr_pos.heldAktifId(); if (hid) window._ksr_pos.selesaikanHeld(hid); } catch (_){}
+  }
   if(metode==='Tunai' && statusBayar==='lunas') addKasEntry('masuk', order.total, 'Order '+order.noOrder, order.id);
-  saveDB(); cart=[]; closeModal();
+  saveDB(); cart=[]; if (window._ksr_pos) window._ksr_pos.saveCart(); closeModal();
   toast('Order tersimpan: '+order.noOrder);
   renderPosProducts(); renderDashboard();
   openOrderDetail(order.id);
@@ -1510,7 +1721,7 @@ function renderOrderList(){
 }
 function orderRowHTML(o){
   const desc = o.items.map(it=> it.tipe==='kiloan' ? `${escapeHtml(it.nama)} (${fmtKg(it.qty)})` : `${escapeHtml(it.nama)} x${it.qty}`).join(', ');
-  return `<div class="list-item" style="cursor:pointer;" onclick="openOrderDetail('${o.id}')">
+  return `<div class="list-item" style="cursor:pointer;" data-action="open-order-detail" data-id="${o.id}">
     <div class="avatar" style="background:var(--c-kiloan-bg);color:var(--c-kiloan);">🧺</div>
     <div class="meta"><div class="t">${escapeHtml(o.noOrder)} — ${escapeHtml(o.namaPelanggan)}</div><div class="s">${desc}</div></div>
     <div class="right"><div class="amt">${fmtRp(o.total)}</div><div class="badge ${o.status}">${ORDER_LABELS[o.status]||escapeHtml(o.status)}</div></div>
@@ -1538,6 +1749,7 @@ function openOrderDetail(id){
       <div class="total-row"><span>Estimasi Selesai</span><span>${escapeHtml(o.eta||'-')}</span></div>
       <div class="total-row"><span>Total Berat</span><span>${o.totalKg?fmtKg(o.totalKg):'-'}</span></div>
       <div class="total-row"><span>Pembayaran</span><span class="badge ${o.statusBayar}">${PAY_LABELS[o.statusBayar]||escapeHtml(o.statusBayar)}</span></div>
+      ${(window._ksr_pos && window._ksr_pos.buktiDetailRow) ? window._ksr_pos.buktiDetailRow(o.buktiRef) : ''}
       ${o.catatan?`<div class="total-row"><span>Catatan</span><span>${escapeHtml(o.catatan)}</span></div>`:''}
       <hr class="sep">
       ${itemsHTML}
@@ -1546,22 +1758,22 @@ function openOrderDetail(id){
 
     <div class="card">
       <h3>🖨️ Nota</h3>
-      <button class="btn btn-secondary" style="width:100%;" onclick="printNotaOrder('${o.id}')">🖨️ Cetak Nota</button>
+      <button class="btn btn-secondary" style="width:100%;" data-action="print-nota" data-id="${o.id}">🖨️ Cetak Nota</button>
     </div>
 
     <div class="card">
       <h3>💳 Update Pembayaran</h3>
       <div class="pay-methods">
-        ${['lunas','dp','belum'].map(p=>`<button class="btn btn-sm ${o.statusBayar===p?'btn-primary':'btn-secondary'}" onclick="setPayStatus('${p}')">${PAY_LABELS[p]}</button>`).join('')}
+        ${['lunas','dp','belum'].map(p=>`<button class="btn btn-sm ${o.statusBayar===p?'btn-primary':'btn-secondary'}" data-action="set-pay-status" data-p="${p}">${PAY_LABELS[p]}</button>`).join('')}
       </div>
     </div>
 
     <div class="card">
       <h3>🔄 Ubah Status Cucian</h3>
       <div class="quick-grid" style="grid-template-columns:repeat(3,1fr);">
-        ${ORDER_STATUSES.map(st=>`<button class="btn btn-sm ${o.status===st?'btn-primary':'btn-secondary'}" style="width:100%;" onclick="setOrderStatus('${st}')">${ORDER_LABELS[st]}</button>`).join('')}
+        ${ORDER_STATUSES.map(st=>`<button class="btn btn-sm ${o.status===st?'btn-primary':'btn-secondary'}" style="width:100%;" data-action="set-order-status" data-s="${st}">${ORDER_LABELS[st]}</button>`).join('')}
       </div>
-      <button class="btn btn-danger btn-sm" style="width:100%;margin-top:8px;" onclick="setOrderStatus('batal')">Batalkan Order</button>
+      <button class="btn btn-danger btn-sm" style="width:100%;margin-top:8px;" data-action="set-order-status" data-s="batal">Batalkan Order</button>
     </div>
   `;
 }
@@ -1592,9 +1804,10 @@ function renderProdukList(){
   let list = DB.products.filter(p=>(produkCat==='all'||p.kategori===produkCat) && (!q||p.nama.toLowerCase().includes(q)));
   const wrap = document.getElementById('produkListWrap');
   wrap.innerHTML = list.length ? list.map(p=>`
-    <div class="list-item" style="cursor:pointer;" onclick="openProdukForm('${p.id}')">
+    <div class="list-item" style="cursor:pointer;" data-action="open-produk-form" data-id="${p.id}">
       <div class="avatar" style="background:var(--c-kiloan-bg);color:var(--c-kiloan);">${catIcon(p)}</div>
-      <div class="meta"><div class="t">${escapeHtml(p.nama)}</div><div class="s">${p.kategori==='layanan' ? (p.tipe==='kiloan'?'Per kg · '+(Number(p.durasiHari)||1)+' hari':'Per pcs · '+(Number(p.durasiHari)||1)+' hari') : 'Stok: '+p.stok+(p.stok<=p.minStok?' ⚠️ menipis':'')}</div></div>
+      <div class="meta"><div class="t">${escapeHtml(p.nama)}${p.aktif===0?' <span class="badge batal">Nonaktif</span>':''}</div><div class="s">${p.kategori==='layanan' ? (p.tipe==='kiloan'?'Per kg · '+(Number(p.durasiHari)||1)+' hari':'Per pcs · '+(Number(p.durasiHari)||1)+' hari') : 'Stok: '+p.stok+(p.stok<=p.minStok?' ⚠️ menipis':'')}</div></div>
+      <button class="btn btn-sm ${p.aktif===0?'btn-secondary':'btn-primary'}" data-action="toggle-produk-aktif" data-id="${p.id}" title="${p.aktif===0?'Aktifkan':'Nonaktifkan'}">${p.aktif===0?'▶️':'⏸️'}</button>
       <div class="right"><div class="amt">${fmtRp(p.hargaJual)}</div></div>
     </div>`).join('') : `<div class="empty"><div class="ic">🏷️</div><div class="t">Belum ada data</div></div>`;
 }
@@ -1602,9 +1815,9 @@ function openProdukForm(id){
   const p = id ? DB.products.find(x=>x.id===id) : null;
   const kat = p ? p.kategori : 'layanan';
   openModal(`
-    <div class="modal-head"><h2>${p?'Edit':'Tambah'} Layanan/Produk</h2><button class="modal-close" onclick="closeModal()">✕</button></div>
+    <div class="modal-head"><h2>${p?'Edit':'Tambah'} Layanan/Produk</h2><button class="modal-close" data-action="close-modal" type="button">✕</button></div>
     <label>Jenis</label>
-    <select id="pfKategori" onchange="toggleProdukFields()">
+    <select id="pfKategori" data-action="toggle-produk-fields">
       <option value="layanan" ${kat==='layanan'?'selected':''}>Layanan Cuci</option>
       <option value="produk" ${kat==='produk'?'selected':''}>Produk Eceran</option>
     </select>
@@ -1622,9 +1835,10 @@ function openProdukForm(id){
       <div><label>Harga Modal</label><input type="number" id="pfBeli" value="${p?Number(p.hargaBeli)||0:0}"></div>
       <div><label>Harga Jual</label><input type="number" id="pfJual" value="${p?Number(p.hargaJual)||0:0}"></div>
     </div>
+    <label style="display:flex;align-items:center;gap:8px;margin-top:12px;font-weight:700;color:var(--ink);"><input type="checkbox" id="pfAktif" ${p&&p.aktif===0?'':'checked'} style="width:auto;"> Tampilkan di POS (aktif)</label>
     <div class="btn-row" style="margin-top:14px;">
-      ${p?`<button class="btn btn-danger" onclick="deleteProduk('${p.id}')">Hapus</button>`:''}
-      <button class="btn btn-primary" onclick="saveProduk('${p?p.id:''}')">Simpan</button>
+      ${p?`<button class="btn btn-danger" data-action="delete-produk" data-id="${p.id}">Hapus</button>`:''}
+      <button class="btn btn-primary" data-action="save-produk" data-id="${p?p.id:''}">Simpan</button>
     </div>
   `);
 }
@@ -1649,15 +1863,25 @@ function saveProduk(id){
     data.stok = Number(document.getElementById('pfStok').value)||0;
     data.minStok = Number(document.getElementById('pfMinStok').value)||0;
   }
-  if(!data.nama){ toast('Nama wajib diisi'); return; }
-  /* P3: validasi harga/stok negatif */
-  if(data.hargaBeli < 0 || data.hargaJual < 0){ toast('Harga tidak boleh negatif'); return; }
-  if(kategori==='produk' && (data.stok < 0 || data.minStok < 0)){ toast('Stok tidak boleh negatif'); return; }
+  data.aktif = (document.getElementById('pfAktif') ? (document.getElementById('pfAktif').checked ? 1 : 0) : 1);
+  /* Validasi via modul menu.js bila termuat (Item 5d); fallback = cek inline
+     lama supaya form tetap aman bila modul gagal dimuat. */
+  if (window._ksr_menu && typeof window._ksr_menu.validateProduk === 'function'){
+    const v = window._ksr_menu.validateProduk(data);
+    if (!v.ok){ toast(v.message); return; }
+  } else {
+    if(!data.nama){ toast('Nama wajib diisi'); return; }
+    if(data.hargaBeli < 0 || data.hargaJual < 0){ toast('Harga tidak boleh negatif'); return; }
+    if(kategori==='produk' && (data.stok < 0 || data.minStok < 0)){ toast('Stok tidak boleh negatif'); return; }
+  }
   if(id){ Object.assign(DB.products.find(x=>x.id===id), data); }
   else { DB.products.push(Object.assign({id:uid('p')}, data)); }
   saveDB(); closeModal(); renderProdukList(); toast('Data disimpan');
 }
-function deleteProduk(id){
+async function deleteProduk(id){
+  /* Item 5(d): hapus SELALU lewat dialog konfirmasi (modul confirm.js via
+     menu.js); fallback = hapus langsung bila modul belum termuat. */
+  if (window._ksr_menu && typeof window._ksr_menu.hapusProduk === 'function'){ await window._ksr_menu.hapusProduk(id); return; }
   DB.products = DB.products.filter(x=>x.id!==id); saveDB(); closeModal(); renderProdukList(); toast('Data dihapus');
 }
 
@@ -1667,7 +1891,7 @@ function deleteProduk(id){
 function renderPembelianList(){
   const wrap = document.getElementById('pembelianListWrap');
   const list = DB.purchases.slice().reverse();
-  const btn = `<button class="btn btn-primary" style="margin-bottom:14px;" onclick="openPurchaseForm()">+ Catat Pembelian</button>`;
+  const btn = `<button class="btn btn-primary" style="margin-bottom:14px;" data-action="open-pembelian-form">+ Catat Pembelian</button>`;
   wrap.innerHTML = btn + (list.length ? list.map(pu=>`
     <div class="list-item">
       <div class="avatar" style="background:var(--info-bg);color:var(--info);">🚚</div>
@@ -1679,14 +1903,14 @@ function openPurchaseForm(){
   const opts = DB.products.filter(p=>p.kategori==='produk').map(p=>`<option value="${escapeHtml(p.id)}">${escapeHtml(p.nama)}</option>`).join('');
   const supOpts = DB.suppliers.map(s=>`<option value="${escapeHtml(s.id)}">${escapeHtml(s.nama)}</option>`).join('');
   openModal(`
-    <div class="modal-head"><h2>🚚 Catat Pembelian</h2><button class="modal-close" onclick="closeModal()">✕</button></div>
+    <div class="modal-head"><h2>🚚 Catat Pembelian</h2><button class="modal-close" data-action="close-modal" type="button">✕</button></div>
     <label>Supplier</label><select id="puSupplier"><option value="">- Umum -</option>${supOpts}</select>
     <label>Produk</label><select id="puProduk">${opts||'<option>Tambah produk eceran dahulu</option>'}</select>
     <div class="field-row">
       <div><label>Jumlah</label><input type="number" id="puQty" value="1" min="1"></div>
       <div><label>Harga Beli/Satuan</label><input type="number" id="puHarga" value="0"></div>
     </div>
-    <div class="btn-row" style="margin-top:12px;"><button class="btn btn-primary" onclick="savePurchase()">Simpan Pembelian</button></div>
+    <div class="btn-row" style="margin-top:12px;"><button class="btn btn-primary" data-action="save-purchase">Simpan Pembelian</button></div>
   `);
 }
 function savePurchase(){
@@ -1714,9 +1938,9 @@ function renderPelangganList(){
   const q = (document.getElementById('pelangganSearch').value||'').toLowerCase();
   const list = DB.customers.filter(c=>!q||c.nama.toLowerCase().includes(q));
   const wrap = document.getElementById('pelangganListWrap');
-  const btn = `<button class="btn btn-primary" style="margin-bottom:14px;" onclick="openCustomerForm()">+ Tambah Pelanggan</button>`;
+  const btn = `<button class="btn btn-primary" style="margin-bottom:14px;" data-action="open-customer-form">+ Tambah Pelanggan</button>`;
   wrap.innerHTML = btn + (list.length ? list.map(c=>`
-    <div class="list-item" style="cursor:pointer;" onclick="openCustomerForm('${c.id}')">
+    <div class="list-item" style="cursor:pointer;" data-action="open-customer-form" data-id="${c.id}">
       <div class="avatar" style="background:var(--c-stok-bg);color:var(--c-stok);">🧑</div>
       <div class="meta"><div class="t">${escapeHtml(c.nama)}</div><div class="s">${escapeHtml(c.telp||'-')}</div></div>
     </div>`).join('') : `<div class="empty"><div class="ic">🧑‍🤝‍🧑</div><div class="t">Belum ada pelanggan</div></div>`);
@@ -1724,13 +1948,13 @@ function renderPelangganList(){
 function openCustomerForm(id){
   const c = id ? DB.customers.find(x=>x.id===id) : null;
   openModal(`
-    <div class="modal-head"><h2>${c?'Edit':'Tambah'} Pelanggan</h2><button class="modal-close" onclick="closeModal()">✕</button></div>
+    <div class="modal-head"><h2>${c?'Edit':'Tambah'} Pelanggan</h2><button class="modal-close" data-action="close-modal" type="button">✕</button></div>
     <label>Nama</label><input type="text" id="cfNama" value="${c?escapeHtml(c.nama):''}">
     <label>No. HP</label><input type="tel" id="cfTelp" value="${c?escapeHtml(c.telp||''):''}">
     <label>Alamat</label><textarea id="cfAlamat">${c?escapeHtml(c.alamat||''):''}</textarea>
     <div class="btn-row" style="margin-top:12px;">
-      ${c?`<button class="btn btn-danger" onclick="deleteCustomer('${c.id}')">Hapus</button>`:''}
-      <button class="btn btn-primary" onclick="saveCustomer('${c?c.id:''}')">Simpan</button>
+      ${c?`<button class="btn btn-danger" data-action="delete-customer" data-id="${c.id}">Hapus</button>`:''}
+      <button class="btn btn-primary" data-action="save-customer" data-id="${c?c.id:''}">Simpan</button>
     </div>
   `);
 }
@@ -1745,9 +1969,9 @@ function deleteCustomer(id){ DB.customers = DB.customers.filter(x=>x.id!==id); s
 
 function renderSupplierList(){
   const wrap = document.getElementById('supplierListWrap');
-  const btn = `<button class="btn btn-primary" style="margin-bottom:14px;" onclick="openSupplierForm()">+ Tambah Supplier</button>`;
+  const btn = `<button class="btn btn-primary" style="margin-bottom:14px;" data-action="open-supplier-form">+ Tambah Supplier</button>`;
   wrap.innerHTML = btn + (DB.suppliers.length ? DB.suppliers.map(s=>`
-    <div class="list-item" style="cursor:pointer;" onclick="openSupplierForm('${s.id}')">
+    <div class="list-item" style="cursor:pointer;" data-action="open-supplier-form" data-id="${s.id}">
       <div class="avatar" style="background:var(--info-bg);color:var(--info);">🏭</div>
       <div class="meta"><div class="t">${escapeHtml(s.nama)}</div><div class="s">${escapeHtml(s.telp||'-')}</div></div>
     </div>`).join('') : `<div class="empty"><div class="ic">🏭</div><div class="t">Belum ada supplier</div></div>`);
@@ -1755,13 +1979,13 @@ function renderSupplierList(){
 function openSupplierForm(id){
   const s = id ? DB.suppliers.find(x=>x.id===id) : null;
   openModal(`
-    <div class="modal-head"><h2>${s?'Edit':'Tambah'} Supplier</h2><button class="modal-close" onclick="closeModal()">✕</button></div>
+    <div class="modal-head"><h2>${s?'Edit':'Tambah'} Supplier</h2><button class="modal-close" data-action="close-modal" type="button">✕</button></div>
     <label>Nama Supplier</label><input type="text" id="sfNama" value="${s?escapeHtml(s.nama):''}">
     <label>No. HP</label><input type="tel" id="sfTelp" value="${s?escapeHtml(s.telp||''):''}">
     <label>Alamat</label><textarea id="sfAlamat">${s?escapeHtml(s.alamat||''):''}</textarea>
     <div class="btn-row" style="margin-top:12px;">
-      ${s?`<button class="btn btn-danger" onclick="deleteSupplier('${s.id}')">Hapus</button>`:''}
-      <button class="btn btn-primary" onclick="saveSupplier('${s?s.id:''}')">Simpan</button>
+      ${s?`<button class="btn btn-danger" data-action="delete-supplier" data-id="${s.id}">Hapus</button>`:''}
+      <button class="btn btn-primary" data-action="save-supplier" data-id="${s?s.id:''}">Simpan</button>
     </div>
   `);
 }
@@ -1839,7 +2063,7 @@ function lapBuildDayCal(){
   for (let d = 1; d <= dim; d++){
     const ds = y + '-' + String(m).padStart(2,'0') + '-' + String(d).padStart(2,'0');
     const cls = 'cal-cell' + (d === sel ? ' sel' : '') + (ds === today ? ' today' : '');
-    cells += '<div class="' + cls + '" onclick="lapPickDate(\'' + ds + '\')">' + d + '</div>';
+    cells += '<div class="' + cls + '" data-action="lap-pick-date" data-ds="' + ds + '">' + d + '</div>';
   }
   const heads = ['Mg','Sn','Rb','Km','Jm','Sb','Sa'].map(h => '<div class="cal-head">' + h + '</div>').join('');
   return '<div class="cal-title">' + LAP_MONTHS_FULL[m-1] + ' ' + y + '</div><div class="cal-grid">' + heads + cells + '</div>';
@@ -1855,12 +2079,12 @@ function lapBuildWeekOpts(){
     cur = lapAddDays(w.start, 7); idx++;
   } while (lapWeekRange(cur).start <= endM && idx <= 6);
   const aktif = lapWeekRange(lapDate).start;
-  return weeks.map(w => '<button class="week-opt' + (w.start === aktif ? ' sel' : '') + '" onclick="lapPickWeek(\'' + w.start + '\')"><b>Minggu ' + w.n + '</b><span>' + lapFmtDate(w.start) + ' – ' + lapFmtDate(w.end) + '</span></button>').join('');
+  return weeks.map(w => '<button class="week-opt' + (w.start === aktif ? ' sel' : '') + '" data-action="lap-pick-week" data-start="' + w.start + '"><b>Minggu ' + w.n + '</b><span>' + lapFmtDate(w.start) + ' – ' + lapFmtDate(w.end) + '</span></button>').join('');
 }
 function lapBuildMonthOpts(){
   const y = lapDate.split('-')[0];
   const cur = parseInt(lapDate.split('-')[1]);
-  return '<div class="month-grid">' + LAP_MONTHS.map((mn, i) => '<button class="month-opt' + (i + 1 === cur ? ' sel' : '') + '" onclick="lapPickMonth(\'' + y + '-' + String(i+1).padStart(2,'0') + '-01\')"><b>' + mn + '</b><span>' + y + '</span></button>').join('') + '</div>';
+  return '<div class="month-grid">' + LAP_MONTHS.map((mn, i) => '<button class="month-opt' + (i + 1 === cur ? ' sel' : '') + '" data-action="lap-pick-month" data-ds="' + y + '-' + String(i+1).padStart(2,'0') + '-01"><b>' + mn + '</b><span>' + y + '</span></button>').join('') + '</div>';
 }
 function lapBuildMonthCal(y, m, selDate, rangeStart, rangeEnd, side, navPrev, navNext){
   const first = new Date(y, m - 1, 1).getDay();
@@ -1874,11 +2098,11 @@ function lapBuildMonthCal(y, m, selDate, rangeStart, rangeEnd, side, navPrev, na
     const isSel = ds === selDate;
     const selCls = isSel ? (side === 'end' ? ' sel sel-end' : ' sel') : '';
     const cls = 'cal-cell' + selCls + (inRange ? ' inrange' : '') + (ds === today ? ' today' : '');
-    cells += '<div class="' + cls + '" onclick="lapPickCustom(\'' + side + '\',\'' + ds + '\')">' + d + '</div>';
+    cells += '<div class="' + cls + '" data-action="lap-pick-custom" data-side="' + side + '" data-ds="' + ds + '">' + d + '</div>';
   }
   const heads = ['Mg','Sn','Rb','Km','Jm','Sb','Sa'].map(h => '<div class="cal-head">' + h + '</div>').join('');
-  const prev = '<button type="button" class="cal-nav-btn" onclick="lapShiftCal(\'' + side + '\',-1)"' + (navPrev ? '' : ' disabled') + '>‹</button>';
-  const next = '<button type="button" class="cal-nav-btn" onclick="lapShiftCal(\'' + side + '\',1)"' + (navNext ? '' : ' disabled') + '>›</button>';
+  const prev = '<button type="button" class="cal-nav-btn" data-action="lap-shift-cal" data-side="' + side + '" data-dir="-1"' + (navPrev ? '' : ' disabled') + '>‹</button>';
+  const next = '<button type="button" class="cal-nav-btn" data-action="lap-shift-cal" data-side="' + side + '" data-dir="1"' + (navNext ? '' : ' disabled') + '>›</button>';
   return '<div class="cal-title cal-title-nav">' + prev + '<span>' + LAP_MONTHS_FULL[m-1] + ' ' + y + '</span>' + next + '</div><div class="cal-grid">' + heads + cells + '</div>';
 }
 function lapBuildCustomPicker(){
@@ -1905,9 +2129,9 @@ function lapRenderDateNav(){
     ? '<div class="custom-picker">' + (lapPeriod === 'harian' ? lapBuildDayCal() : lapPeriod === 'mingguan' ? lapBuildWeekOpts() : lapPeriod === 'bulanan' ? lapBuildMonthOpts() : lapBuildCustomPicker()) + '</div>'
     : '';
   nav.innerHTML =
-    '<button class="date-btn" onclick="lapNav(-1)" aria-label="Sebelumnya">‹</button>' +
-    '<div class="date-label' + (_lapPickerOpen ? ' active' : '') + '" onclick="lapTogglePicker()">' + lapLabel() + (lapPeriod === 'custom' ? ' ⌄' : ' ⌄') + '</div>' +
-    '<button class="date-btn" onclick="lapNav(1)" aria-label="Berikutnya">›</button>' + pickerBody;
+    '<button class="date-btn" data-action="lap-nav" data-d="-1" aria-label="Sebelumnya">‹</button>' +
+    '<div class="date-label' + (_lapPickerOpen ? ' active' : '') + '" data-action="lap-toggle-picker">' + lapLabel() + (lapPeriod === 'custom' ? ' ⌄' : ' ⌄') + '</div>' +
+    '<button class="date-btn" data-action="lap-nav" data-d="1" aria-label="Berikutnya">›</button>' + pickerBody;
   document.querySelectorAll('#view-laporan .tab').forEach(t => t.classList.toggle('active', t.dataset.r === lapPeriod));
 }
 function lapTogglePicker(){
@@ -2107,6 +2331,11 @@ function renderLaporan(){
   document.getElementById('lapStokTipis').innerHTML = tipis.length ? tipis.map(p =>
     '<div class="total-row"><span>' + escapeHtml(p.nama) + '</span><span>Stok: ' + (Number(p.stok) || 0) + '</span></div>'
   ).join('') : '<p class="muted">Semua stok aman.</p>';
+  /* Item 5(c): KPI Kas Masuk/Diterima + piutang aging (modul laporan.js). */
+  if (window._ksr_laporan){
+    try { window._ksr_laporan.renderKasMasuk(orders); } catch (_){}
+    try { window._ksr_laporan.renderAging(DB.orders); } catch (_){}
+  }
 }
 window.setLaporanPeriod = setLaporanPeriod;
 window.lapNav = lapNav; window.lapTogglePicker = lapTogglePicker;
@@ -2173,123 +2402,32 @@ async function saveProfileForm(){
     else toast('⚠️ Profil disimpan lokal — sinkronisasi akan dicoba lagi saat online.');
   } catch (_) { toast('⚠️ Profil disimpan lokal — sinkronisasi akan dicoba lagi saat online.'); }
 }
-/* ---------- BACKUP & RESTORE — validasi sebelum pulih; lisensi TIDAK ikut file ---------- */
-const BACKUP_MAX_ROWS = 20000;
-const ID_RE = /^[A-Za-z0-9_-]{1,48}$/;
-const BACKUP_FORMAT_VERSION = 3;
-const BACKUP_CLOUD_FORMAT_VERSION = 1;
-function buildBackupPayload(){
-  return { version:BACKUP_FORMAT_VERSION, exportedAt:Date.now(),
-    settings:DB.settings, products:DB.products, customers:DB.customers,
-    suppliers:DB.suppliers, orders:DB.orders, purchases:DB.purchases,
-    kas:DB.kas||[], kasShift:DB.kasShift||[] };
-}
-async function backupSha256Hex(value){
-  if(!globalThis.crypto?.subtle) throw new Error('Web Crypto tidak tersedia');
-  const bytes = new TextEncoder().encode(value);
-  const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes);
-  return [...new Uint8Array(digest)].map(b=>b.toString(16).padStart(2,'0')).join('');
-}
-async function createBackupEnvelope(payload){
-  const unitId = await window.LaundryCore?.getUnitId?.() || await getSetting('unitId', null);
-  if(typeof unitId !== 'string' || !unitId.trim()) throw new Error('Identitas unit belum siap');
-  return { cloudFormatVersion:BACKUP_CLOUD_FORMAT_VERSION, unitId, createdAt:new Date().toISOString(), payload,
-    payloadHash:await backupSha256Hex(JSON.stringify(payload)) };
-}
-async function unwrapBackupEnvelope(raw){
-  if(!raw || typeof raw!=='object' || Array.isArray(raw)) return {status:'invalid', error:'Envelope backup rusak'};
-  const marked = Object.prototype.hasOwnProperty.call(raw,'cloudFormatVersion') || Object.prototype.hasOwnProperty.call(raw,'payloadHash') || Object.prototype.hasOwnProperty.call(raw,'payload');
-  if(!marked) return {status:'legacy-untrusted', payload:raw};
-  const unitId = await window.LaundryCore?.getUnitId?.() || await getSetting('unitId', null);
-  if(raw.cloudFormatVersion!==BACKUP_CLOUD_FORMAT_VERSION || raw.unitId!==unitId || typeof raw.createdAt!=='string' || !raw.payload || typeof raw.payload!=='object' || Array.isArray(raw.payload) || typeof raw.payloadHash!=='string' || !/^[a-f0-9]{64}$/.test(raw.payloadHash)) return {status:'invalid', error:'Envelope backup tidak valid atau bukan milik unit ini'};
-  if(await backupSha256Hex(JSON.stringify(raw.payload))!==raw.payloadHash) return {status:'invalid', error:'Backup berubah atau rusak (hash tidak cocok)'};
-  return {status:'integrity', payload:raw.payload};
-}
-function validateBackupData(d){
-  const errs = [];
-  if(!d || typeof d!=='object' || Array.isArray(d)) return ['File bukan format cadangan Kasir Solo'];
-  if(d.license) errs.push('File berisi data lisensi — tidak boleh');
-  const isNum = v => typeof v==='number' && isFinite(v) && v>=0;
-  const idOk = r => r && typeof r === 'object' && typeof r.id === 'string' && ID_RE.test(r.id);
-  const checkRows = (label, arr, fn) => {
-    if(arr === undefined) return;
-    if(!Array.isArray(arr)){ errs.push(label+' bukan daftar'); return; }
-    if(arr.length > BACKUP_MAX_ROWS){ errs.push(label+' terlalu banyak baris'); return; }
-    arr.forEach((row, i) => { const e = fn(row, i); if(e && errs.length < 8) errs.push(label+' baris '+(i+1)+': '+e); });
-  };
-  checkRows('Produk', d.products, r=>{
-    if(!idOk(r)) return 'id tidak valid';
-    if(typeof r.nama !== 'string' || !r.nama) return 'nama tidak valid';
-    if(!isNum(r.hargaJual)) return 'harga jual tidak valid';
-    if(r.hargaBeli !== undefined && !isNum(r.hargaBeli)) return 'harga modal tidak valid';
-    if(r.stok != null && !isNum(r.stok)) return 'stok tidak valid';
-    return null;
-  });
-  checkRows('Pelanggan', d.customers, r=> (!idOk(r) || typeof r.nama!=='string') ? 'data tidak valid' : null);
-  checkRows('Supplier', d.suppliers, r=> (!idOk(r) || typeof r.nama!=='string') ? 'data tidak valid' : null);
-  checkRows('Order', d.orders, r=>{
-    if(!idOk(r)) return 'id tidak valid';
-    if(typeof r.noOrder !== 'string' || !r.noOrder) return 'nomor tidak valid';
-    if(isNaN(toMs(r.tanggalMasuk))) return 'tanggal masuk tidak valid';
-    if(!Array.isArray(r.items)) return 'daftar item tidak valid';
-    if(!isNum(r.total)) return 'total tidak valid';
-    if(r.status && !ORDER_STATUSES.includes(r.status) && r.status!=='batal') return 'status tidak dikenal';
-    if(r.statusBayar && !['lunas','dp','belum'].includes(r.statusBayar)) return 'status bayar tidak dikenal';
-    return null;
-  });
-  checkRows('Kas', d.kas, r=>{
-    if(!idOk(r)) return 'id tidak valid';
-    if(isNaN(toMs(r.waktu))) return 'waktu tidak valid';
-    if(r.tipe!=='masuk' && r.tipe!=='keluar') return 'tipe tidak dikenal';
-    if(!isNum(r.jumlah)) return 'jumlah tidak valid';
-    return null;
-  });
-  checkRows('Shift Kas', d.kasShift, r=>{
-    if(!idOk(r)) return 'id tidak valid';
-    if(isNaN(toMs(r.waktuBuka))) return 'waktu buka tidak valid';
-    if(r.status!=='buka' && r.status!=='tutup') return 'status tidak dikenal';
-    if(r.modalAwal !== undefined && !isNum(r.modalAwal)) return 'modal awal tidak valid';
-    return null;
-  });
-  checkRows('Pembelian', d.purchases, r=>{
-    if(!idOk(r)) return 'id tidak valid';
-    if(isNaN(toMs(r.tanggal))) return 'tanggal tidak valid';
-    if(!Array.isArray(r.items)) return 'daftar item tidak valid';
-    return null;
-  });
-  if(d.settings !== undefined && (typeof d.settings !== 'object' || d.settings === null)) errs.push('Pengaturan tidak valid');
-  return errs;
+/* ---------- BACKUP & RESTORE v5 (Item 3, 2026-12-06) — logika di js/backup.js ----------
+   Implementasi inline lama (payload v3 + envelope) DIPINDAH ke modul:
+   js/backup.js (payload v5, signature HMAC, validasi 3 lapis, cloud keep 10,
+   maybeOfferCloudRestore) + js/storage-policy.js. Di sini tinggal wrapper
+   tipis + applyBackup (pemegang state inline `cart`/renderView) + hook
+   _ksr_afterClearAll. Guard peran manajer (Item 1) tetap di wrapper.
+   CATATAN BUG LAMA YANG DIPERBAIKI MODUL: createBackupEnvelope/
+   unwrapBackupEnvelope inline memanggil getSetting() yang TIDAK ADA di
+   scope klasik ini (LaundryCore pun tanpa getUnitId) → backup file & cloud
+   selalu lempar ReferenceError. Modul memakai impor ESM yang benar. */
+function _ksrBackup(){
+  const b = window._ksr_backup || null;
+  if (!b) toast('Modul cadangan belum termuat — muat ulang halaman');
+  return b;
 }
 async function backupData(){
-  let payload;
-  try { payload = await createBackupEnvelope(buildBackupPayload()); } catch(e) { toast('Backup belum siap: '+String(e?.message||e)); return; }
-  const blob = new Blob([JSON.stringify(payload, null, 2)], {type:'application/json'});
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url; a.download = `backup-kasirsolo-laundry-${todayLocal()}.json`;
-  document.body.appendChild(a); a.click(); document.body.removeChild(a);
-  URL.revokeObjectURL(url);
-  toast('Backup berhasil diunduh');
+  if (!_ksrPeranOk('manajer')) { toast('🔒 Cadangan data khusus manajer & pemilik.'); return; }
+  const b = _ksrBackup(); if (!b) return;
+  await b.exportData();
 }
 function restoreData(ev){
-  const file = ev.target.files[0];
-  if(!file) return;
-  const reader = new FileReader();
-  reader.onload = () => {
-    let data = null;
-    try{ data = JSON.parse(reader.result); }catch(e){ toast('File backup tidak valid'); return; }
-    unwrapBackupEnvelope(data).then(result=>{
-      if(result.status==='invalid'){ toast('Backup ditolak: '+result.error); return; }
-      const legacyWarning = result.status==='legacy-untrusted' ? ' File lama tidak memiliki verifikasi integritas.' : '';
-      data = result.payload;
-      const errs = validateBackupData(data);
-      if(errs.length){ toast('Backup ditolak: ' + errs[0]); return; }
-      confirmDialog('Pulihkan Data?', 'Semua data saat ini akan diganti dengan isi file backup.'+legacyWarning+' Lisensi perangkat tidak ikut berubah.', 'Pulihkan', ()=>{ applyBackup(data); });
-    }).catch(e=>toast('Backup tidak dapat diverifikasi: '+String(e?.message||e)));
-  };
-  reader.onerror = () => toast('Gagal membaca file');
-  reader.readAsText(file);
-  ev.target.value = '';
+  /* Item 3: restore file SEBELUMNYA tanpa guard peran — ditambah di sini
+     (semua aksi backup/restore/hapus khusus manajer & pemilik). */
+  if (!_ksrPeranOk('manajer')) { toast('🔒 Pulihkan data khusus manajer & pemilik.'); return; }
+  const b = _ksrBackup(); if (!b) return;
+  b.importData(ev);
 }
 function applyBackup(d){
   if(Array.isArray(d.products)) DB.products = d.products;
@@ -2301,8 +2439,16 @@ function applyBackup(d){
   if(Array.isArray(d.kasShift)) DB.kasShift = d.kasShift;
   /* restore saat shift terbuka = lanjut shift tersebut (kas kontinu) */
   if(getActiveShift()) renderKasCard();
+  /* Item 3: profil usaha yang pulih HANYA whitelist js/backup.js
+     (sanitizeProfileSettings) — lisensi/kunci teknis tidak pernah ikut.
+     Fallback bila jembatan modul belum siap: 3 field lama. */
   if(d.settings && typeof d.settings === 'object'){
-    DB.settings = { namaToko:String(d.settings.namaToko||''), alamat:String(d.settings.alamat||''), wa:String(d.settings.wa||'') };
+    const b = window._ksr_backup;
+    if (b && typeof b.sanitizeProfileSettings === 'function'){
+      Object.assign(DB.settings, b.sanitizeProfileSettings(d.settings));
+    } else {
+      Object.assign(DB.settings, { namaToko:String(d.settings.namaToko||''), alamat:String(d.settings.alamat||''), wa:String(d.settings.wa||'') });
+    }
   }
   DB.nomorCounter = null; // dihitung ulang dari data yang dipulihkan
   /* P3: pasca-restore, cart/detail stale bisa rujuk produk yang sudah tak ada */
@@ -2389,7 +2535,7 @@ function renderKasCard(){
       <div class="card" style="border:1.5px dashed var(--warning);background:var(--warning-bg);">
         <div class="card-title" style="color:var(--warning);">🔒 Kas Belum Dibuka</div>
         <p class="muted" style="font-size:12.5px;margin:0 0 12px;">Order baru dikunci sampai kas dibuka (atur di Pengaturan → Aktifkan Fitur).</p>
-        <button class="btn btn-primary" style="width:100%;" onclick="openBukaKas()">🔓 Buka Kas</button>
+        <button class="btn btn-primary" style="width:100%;" data-action="open-buka-kas">🔓 Buka Kas</button>
       </div>`;
     return;
   }
@@ -2404,25 +2550,28 @@ function renderKasCard(){
       <div class="total-row big"><span>Kas Sistem</span><span>${fmtRp(kasSistem(sh))}</span></div>
       <p class="muted" style="font-size:11px;margin:6px 0 10px;">Kas sistem = modal awal + order tunai lunas + kas masuk manual − kas keluar.</p>
       <div class="btn-row">
-        <button class="btn btn-secondary" onclick="openCatatKas()">💸 Catat Kas</button>
-        <button class="btn btn-danger" onclick="tutupKas()">🔒 Tutup Kas</button>
+        <button class="btn btn-secondary" data-action="open-catat-kas">💸 Catat Kas</button>
+        <button class="btn btn-danger" data-action="tutup-kas">🔒 Tutup Kas</button>
       </div>
     </div>`;
 }
 function openBukaKas(pesan){
   openModal(`
-    <div class="modal-head"><h2>🔓 Buka Kas</h2><button class="modal-close" onclick="closeModal()">✕</button></div>
+    <div class="modal-head"><h2>🔓 Buka Kas</h2><button class="modal-close" data-action="close-modal" type="button">✕</button></div>
     ${pesan ? `<p class="muted" style="margin:0 0 10px;">${pesan}</p>` : ''}
     <label>Modal Awal (uang di laci)</label>
     <input type="number" id="modalAwalVal" inputmode="numeric" min="0" placeholder="cth: 50000">
     <div class="btn-row" style="margin-top:14px;">
-      <button class="btn btn-secondary" onclick="closeModal()">Batal</button>
-      <button class="btn btn-primary" onclick="bukaKas()">🔓 Buka Kas</button>
+      <button class="btn btn-secondary" data-action="close-modal" type="button">Batal</button>
+      <button class="btn btn-primary" data-action="buka-kas">🔓 Buka Kas</button>
     </div>
   `);
 }
 function bukaKas(){
-  const v = parseInt(document.getElementById('modalAwalVal').value) || 0;
+  /* Item 5(b): kosong ≠ 0 (pola kaki5 v170) — laci nol harus diketik. */
+  const rawModal = document.getElementById('modalAwalVal').value;
+  if (String(rawModal).trim() === ''){ toast('Isi modal awal dulu (ketik 0 kalau laci kosong).'); return; }
+  const v = parseInt(rawModal) || 0;
   if (v < 0){ toast('Modal awal tidak valid'); return; }
   DB.kasShift = DB.kasShift || [];
   DB.kasShift.push({ id: uid('ks'), status: 'buka', waktuBuka: Date.now(), modalAwal: v });
@@ -2431,19 +2580,19 @@ function bukaKas(){
 }
 function openCatatKas(tipe){
   openModal(`
-    <div class="modal-head"><h2>💸 Catat Kas</h2><button class="modal-close" onclick="closeModal()">✕</button></div>
+    <div class="modal-head"><h2>💸 Catat Kas</h2><button class="modal-close" data-action="close-modal" type="button">✕</button></div>
     <label>Jenis</label>
     <div class="pay-methods" id="kasTipe">
-      <div class="pay-chip ${tipe === 'keluar' ? '' : 'active'}" data-t="masuk" onclick="selectChip(this,'kasTipe')">Masuk</div>
-      <div class="pay-chip ${tipe === 'keluar' ? 'active' : ''}" data-t="keluar" onclick="selectChip(this,'kasTipe')">Keluar</div>
+      <div class="pay-chip ${tipe === 'keluar' ? '' : 'active'}" data-t="masuk" data-action="select-chip" data-group="kasTipe">Masuk</div>
+      <div class="pay-chip ${tipe === 'keluar' ? 'active' : ''}" data-t="keluar" data-action="select-chip" data-group="kasTipe">Keluar</div>
     </div>
     <label>Nominal</label>
     <input type="number" id="kasNominal" inputmode="numeric" min="0" placeholder="cth: 20000">
     <label>Keterangan</label>
     <input type="text" id="kasKet" placeholder="cth: beli deterjen / setor bank">
     <div class="btn-row" style="margin-top:14px;">
-      <button class="btn btn-secondary" onclick="closeModal()">Batal</button>
-      <button class="btn btn-primary" onclick="catatKas()">💾 Simpan</button>
+      <button class="btn btn-secondary" data-action="close-modal" type="button">Batal</button>
+      <button class="btn btn-primary" data-action="catat-kas">💾 Simpan</button>
     </div>
   `);
 }
@@ -2529,12 +2678,15 @@ window.printNotaOrder = printNotaOrder;
 
 /* ── Changelog (pola kaki5/rosok): entri TERBARU di paling atas ── */
 const CHANGELOGS = [
+  { version: '1.0.2', notes: ['PWA lengkap: pasang di layar utama HP + panduan pemasangan (iOS/Android)', 'Aplikasi bisa dibuka saat luring; pembaruan versi muncul tepat waktu lewat overlay versi baru'] },
   { version: '1.0.1', notes: ['Pengaturan gaya kaki5: profil, fitur, perangkat, data & cadangan, lisensi, tentang', 'Cadangan cloud & diagnosa koneksi', 'Halaman Bantuan 3 tab (Tutorial/Video/S&K)', 'Banner promo + sapaan beranda', 'Logo baru (mesin cuci) di seluruh branding'] },
   { version: '1.0.0', notes: ['Rilis perdana Kasir Solo Laundry', 'Order kiloan/satuan, antrian 5 status, DP/piutang', 'Lisensi terpusat & kuota 100 transaksi/bulan'] },
 ];
+/* Item 5(a): changelog dibaca modul bantuan.js dari window.CHANGELOGS. */
+window.CHANGELOGS = CHANGELOGS;
 function openChangelogSheet(){
   openModal(`
-    <div class="modal-head"><h2>🕓 Riwayat Versi</h2><button class="modal-close" onclick="closeModal()">✕</button></div>
+    <div class="modal-head"><h2>🕓 Riwayat Versi</h2><button class="modal-close" data-action="close-modal" type="button">✕</button></div>
     ${CHANGELOGS.map((c, i) => `
       <div style="padding:${i ? 12 : 2}px 0 ${i === CHANGELOGS.length - 1 ? 4 : 12}px;${i ? 'border-top:1px solid var(--border);' : ''}">
         <div style="font-size:14px;font-weight:800;color:var(--ink);">Versi ${c.version}${i === 0 ? ' <span style="font-size:10px;background:var(--success-bg);color:var(--success);padding:2px 8px;border-radius:99px;font-weight:700;">TERBARU</span>' : ''}</div>
@@ -2563,219 +2715,50 @@ async function refreshAboutSiteLink(){
 }
 window.refreshAboutSiteLink = refreshAboutSiteLink;
 
-/* ── Deteksi aplikasi terpasang (pola kaki5 pwa.js): standalone → judul row berubah ── */
-(function detectInstalled(){
-  const standalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
-  if (!standalone) return;
-  const t = document.getElementById('pwaInstallTitle');
-  const d = document.getElementById('pwaInstallDesc');
-  if (t) t.textContent = 'Aplikasi Terpasang';
-  if (d) d.textContent = 'Sudah terpasang di perangkat ini';
-})();
+/* ── Deteksi aplikasi terpasang & install PWA ──
+   Pindah ke js/pwa.js (Item 4, 2026-12-06): checkPWAInstalled() +
+   setupPWA() + installPWA() + panduan manual + state machine
+   idle→installing→installed, pola kaki5. Jembatan window.installPwa
+   untuk onclick baris #pwaInstallRow dibuat di modul itu. ── */
 
-/* ── Bantuan (pola kaki5): tab + akordeon tutorial + video cloud ── */
-const TUTORIALS = [
-  { icon: '🚀', title: 'Memulai Pakai Aplikasi', body: 'Isi <b>Profil</b> dulu di Pengaturan (nama usaha, pemilik, WhatsApp, alamat) supaya data cloud perangkatmu rapi. Layanan contoh sudah tersedia — ubah atau tambah sendiri di <b>Layanan &amp; Stok</b>.' },
-  { icon: '🧺', title: 'Membuat Order Baru', body: 'Tekan tombol <b>＋ Order</b> di tengah bawah → pilih layanan (kiloan isi berat kg, satuan isi jumlah) → atur pelanggan, estimasi selesai, status bayar → <b>Simpan Order</b>.' },
-  { icon: '📋', title: 'Antrian & Status Cucian', body: 'Pantau cucian di halaman <b>Antrian</b>: diterima → dicuci → disetrika → siap → diambil. Ubah status lewat kartu order. Cucian "siap" menunggu diambil pelanggan.' },
-  { icon: '💵', title: 'Pembayaran: Lunas / DP / Belum', body: 'Saat order, pilih status bayar. DP/Belum Bayar otomatis jadi <b>piutang</b> — lunasi dari kartu order kapan saja. Metode bayar (Tunai/Transfer/QRIS) bisa diaktifkan di Pengaturan → Aktifkan Fitur.' },
-  { icon: '🧑‍🤝‍🧑', title: 'Pelanggan & Supplier', body: 'Daftarkan pelanggan agar riwayat order rapi (bisa dibuat langsung saat order). Supplier dipakai untuk mencatat pembelian barang (deterjen dsb) — stok bertambah otomatis.' },
-  { icon: '🏷️', title: 'Layanan & Stok', body: 'Layanan kiloan/satuan punya harga &amp; durasi pengerjaan. Produk eceran punya stok + stok menipis — dapat peringatan otomatis di Beranda.' },
-  { icon: '📊', title: 'Laporan', body: 'Lihat omzet, laba, kg tercuci, dan piutang per Hari / Minggu / Bulan di halaman Laporan.' },
-  { icon: '💰', title: 'Kas Harian (Buka / Tutup)', body: 'Buka kas di Beranda tiap mulai kerja (isi modal awal). Selama kas terbuka, order tunai lunas otomatis masuk <b>kas sistem</b>; catat uang keluar/masuk manual lewat 💸 Catat Kas. Tutup kas saat selesai — rekap tersimpan. Matikan gerbang ini di Pengaturan → Aktifkan Fitur.' },
-  { icon: '🖨️', title: 'Printer Nota Bluetooth', body: 'Hubungkan printer thermal di Pengaturan → Perangkat → <b>Hubungkan Printer</b> (Chrome Android). Setelah tersambung, tombol <b>🖨️ Cetak Nota</b> muncul di detail order dan ditawarkan otomatis setiap order tersimpan.' },
-  { icon: '💾', title: 'Backup & Pulihkan', body: 'Pengaturan → Data &amp; Cadangan: simpan ke file HP, atau <b>Cadangan Cloud</b> (khusus lisensi aktif) agar aman walau HP hilang. Pulihkan Cloud mengambil cadangan terakhir dari server.' },
-  { icon: '🎟️', title: 'Lisensi & Kuota Gratis', body: 'Gratis dapat <b>100 transaksi/bulan</b>, segar tiap awal bulan. Butuh tanpa batas? Beli lisensi di aplikasi (QRIS/transfer → upload bukti → admin verifikasi → aktif otomatis).' },
-  { icon: '📲', title: 'Pasang Aplikasi di HP', body: 'Pengaturan → Perangkat → <b>Pasang Aplikasi</b> (atau menu browser ⋮ → Install app) supaya terbuka seperti aplikasi asli dan bisa dipakai luring.' },
-];
-function renderTutorials(){
-  const wrap = document.getElementById('btTutorials');
-  if (!wrap) return;
-  wrap.innerHTML = TUTORIALS.map(t => `
-    <details class="tut-item">
-      <summary><span>${t.icon}</span><span>${t.title}</span><span class="chev">›</span></summary>
-      <div class="tut-body">${t.body}</div>
-    </details>`).join('');
-}
-function bantuanTab(tab){
-  ['tutorial','video','tc'].forEach(t => {
-    const panel = document.getElementById('btPanel' + t.charAt(0).toUpperCase() + t.slice(1));
-    if (panel) panel.style.display = (t === tab) ? 'block' : 'none';
-    const btn = document.getElementById('btTab' + t.charAt(0).toUpperCase() + t.slice(1));
-    if (btn){ btn.classList.toggle('active', t === tab); btn.setAttribute('aria-selected', t === tab ? 'true' : 'false'); }
-  });
-  if (tab === 'video') loadBantuanVideos();
-}
-window.bantuanTab = bantuanTab;
-function parseYoutubeId(raw){
-  const u = String(raw || '');
-  const m = u.match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|embed\/|shorts\/))([A-Za-z0-9_-]{6,})/) || u.match(/([A-Za-z0-9_-]{11})/);
-  return m ? m[1] : '';
-}
-async function loadBantuanVideos(){
-  const wrap = document.getElementById('btVideos');
-  if (!wrap || wrap.dataset.loaded === '1') return;
-  wrap.dataset.loaded = '1';
-  try {
-    const sb = getSupabaseClient();
-    if (!sb || !navigator.onLine) throw new Error('offline');
-    const { data, error } = await sb.from('products').select('tutorials').eq('app_type', 'laundry').maybeSingle();
-    const list = (!error && data && Array.isArray(data.tutorials)) ? data.tutorials : [];
-    if (!list.length){
-      wrap.innerHTML = '<p class="muted" style="text-align:center;padding:20px 0;">Belum ada video tutorial — segera hadir 🎬</p>';
-      return;
-    }
-    wrap.innerHTML = list.map(v => {
-      const id = parseYoutubeId(v.url);
-      if (!id) return '';
-      return `<div class="video-item">
-        <iframe src="https://www.youtube-nocookie.com/embed/${id}" title="${escapeHtml(v.judul || 'Video')}" loading="lazy" allowfullscreen></iframe>
-        <div class="v-title">${escapeHtml(v.judul || '')}${v.durasi ? ' <span class="v-dur">· ' + escapeHtml(v.durasi) + '</span>' : ''}</div>
-        ${v.deskripsi ? '<div class="v-dur">' + escapeHtml(v.deskripsi) + '</div>' : ''}
-      </div>`;
-    }).join('');
-  } catch (_){
-    wrap.innerHTML = '<p class="muted" style="text-align:center;padding:20px 0;">Belum ada video tutorial — segera hadir 🎬</p>';
-  }
-}
-renderTutorials();
+/* ── Bantuan (Item 5a, 2026-12-06) — PINDAH ke js/bantuan.js ──
+   TUTORIALS + renderTutorials + bantuanTab/switchBantuanTab +
+   loadBantuanVideos + parseYoutubeId + openSyaratSheet + openChangelog
+   kini hidup di modul ESM itu (dipanggil app.js saat wiring). Blok inline
+   lama dihapus supaya tidak ada dua sumber kebenaran. ── */
 
 /* ── Cadangan Cloud (pola rosok/kaki5: bucket backups, path unit, lisensi aktif) ── */
-async function ensureAnonSession(sb, unitId){
-  const { data } = await sb.auth.getSession();
-  const session = data && data.session;
-  if (session && session.user){
-    const cur = (session.user.user_metadata || {}).unit_id;
-    if (cur !== unitId){ try { await sb.auth.updateUser({ data: { unit_id: unitId } }); } catch (_) {} }
-    return session.user.id;
-  }
-  const { data: anon, error } = await sb.auth.signInAnonymously({ options: { data: { unit_id: unitId } } });
-  if (error) return null;
-  return anon && anon.user ? anon.user.id : null;
-}
-async function cloudCtx(){
-  // AWAIT WAJIB: isLicensed() async — tanpa await selalu truthy (pelajaran rosok 51a7748)
-  if (!(await window.LicenseAPI.isLicensed())) return { err: 'locked' };
-  if (!navigator.onLine) return { err: 'offline' };
-  const sb = getSupabaseClient();
-  if (!sb) return { err: 'nosupabase' };
-  const unitId = window.LicenseAPI ? await window.LicenseAPI.getUnitId() : null;
-  if (!unitId) return { err: 'noid' };
-  let ok = null;
-  try { ok = await ensureAnonSession(sb, unitId); } catch (_) {}
-  if (!ok) return { err: 'session' };
-  return { sb, unitId };
-}
-function cloudErr(kind){
-  const msg = {
-    locked: '🔒 Fitur ini khusus lisensi aktif — beli lisensi untuk membuka 💳',
-    offline: 'Tidak ada koneksi internet — coba lagi saat online',
-    nosupabase: 'Konfigurasi server belum termuat — muat ulang halaman',
-    session: 'Sesi server gagal dibuat — coba lagi sebentar',
-    noid: 'Identitas perangkat belum siap — buka ulang aplikasi',
-  }[kind] || 'Gagal mengakses cloud';
-  toast(msg);
-  if (kind === 'locked') openPurchaseSheetSafe();
-}
+/* Cloud context & sesi anonim pindah ke js/backup.js (cloudCtx di sana,
+   memakai ensureAuthSession dari js/sync.js). */
 async function cloudSaveBackup(){
-  const ctx = await cloudCtx();
-  if (ctx.err) return cloudErr(ctx.err);
-  const { sb, unitId } = ctx;
-  try {
-    const envelope = await createBackupEnvelope(buildBackupPayload());
-    const blob = new Blob([JSON.stringify(envelope)], { type: 'application/json' });
-    const { error } = await sb.storage.from('backups')
-      .upload(unitId + '/cadangan-latest.json', blob, { contentType: 'application/json', upsert: true });
-    if (error) throw error;
-    DB.settings.lastCloudBackupAt = new Date().toISOString();
-    saveDB();
-    toast('✅ Cadangan tersimpan ke cloud!');
-  } catch (e) {
-    console.error('[CloudSave]', e);
-    toast('Gagal simpan ke cloud: ' + String((e && e.message) || e).slice(0, 90));
-  }
+  if (!_ksrPeranOk('manajer')) { toast('🔒 Cadangan cloud khusus manajer & pemilik.'); return; }
+  const b = _ksrBackup(); if (!b) return;
+  await b.cloudSaveBackup();
 }
 async function cloudRestoreLatest(){
-  const ctx = await cloudCtx();
-  if (ctx.err) return cloudErr(ctx.err);
-  const { sb, unitId } = ctx;
-  try {
-    const { data: blob, error } = await sb.storage.from('backups').download(unitId + '/cadangan-latest.json');
-    if (error){
-      if (String(error.message || '').includes('not found')){ toast('Belum ada cadangan di cloud. Simpan dulu ya!'); return; }
-      throw error;
-    }
-    const raw = JSON.parse(await blob.text());
-    const res = await unwrapBackupEnvelope(raw);
-    if (res.status === 'invalid'){ toast(res.error); return; }
-    const data = res.payload;
-    const errs = validateBackupData(data);
-    if (errs.length){ toast('Backup ditolak: ' + errs[0]); return; }
-    const tgl = raw.createdAt ? new Date(raw.createdAt).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' }) : '—';
-    confirmDialog('Pulihkan Cloud?', 'Pulihkan cadangan cloud (' + tgl + ')? Semua data saat ini akan diganti dengan isi cadangan. Lisensi perangkat tidak ikut berubah.', 'Ya, Pulihkan', () => {
-      applyBackup(data);
-    });
-  } catch (e) {
-    console.error('[CloudRestore]', e);
-    toast('Gagal ambil dari cloud: ' + String((e && e.message) || e).slice(0, 90));
-  }
+  if (!_ksrPeranOk('manajer')) { toast('🔒 Pulihkan cloud khusus manajer & pemilik.'); return; }
+  const b = _ksrBackup(); if (!b) return;
+  await b.cloudRestoreLatest();
 }
 
-/* ── Diagnosa (pola kaki5 sync.health — versi ringkas laundry) ── */
-async function runDiagnosa(){
-  openModal(`
-    <div class="modal-head"><h2>🩺 Diagnosa</h2><button class="modal-close" onclick="closeModal()">✕</button></div>
-    <div id="diagBody"><p class="muted">Mengecek…</p></div>
-    <div class="btn-row" style="margin-top:14px;">
-      <button class="btn btn-secondary" onclick="copyDiagResult()">📋 Salin Hasil</button>
-      <button class="btn btn-secondary" onclick="sendDiagWA()">💬 Kirim ke Admin</button>
-    </div>
-  `);
-  const steps = [];
-  const add = (nama, ok, detail) => steps.push({ nama, ok, detail: detail || '' });
-  const sb = getSupabaseClient();
-  add('Konfigurasi server', !!sb, sb ? 'URL & kunci termuat' : 'config belum termuat');
-  add('Koneksi internet', navigator.onLine, navigator.onLine ? 'online' : 'offline');
-  let userId = null;
-  if (sb){
-    try { userId = await ensureAnonSession(sb, await window.LicenseAPI.getUnitId()); } catch (_) {}
-  }
-  add('Sesi server (anonim)', !!userId, userId ? 'aktif' : 'gagal / belum dibuat');
-  let rowOk = null, lic = '—';
-  if (sb && userId){
-    try {
-      const unitId = await window.LicenseAPI.getUnitId();
-      const { data, error } = await sb.from('clients').select('unit_id, license_status').eq('unit_id', unitId).eq('app_type', 'laundry').maybeSingle();
-      rowOk = !error && !!data;
-      if (data && data.license_status) lic = data.license_status;
-    } catch (_) { rowOk = false; }
-  }
-  add('Baris klien di server', rowOk === true, rowOk === true ? 'ditemukan (lisensi: ' + lic + ')' : (rowOk === false ? 'tidak ditemukan / gagal baca' : 'dilewati'));
-  const profilOk = !!(DB.settings.namaToko || '').trim() && !!(DB.settings.wa || '').trim();
-  add('Profil usaha lengkap', profilOk, profilOk ? DB.settings.namaToko : 'nama/WA belum diisi');
-  let isLic = null;
-  try { isLic = await window.LicenseAPI.isLicensed(); } catch (_) {}
-  add('Status lisensi lokal', isLic !== null, isLic ? 'aktif' : 'tier gratis');
-  window.__diagResult = steps;
-  const body = document.getElementById('diagBody');
-  if (body){
-    body.innerHTML = steps.map(st => `
-      <div style="display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--border);">
-        <span style="font-size:16px;">${st.ok ? '✅' : (st.ok === false ? '❌' : '⚠️')}</span>
-        <div style="flex:1;min-width:0;"><div style="font-size:13px;font-weight:700;">${st.nama}</div><div class="muted" style="font-size:11.5px;">${st.detail}</div></div>
-      </div>`).join('');
-  }
+/* ── Diagnosa Sinkronisasi (Item 3) — logika di js/sync.health.js ──
+   13 langkah, read-only terhadap data user. Di sini tinggal wrapper. */
+function _ksrDiag(){
+  const d = window._ksr_diag || null;
+  if (!d) toast('Modul diagnosa belum termuat — muat ulang halaman');
+  return d;
 }
-function diagText(){
-  const steps = window.__diagResult || [];
-  return 'Diagnosa Kasir Solo Laundry\n' + steps.map(st => (st.ok ? '✓' : (st.ok === false ? '✗' : '!')) + ' ' + st.nama + ' — ' + st.detail).join('\n') + '\nVersi ' + (window.LaundryVersion && window.LaundryVersion.APP_VERSION || '-');
+async function runDiagnosa(){
+  const d = _ksrDiag(); if (!d) return;
+  await d.openSyncDiag();
 }
 async function copyDiagResult(){
-  try { await navigator.clipboard.writeText(diagText()); toast('Hasil diagnosa disalin'); }
-  catch (_){ toast('Gagal menyalin — salin manual dari layar'); }
+  const d = _ksrDiag(); if (!d) return;
+  await d.copySyncDiag();
 }
 function sendDiagWA(){
-  window.open('https://wa.me/628816566935?text=' + encodeURIComponent(diagText()), '_blank');
+  const d = _ksrDiag(); if (!d) return;
+  d.sendDiagWA();
 }
 window.cloudSaveBackup = cloudSaveBackup;
 window.cloudRestoreLatest = cloudRestoreLatest;
@@ -2783,43 +2766,22 @@ window.runDiagnosa = runDiagnosa;
 window.copyDiagResult = copyDiagResult;
 window.sendDiagWA = sendDiagWA;
 
-/* ── PWA install (pola kaki5 pwa.js) ── */
-let _pwaPrompt = null;
-window.addEventListener('beforeinstallprompt', (e) => {
-  e.preventDefault();
-  _pwaPrompt = e;
-});
-window.addEventListener('appinstalled', () => {
-  _pwaPrompt = null;
-  const t = document.getElementById('pwaInstallTitle');
-  const d = document.getElementById('pwaInstallDesc');
-  if (t) t.textContent = 'Aplikasi Terpasang';
-  if (d) d.textContent = 'Sudah terpasang di perangkat ini';
-});
-function installPwa(){
-  if (!_pwaPrompt){
-    toast('Buka menu browser (⋮) → "Install app" / "Tambahkan ke layar utama"');
-    return;
-  }
-  _pwaPrompt.prompt();
-  _pwaPrompt.userChoice.finally(() => { _pwaPrompt = null; });
-}
-window.installPwa = installPwa;
+/* ── PWA install (pola kaki5 pwa.js) — logika pindah ke js/pwa.js (Item 4,
+   2026-12-06). Blok inline lama (beforeinstallprompt/appinstalled/installPwa)
+   dihapus: modul pwa.js memasang listener-nya sendiri + jembatan
+   window.installPwa, supaya tidak ada dua penangkap prompt (split-brain). ── */
 
-/* ── Hapus Semua Data (pola kaki5: konfirmasi berlapis, lisensi & profil tetap) ── */
+/* ── Hapus Semua Data (Item 3) — logika di js/backup.js; hook di bawah
+   mereset state inline (cart, order aktif, dashboard) setelah hapusan. ── */
+function _ksr_afterClearAll(){
+  cart = []; renderCartBar();
+  window.__currentOrderId = null;
+  renderDashboard();
+}
 function confirmClearAll(){
-  confirmDialog('Hapus Semua Data?', 'SEMUA data usaha (layanan, order, pelanggan, stok) akan dihapus dan tidak bisa dikembalikan. Status lisensi tetap tersimpan. Yakin?', 'Ya, Hapus', () => {
-    confirmDialog('Konfirmasi Terakhir', 'Hapus SEMUA data sekarang?', 'Hapus Sekarang', () => {
-      DB.products = []; DB.orders = []; DB.purchases = [];
-      DB.customers = []; DB.suppliers = [];
-      DB.nomorCounter = null;
-      saveDB();
-      cart = []; renderCartBar();
-      window.__currentOrderId = null;
-      renderDashboard();
-      toast('Semua data dihapus');
-    });
-  });
+  if (!_ksrPeranOk('manajer')) { toast('🔒 Hapus data khusus manajer & pemilik.'); return; }
+  const b = _ksrBackup(); if (!b) return;
+  b.confirmClearAll();
 }
 window.confirmClearAll = confirmClearAll;
 
@@ -2854,9 +2816,10 @@ function init(){
 init();
 hideBootSplash();
 </script>
-<script type="module" src="js/printer.js?v=2"></script>
-<script type="module" src="js/laundry-license.js?v=2"></script>
-<script type="module" src="js/region-loader.js?v=2"></script>
+<script type="module" src="js/printer.js?v=3"></script>
+<script type="module" src="js/laundry-license.js?v=3"></script>
+<script type="module" src="js/app.js?v=3"></script>
+<script type="module" src="js/region-loader.js?v=3"></script>
 <script type="module">
   import { startUpdateWatcher } from './js/update.js';
   import { APP_VERSION, CACHE_BUST } from './js/version.js';
@@ -2864,7 +2827,8 @@ hideBootSplash();
   const vLabel = document.getElementById('aboutVersionLabel');
   if (vLabel) vLabel.textContent = APP_VERSION;
   startUpdateWatcher();
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
+  // Registrasi SW pindah ke setupPWA() di js/pwa.js (Item 4) — dipanggil
+  // dari boot() laundry-license.js setelah settings siap (pola kaki5).
 </script>
 </body>
 </html>

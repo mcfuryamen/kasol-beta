@@ -46,10 +46,37 @@ export async function ensureSynced(opts = {}){
   try {
     const c = window.LaundryCore;
     if (c && typeof c.ensureSyncedProfile === 'function'){
+      // Pengikat SESI (bindAkunSesi) dipanggil di DALAM ensureSyncedProfile
+      // (index.html) setelah tulis sukses — satu-satunya funnel sync profil,
+      // jadi semua jalur (boot / form / retry) terikat tanpa panggilan ganda.
       return await c.ensureSyncedProfile(!!opts.force);
     }
   } catch (_){ /* offline — retry saat online */ }
   return { offline: true };
+}
+
+/**
+ * Ikat baris app (unitId) ke akun Kasol yang sedang login — RPC
+ * `app_bind_client` lewat klien sesi AKUN, bukan klien anon RLS `clients`.
+ * Tanpa login / baris sudah milik akun lain (code 'bound_other') = tidak ada
+ * yang berubah, bukan kegagalan.
+ * (Diadaptasi dari kaki5/js/sync.js; APP_TYPE 'laundry'.)
+ */
+export async function bindAkunSesi() {
+  try {
+    const { akunKlien, sudahLogin } = await import('./account.js');
+    if (!sudahLogin()) return;
+    const sb = akunKlien();
+    if (!sb) return;
+    const { getUnitId } = await import('./license.logic.js');
+    const unitId = await getUnitId();
+    if (!unitId) return;
+    const { data, error } = await sb.rpc('app_bind_client', { p_app_type: 'laundry', p_unit_id: unitId });
+    if (error) { console.warn('[BIND] app_bind_client:', error.message || error); return; }
+    if (data && data.ok === false && data.code && data.code !== 'bound_other') {
+      console.warn('[BIND] ditolak:', data.code);
+    }
+  } catch (e) { console.warn('[BIND]', e?.message || e); }
 }
 
 export async function pullCloudProfileTo(cloud){

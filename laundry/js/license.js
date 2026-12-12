@@ -52,7 +52,9 @@ export {
   fetchTxQuotaConfig,        // NEW: kuota transaksi global dari products.tx_quota
   getSupabaseClient,
   getReanchorBlock,          // NEW v169: status blokir re-anchor (diagnostik)
-  clearReanchorBlock         // NEW v169: paksa konvergensi dicoba lagi
+  clearReanchorBlock,        // NEW v169: paksa konvergensi dicoba lagi
+  syncAkunLicense,           // NEW Item 1 (2026-12-06): lisensi milik AKUN (Fase B1)
+  lepasLisensiAkun           // NEW Item 1 (2026-12-06): lepas lisensi akun saat logout
 } from './license.sync.js';
 
 // Window wiring terpusat di app.js (lihat app.js:114-117).
