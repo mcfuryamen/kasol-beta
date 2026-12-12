@@ -85,6 +85,7 @@ async function bootstrap() {
  * Dipanggil dari tombol ⟳ di topbar (semua modul).
  */
 window.refreshCurrentScreen = function () {
+  window.refreshNotifications?.().catch(() => {});
   const screen = getCurrentScreen();
   const btn = document.getElementById('refreshBtn');
   const prev = btn ? btn.innerHTML : '';

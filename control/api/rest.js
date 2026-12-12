@@ -45,6 +45,9 @@ const ALLOWED_REST_TABLES = new Set([
   // Pesanan Ide Bisnis (checkout web + bukti bayar) — dikelola di kartu
   // Katalog Ide Bisnis. Tabel dibuat lewat migrasi usulan docs/13.
   'ide_bisnis_orders', 'ide_bisnis_promos',
+  // CMS privat generik per blueprint (draf Kopi/Geprek; RLS deny, service_role
+  // saja lewat proxy admin ini). Tayang diterbitkan ke site_content. Tanpa DELETE.
+  'ide_bisnis_cms_documents',
   // Tabel pelengkap Control (2026-12-12): pegawai, kontak masuk, hardware,
   // jasa, keuangan terpadu, notifikasi, sinkronisasi, bantuan.
   // Migrasi: docs/control-lengkap.migration.sql. Parity server.js.
@@ -80,6 +83,162 @@ import { buktiObjectPath, buktiPathForUnit, buktiPathForIdeOrder } from './_rece
  */
 export { buktiObjectPath, buktiPathForUnit, buktiPathForIdeOrder };
 const BUKTI_BUCKET = 'bukti';
+
+/* ── Secret settings write-only (ai_providers & bank_info) ───────────────────
+ * GET/respons settings TIDAK PERNAH membawa secret utuh ke browser: API key
+ * provider dan nomor rekening hanya tampil sebagai last4/masked. Simpan tanpa
+ * secret baru (kosong/masked) mempertahankan nilai lama SERVER-SIDE; secret
+ * baru yang diketik menggantikannya. Penghapusan eksplisit memakai flag
+ * clearApiKey / clear_account_number (flag tidak ikut tersimpan).
+ * Blok ini identik di api/rest.js (produksi) dan server.js (dev).
+ */
+const SECRET_SETTINGS_KEYS = new Set(['ai_providers', 'bank_info']);
+const secretLast4 = (v) => String(v ?? '').replace(/\s+/g, '').slice(-4);
+const secretMasked = (v) => (v ? `••••${secretLast4(v)}` : '');
+const isMaskedSecret = (v) => typeof v === 'string' && /[•*]/.test(v);
+function parseMaybeJson(v) {
+  if (typeof v !== 'string') return v;
+  try { return JSON.parse(v); } catch { return v; }
+}
+function maskAiProviders(value) {
+  const list = parseMaybeJson(value);
+  if (!Array.isArray(list)) return value;
+  return list.map((p) => {
+    if (!p || typeof p !== 'object') return p;
+    const { apiKey, ...rest } = p;
+    return { ...rest, apiKey: '', apiKeySet: Boolean(apiKey), apiKeyLast4: apiKey ? secretLast4(apiKey) : '', apiKeyMasked: secretMasked(apiKey) };
+  });
+}
+function maskBankInfo(value) {
+  const v = parseMaybeJson(value);
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return value;
+  const num = v.account_number ?? v.accountNumber ?? '';
+  const { accountNumber, ...rest } = v;
+  return { ...rest, account_number: '', account_number_set: Boolean(num), account_number_last4: num ? secretLast4(num) : '', account_number_masked: secretMasked(num) };
+}
+function maskSettingsRow(row) {
+  if (!row || typeof row !== 'object' || !('value' in row)) return row;
+  const value = parseMaybeJson(row.value);
+  const looksAi = Array.isArray(value) && value.some((p) => p && typeof p === 'object' && 'apiKey' in p);
+  const looksBank = value && typeof value === 'object' && !Array.isArray(value) && ('account_number' in value || 'accountNumber' in value);
+  if (row.key === 'ai_providers' || (!row.key && looksAi)) return { ...row, value: maskAiProviders(value) };
+  if (row.key === 'bank_info' || (!row.key && looksBank)) return { ...row, value: maskBankInfo(value) };
+  return row;
+}
+function maskSettingsPayload(payload) {
+  if (Array.isArray(payload)) return payload.map(maskSettingsRow);
+  return maskSettingsRow(payload);
+}
+function mergeAiProviders(incoming, existing) {
+  const list = parseMaybeJson(incoming);
+  if (!Array.isArray(list)) throw Object.assign(new Error('invalid_ai_providers'), { status: 400 });
+  const old = new Map((Array.isArray(parseMaybeJson(existing)) ? parseMaybeJson(existing) : [])
+    .filter((p) => p && typeof p === 'object').map((p) => [String(p.id || ''), p]));
+  return list.map((p) => {
+    if (!p || typeof p !== 'object') return p;
+    const { apiKeyLast4, apiKeyMasked, apiKeySet, clearApiKey, ...rest } = p;
+    const typed = typeof p.apiKey === 'string' ? p.apiKey.trim() : '';
+    const keep = old.get(String(p.id || ''))?.apiKey || '';
+    return { ...rest, apiKey: clearApiKey ? '' : (!typed || isMaskedSecret(typed) ? keep : typed) };
+  });
+}
+function mergeBankInfo(incoming, existing) {
+  const v = parseMaybeJson(incoming);
+  if (!v || typeof v !== 'object' || Array.isArray(v)) throw Object.assign(new Error('invalid_bank_info'), { status: 400 });
+  const old = parseMaybeJson(existing);
+  const base = old && typeof old === 'object' && !Array.isArray(old) ? { ...old } : {};
+  const { account_number_last4, account_number_masked, account_number_set, clear_account_number, accountNumber, ...rest } = v;
+  const typed = String(v.account_number ?? accountNumber ?? '').trim();
+  const keep = String(base.account_number ?? base.accountNumber ?? '');
+  delete base.accountNumber;
+  return { ...base, ...rest, account_number: clear_account_number ? '' : (!typed || isMaskedSecret(typed) ? keep : typed) };
+}
+async function fetchExistingSecretSettings(base, svc) {
+  const r = await fetch(`${base}/rest/v1/settings?key=in.(ai_providers,bank_info)&select=key,value`, {
+    headers: { apikey: svc, Authorization: `Bearer ${svc}` },
+  });
+  if (!r.ok) throw Object.assign(new Error('secret_settings_lookup_failed'), { status: 502 });
+  const rows = await r.json().catch(() => []);
+  return new Map((Array.isArray(rows) ? rows : []).map((row) => [row.key, row.value]));
+}
+/** Gabungkan secret lama ke data tulis settings; gagal = jangan teruskan (fail-closed). */
+async function prepareSettingsWrite({ method, path: reqPath, data, base, svc }) {
+  const m = String(method || 'GET').toUpperCase();
+  if (!['POST', 'PATCH', 'PUT'].includes(m) || data == null) return data;
+  const queryKey = (() => {
+    try {
+      const q = new URLSearchParams(String(reqPath).split('?')[1] || '');
+      const raw = q.get('key') || '';
+      const eq = raw.match(/^eq\.(.+)$/);
+      return eq ? eq[1] : '';
+    } catch { return ''; }
+  })();
+  const rows = Array.isArray(data) ? data : [data];
+  const touches = rows.some((row) => row && typeof row === 'object' && 'value' in row
+    && SECRET_SETTINGS_KEYS.has(row.key || queryKey));
+  if (!touches) return data;
+  const existing = await fetchExistingSecretSettings(base, svc);
+  const merged = rows.map((row) => {
+    if (!row || typeof row !== 'object' || !('value' in row)) return row;
+    const key = row.key || queryKey;
+    if (key === 'ai_providers') return { ...row, value: mergeAiProviders(row.value, existing.get(key)) };
+    if (key === 'bank_info') return { ...row, value: mergeBankInfo(row.value, existing.get(key)) };
+    return row;
+  });
+  return Array.isArray(data) ? merged : merged[0];
+}
+/** Uji provider: key tersimpan dipakai server-side, tidak pernah dikirim ke browser. */
+async function handleAiTest(body, base, svc) {
+  const baseUrl = String(body?.baseUrl || '').replace(/\/$/, '');
+  const model = String(body?.model || '');
+  let apiKey = String(body?.apiKey || '').trim();
+  if (isMaskedSecret(apiKey)) apiKey = '';
+  if (!/^https?:\/\//i.test(baseUrl)) return { status: 400, json: { error: 'bad_base_url' } };
+  if (!apiKey && body?.providerId) {
+    const existing = await fetchExistingSecretSettings(base, svc);
+    const list = parseMaybeJson(existing.get('ai_providers'));
+    const provider = Array.isArray(list) ? list.find((p) => String(p?.id || '') === String(body.providerId)) : null;
+    apiKey = String(provider?.apiKey || '');
+  }
+  const hdrs = { 'Content-Type': 'application/json', ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}) };
+  const t0 = Date.now();
+  try {
+    const rModels = await fetch(`${baseUrl}/models`, { headers: hdrs, signal: AbortSignal.timeout(20000) });
+    const ms = Date.now() - t0;
+    if (!rModels.ok) {
+      const detail = (await rModels.text().catch(() => '')).slice(0, 200);
+      return { status: 200, json: { ok: false, step: 'models', status: rModels.status, ms, detail } };
+    }
+    let models = [];
+    try {
+      const j = await rModels.json();
+      const rawModels = Array.isArray(j) ? j : (j?.data || j?.models || []);
+      models = [...new Set(rawModels.map((x) => typeof x === 'string' ? x : (x?.id || x?.name || '')).filter(Boolean))].slice(0, 200);
+    } catch { /* parse gagal */ }
+    if (model) {
+      const t1 = Date.now();
+      const rChat = await fetch(`${baseUrl}/chat/completions`, {
+        method: 'POST', headers: hdrs,
+        body: JSON.stringify({ model, messages: [{ role: 'user', content: 'Balas satu kata: OKE' }], max_tokens: 8, stream: false }),
+        signal: AbortSignal.timeout(30000),
+      });
+      const chatMs = Date.now() - t1;
+      if (!rChat.ok) {
+        const detail = (await rChat.text().catch(() => '')).slice(0, 200);
+        return { status: 200, json: { ok: false, step: 'chat', status: rChat.status, ms: chatMs, detail, models } };
+      }
+      const raw = await rChat.text();
+      let reply = '';
+      try { reply = JSON.parse(raw)?.choices?.[0]?.message?.content || ''; } catch { /* SSE */ }
+      return { status: 200, json: { ok: true, step: 'chat', ms: chatMs, models, reply: reply.slice(0, 60) } };
+    }
+    return { status: 200, json: { ok: true, step: 'models', ms, models } };
+  } catch (e) {
+    const msg = String(e?.message || e);
+    return { status: 200, json: { ok: false, step: 'models', ms: Date.now() - t0, detail: /timeout|abort/i.test(msg) ? 'timeout — provider tidak menjawab' : msg.slice(0, 200) } };
+  }
+}
+
 
 export default async function handler(req, res) {
   // Hanya POST dari front-end sendiri (same-origin, tidak perlu CORS).
@@ -180,7 +339,18 @@ export default async function handler(req, res) {
     }
   }
 
-  const { method = 'GET', path = '', data, headers = {} } = body;
+  if (body.aiTest === true) {
+    const baseUrl = process.env.SUPABASE_URL || '';
+    const svc = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_KEY || '';
+    if (!baseUrl || !svc) return res.status(500).json({ error: 'server_not_configured' });
+    try {
+      const out = await handleAiTest(body, baseUrl.replace(/\/$/, ''), svc);
+      return res.status(out.status).json(out.json);
+    } catch (e) { return res.status(e.status || 502).json({ error: e.message || 'ai_test_failed' }); }
+  }
+
+  let { method = 'GET', path = '', data, headers = {} } = body;
+  let restTable = '';
   if (!path || typeof path !== 'string') {
     return res.status(400).json({ error: 'missing_path' });
   }
@@ -199,6 +369,7 @@ export default async function handler(req, res) {
     }
   } else if (path.startsWith('/rest/v1/')) {
     const table = path.slice('/rest/v1/'.length).split('?')[0].split('/')[0];
+    restTable = table;
     if (!ALLOWED_REST_TABLES.has(table)) {
       return res.status(403).json({ error: 'forbidden_table', table });
     }
@@ -234,7 +405,12 @@ export default async function handler(req, res) {
     return res.status(500).json({ error: 'server_not_configured' });
   }
 
-  const target = baseUrl.replace(/\/$/, '') + targetPath;
+  const apiBase = baseUrl.replace(/\/$/, '');
+  if (restTable === 'settings') {
+    try { data = await prepareSettingsWrite({ method, path: targetPath, data, base: apiBase, svc }); }
+    catch (e) { return res.status(e.status || 502).json({ error: e.message || 'secret_settings_merge_failed' }); }
+  }
+  const target = apiBase + targetPath;
 
   try {
     const hasBody = !['GET', 'HEAD'].includes(method);
@@ -249,7 +425,10 @@ export default async function handler(req, res) {
       body: hasBody ? JSON.stringify(data) : undefined
     });
 
-    const text = await upstream.text();
+    let text = await upstream.text();
+    if (restTable === 'settings' && text) {
+      try { text = JSON.stringify(maskSettingsPayload(JSON.parse(text))); } catch { /* bukan JSON */ }
+    }
     res.status(upstream.status);
     res.setHeader('Content-Type', upstream.headers.get('content-type') || 'application/json');
     res.send(text === '' ? null : text);

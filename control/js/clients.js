@@ -59,6 +59,9 @@ let hubLicenses = [];
 let hubLicenseDevices = [];
 let hubMemberships = [];
 let hubLoadError = false;    // true = tabel HUB gagal dimuat → jangan tampilkan data lisensi seolah lengkap
+let hubLoadErrorDetail = '';
+let clientsLoadError = null;
+export function getClientsLoadError() { return clientsLoadError; }
 let accounts = [];
 let clientViewMode = 'account';   // 'account' = kelompok pemilik | 'device' = baris lama
 let pageAccountKey = null;        // akun yang sedang dibuka di halaman detail
@@ -76,17 +79,20 @@ async function loadHubData() {
     supabaseFetch('/rest/v1/license_devices?order=activated_at.desc'),
     supabaseFetch('/rest/v1/app_memberships')
   ]);
-  hubIdentities = idRes.ok ? (idRes.data || []) : [];
-  hubLicenses = licRes.ok ? (licRes.data || []) : [];
-  hubLicenseDevices = devRes.ok ? (devRes.data || []) : [];
-  hubMemberships = memRes.ok ? (memRes.data || []) : [];
+  // Gagal sebagian: data lama dipertahankan (bukan dikosongkan seolah tidak
+  // ada lisensi), tapi hubLoadError menandai tampilan belum lengkap.
+  if (idRes.ok && Array.isArray(idRes.data)) hubIdentities = idRes.data;
+  if (licRes.ok && Array.isArray(licRes.data)) hubLicenses = licRes.data;
+  if (devRes.ok && Array.isArray(devRes.data)) hubLicenseDevices = devRes.data;
+  if (memRes.ok && Array.isArray(memRes.data)) hubMemberships = memRes.data;
   const gagal = [];
-  if (!idRes.ok) gagal.push('global_identities');
-  if (!licRes.ok) gagal.push('licenses');
-  if (!devRes.ok) gagal.push('license_devices');
-  if (!memRes.ok) gagal.push('app_memberships');
+  if (!idRes.ok || !Array.isArray(idRes.data)) gagal.push('global_identities');
+  if (!licRes.ok || !Array.isArray(licRes.data)) gagal.push('licenses');
+  if (!devRes.ok || !Array.isArray(devRes.data)) gagal.push('license_devices');
+  if (!memRes.ok || !Array.isArray(memRes.data)) gagal.push('app_memberships');
   hubLoadError = gagal.length > 0;
-  if (hubLoadError) console.warn('[hub] gagal memuat:', gagal.join(', '));
+  hubLoadErrorDetail = gagal.join(', ');
+  if (hubLoadError) console.warn('[hub] gagal memuat:', hubLoadErrorDetail);
 }
 
 /**
@@ -210,6 +216,13 @@ export const PIPELINE_STAGES = [
   { key: 'batal', label: '❌ Batal', tone: 'red' },
 ];
 
+function assertRowUpdated(res, pesan) {
+  if (!res.ok || !Array.isArray(res.data) || !res.data.length) {
+    throw new Error(pesan + ' (HTTP ' + res.status + ')');
+  }
+  return res.data[0];
+}
+
 export function stageMeta(status) {
   if (status === 'arsip') return { key: 'arsip', label: '📦 Arsip', tone: 'gray' };
   return PIPELINE_STAGES.find((s) => s.key === status) || { key: status, label: status || 'Tanpa status', tone: 'gray' };
@@ -236,27 +249,34 @@ function sheetCtaHtml(c) {
 /** Update status pipeline klien (prev/next tab status) */
 async function updateClientStatus(id, status) {
   const prev = clients.find((c) => c.id === id);
-  if (!prev) return;
+  if (!prev || prev.status === status) return;
+  // Transisi lisensi tidak boleh lewat chip pipeline polos: 'aktif' wajib
+  // generate serial + verified_at (satu PATCH di restoreClientLicense),
+  // 'batal' dari aktif wajib cabut serial (revokeClientLicense).
+  if (status === 'aktif') { restoreClientLicense(id); return; }
+  if (status === 'batal' && (prev.status === 'aktif' || prev.license_serial)) {
+    revokeClientLicense(id); return;
+  }
   clients = clients.map((c) => c.id === id ? { ...c, status } : c);
-
   renderAll();
   refreshClientPage();
   updateSidebarBadges({ clients: clients.length });
-
   try {
-    const res = await supabaseFetch(`/rest/v1/clients?id=eq.${encodeURIComponent(id)}`, {
+    // Kondisional pada status asal: balapan admin lain tidak tertimpa diam-diam.
+    const res = await supabaseFetch(
+      `/rest/v1/clients?id=eq.${encodeURIComponent(id)}&status=eq.${encodeURIComponent(prev.status)}`, {
       method: 'PATCH',
       data: { status },
       headers: { Prefer: 'return=representation' }
     });
-    if (!res.ok) throw new Error('Failed to update status');
+    assertRowUpdated(res, 'Status klien sudah berubah di server — muat ulang');
     showToast(`Status → ${plainLabel(stageMeta(status).label)}`, 1800, 'success');
   } catch (e) {
     clients = clients.map((c) => c.id === id ? prev : c);
     renderAll();
-  refreshClientPage();
+    refreshClientPage();
     console.error(e);
-    showToast('Gagal update status', 2000, 'error');
+    showToast(e.message || 'Gagal update status', 2800, 'error');
   }
 }
 
@@ -297,7 +317,7 @@ async function revokeClientLicense(id) {
       },
       headers: { Prefer: 'return=representation' }
     });
-    if (!res.ok) throw new Error('Failed to revoke');
+    assertRowUpdated(res, 'Gagal mencabut lisensi');
     showToast('🚫 Lisensi dicabut & perangkat terkunci', 2500, 'success');
   } catch (e) {
     // rollback
@@ -328,7 +348,7 @@ window.archiveClient = async function (id) {
       data: { status: 'arsip' },
       headers: { Prefer: 'return=representation' }
     });
-    if (!res.ok) throw new Error('Failed to archive');
+    assertRowUpdated(res, 'Gagal mengarsipkan klien');
     showToast('📦 Klien diarsipkan', 2200, 'success');
   } catch (e) {
     clients = clients.map((x) => x.id === id ? prev : x);
@@ -354,7 +374,7 @@ window.unarchiveClient = async function (id) {
       data: { status: 'baru' },
       headers: { Prefer: 'return=representation' }
     });
-    if (!res.ok) throw new Error('Failed to unarchive');
+    assertRowUpdated(res, 'Gagal mengeluarkan klien dari arsip');
     showToast('📤 Klien keluar dari arsip → Baru', 2200, 'success');
   } catch (e) {
     clients = clients.map((x) => x.id === id ? prev : x);
@@ -429,15 +449,16 @@ async function restoreClientLicense(id) {
       restored_at: now
     };
 
-    const res = await supabaseFetch(`/rest/v1/clients?id=eq.${encodeURIComponent(id)}`, {
+    // Satu PATCH kondisional = verifikasi+serial+status atomik di baris ini;
+    // bila admin lain sudah mengaktifkan, 0 baris -> gagal jujur, serial
+    // hasil generate tidak disimpan menimpa lisensi yang sudah aktif.
+    const res = await supabaseFetch(
+      `/rest/v1/clients?id=eq.${encodeURIComponent(id)}&status=neq.aktif`, {
       method: 'PATCH',
       data: patchData,
       headers: { Prefer: 'return=representation' }
     });
-
-    if (!res.ok) {
-      throw new Error('Gagal menyimpan lisensi ke Supabase (status ' + res.status + ')');
-    }
+    assertRowUpdated(res, 'Gagal menyimpan lisensi / klien sudah aktif di server');
 
     // 4) Update local state dengan data final
     clients = clients.map((x) => x.id === id ? {
@@ -507,7 +528,7 @@ async function reassignClientUnit(id) {
       data: { unit_id: unit },
       headers: { Prefer: 'return=representation' }
     });
-    if (!res.ok) throw new Error('Failed to reassign');
+    assertRowUpdated(res, 'Gagal reassign unit');
     showToast('↔️ Unit ID → ' + unit, 2500, 'success');
   } catch (e) {
     // Rollback
@@ -553,7 +574,7 @@ function renderHubNotice() {
     <div class="hub-notice-ic" aria-hidden="true">⚠️</div>
     <div class="hub-notice-txt">
       <strong>Data lisensi &amp; akun tidak termuat.</strong>
-      Tabel HUB (akun/lisensi/perangkat) gagal diakses, jadi kolom Lisensi dan tombol
+      Tabel HUB (${escapeHtml(hubLoadErrorDetail || 'akun/lisensi/perangkat')}) gagal diakses, jadi kolom Lisensi dan tombol
       “Buat Akun Hub” sengaja dinonaktifkan. <b>Jangan terbitkan lisensi baru sebelum
       data termuat</b> — admin bisa melihat “belum ada lisensi” padahal lisensinya ada.
     </div>
@@ -603,6 +624,9 @@ function renderClients() {
     if (clients.length) {
       empty.querySelector('.empty-t').textContent = 'Tidak ada yang cocok';
       empty.querySelector('.empty-d').textContent = 'Ubah kata kunci atau filter app/status.';
+    } else if (clientsLoadError) {
+      empty.querySelector('.empty-t').textContent = 'Data klien gagal dimuat';
+      empty.querySelector('.empty-d').textContent = 'Ini bukan berarti belum ada klien — periksa koneksi/proxy lalu muat ulang.';
     } else {
       empty.querySelector('.empty-t').textContent = 'Belum ada klien';
       empty.querySelector('.empty-d').textContent = 'Data klien muncul otomatis saat aplikasi klien pertama kali terhubung.';
@@ -944,6 +968,9 @@ function renderAccounts() {
     if (accounts.length) {
       empty.querySelector('.empty-t').textContent = 'Tidak ada akun yang cocok';
       empty.querySelector('.empty-d').textContent = 'Ubah kata kunci, filter app, atau status pipeline.';
+    } else if (clientsLoadError) {
+      empty.querySelector('.empty-t').textContent = 'Data akun gagal dimuat';
+      empty.querySelector('.empty-d').textContent = 'Ini bukan berarti belum ada akun — periksa koneksi/proxy lalu muat ulang.';
     } else {
       empty.querySelector('.empty-t').textContent = 'Belum ada akun';
       empty.querySelector('.empty-d').textContent = 'Data akun muncul otomatis saat aplikasi klien pertama kali terhubung.';
@@ -1313,7 +1340,7 @@ function renderAccountPage() {
       const acct = accounts.find((x) => x.key === el.dataset.crmWaAccount);
       if (!acct) return;
       window.openCrmWhatsApp({
-        kind: 'klien', phone: acct.wa, nama: acct.nama,
+        kind: 'klien', clientId: acct.clients[0]?.id || null, phone: acct.wa, nama: acct.nama,
         usaha: acct.nama, produk: acct.apps.map((at) => metaFor(at).label).join(', '),
         kota: acct.clients.find((c) => c.kabkota)?.kabkota || ''
       });
@@ -1445,13 +1472,18 @@ window.createHubAccount = async function (key) {
     const found = await supabaseFetch(
       '/rest/v1/global_identities?phone_e164=eq.' + encodeURIComponent(a.wa) + '&limit=1'
     );
-    if (found.ok && found.data && found.data[0]) {
+    if (!found.ok || !Array.isArray(found.data)) {
+      throw new Error('Gagal memeriksa akun Hub yang sudah ada (HTTP ' + found.status + ')');
+    }
+    if (found.data[0]) {
       gid = found.data[0].id;
       // lengkapi nama kalau masih kosong
       if (!found.data[0].display_name) {
-        await supabaseFetch('/rest/v1/global_identities?id=eq.' + encodeURIComponent(gid), {
-          method: 'PATCH', data: { display_name: displayName }
+        const nameRes = await supabaseFetch('/rest/v1/global_identities?id=eq.' + encodeURIComponent(gid), {
+          method: 'PATCH', data: { display_name: displayName },
+          headers: { Prefer: 'return=representation' }
         });
+        assertRowUpdated(nameRes, 'Akun Hub ada, tetapi nama gagal dilengkapi');
       }
     } else {
       const ins = await supabaseFetch('/rest/v1/global_identities', {
@@ -1643,7 +1675,7 @@ async function setLicenseDeviceStatus(deviceId, nextStatus) {
       },
       headers: { Prefer: 'return=representation' }
     });
-    if (!res.ok) throw new Error(res.status);
+    assertRowUpdated(res, 'Gagal mengubah status perangkat');
     await loadClients();
     renderAccountPage();
     showToast(status === 'active' ? '✅ Perangkat diaktifkan kembali' : '📱 Perangkat dinonaktifkan', 2500, 'success');
@@ -1681,7 +1713,7 @@ async function syncLicenseOutlet(licenseId, accountOutlet) {
       data: { outlet_ref: accountOutlet },
       headers: { Prefer: 'return=representation' }
     });
-    if (!res.ok) throw new Error(res.status);
+    assertRowUpdated(res, 'Gagal menyamakan outlet lisensi');
     await loadClients();
     renderAccountPage();
     showToast('🔗 Outlet lisensi disamakan dengan outlet akun', 3000, 'success');
@@ -2028,8 +2060,8 @@ window.adjustTxQuota = async function (id, delta) {
       data: { tx_adjust: next },
       headers: { Prefer: 'return=representation' }
     });
-    if (!res.ok) throw new Error(res.text || res.status);
-    c.tx_adjust = next;
+    const row = assertRowUpdated(res, 'Gagal mengubah kuota');
+    c.tx_adjust = Number(row.tx_adjust) || 0;
     renderAll();
     refreshClientPage();
     showToast(next > 0 ? `Bonus kuota kini +${next}` : next < 0 ? `Kuota kini ${next} dari global` : 'Bonus kuota dihapus', 2000, 'success');
@@ -2049,8 +2081,8 @@ window.resetTxUsage = async function (id) {
       data: { tx_used: 0, tx_month: null, tx_updated_at: new Date().toISOString() },
       headers: { Prefer: 'return=representation' }
     });
-    if (!res.ok) throw new Error(res.text || res.status);
-    c.tx_used = 0;
+    assertRowUpdated(res, 'Gagal reset penghitung');
+    c.tx_used = 0; c.tx_month = null;
     renderAll();
     refreshClientPage();
     showToast('Penghitung transaksi direset — kuota segar', 2200, 'success');
@@ -2100,23 +2132,35 @@ window.openClientAccordion = async function (id) {
 async function loadClients() {
   if (loadClients._inflight) return loadClients._inflight;
   const p = (async () => {
+    let ok = true;
     try {
       const res = await supabaseFetch('/rest/v1/clients?order=last_seen.desc');
-      clients = res.ok ? (res.data || []) : [];
+      if (!res.ok || !Array.isArray(res.data)) {
+        throw new Error('Gagal memuat klien (HTTP ' + res.status + ')');
+      }
+      clients = res.data;
+      clientsLoadError = null;
     } catch (e) {
-      clients = [];
+      // Pertahankan data lama; error tidak boleh tampil seperti "belum ada klien".
+      ok = false;
+      clientsLoadError = e;
       console.error('load clients', e);
+      showToast('Data klien gagal dimuat — tampilan bisa basi/kosong bukan karena tidak ada klien', 3400, 'error');
     }
-    // Data HUB (akun + lisensi). Gagal tidak boleh mematikan tab Klien.
     try {
       await loadHubData();
+      if (hubLoadError) ok = false;
     } catch (e) {
+      ok = false;
+      hubLoadError = true;
+      hubLoadErrorDetail = e.message || 'hub';
       console.error('load hub data', e);
     }
     renderAll();
     refreshClientPage();
     updateSidebarBadges({ clients: clients.length });
     setState('clients', clients);
+    return ok;
   })();
   loadClients._inflight = p;
   try { return await p; } finally { loadClients._inflight = null; }
@@ -2139,23 +2183,26 @@ export function renderAnalytics() {
   });
 
   if (!rows.length) {
-    host.innerHTML = `<div class="empty-state"><div class="empty-ic">${icon('chart', 34)}</div><div class="empty-t">Belum ada data klien</div><div class="empty-d">Data analitik muncul saat klien pertama kali terhubung.</div></div>`;
+    host.innerHTML = clientsLoadError
+      ? `<div class="empty-state"><div class="empty-ic">${icon('chart', 34)}</div><div class="empty-t">Analitik gagal dimuat</div><div class="empty-d">Data klien belum terbaca dari Supabase — angka kosong ini bukan data nyata. Muat ulang Dashboard.</div></div>`
+      : `<div class="empty-state"><div class="empty-ic">${icon('chart', 34)}</div><div class="empty-t">Belum ada data klien</div><div class="empty-d">Data analitik muncul saat klien pertama kali terhubung.</div></div>`;
     return;
   }
 
-  const priceForClient = (c) => Number((STATE.catalog || []).find((p) => p.appType === c.app_type)?.price) || 0;
-
-  // Per status pipeline
+  // Per status pipeline (tanpa revenue per status: harga katalog yang
+  // belum termuat pernah menghasilkan Rp0 yang terlihat seperti nyata;
+  // KPI revenue jujur ada di tile Dashboard).
   const perStatus = PIPELINE_STAGES.map((st) => {
     const list = rows.filter((c) => c.status === st.key);
-    return { ...st, n: list.length, rev: list.reduce((a, c) => a + priceForClient(c), 0) };
+    return { ...st, n: list.length };
   });
   const maxStage = Math.max(1, ...perStatus.map((s) => s.n));
 
-  // Per aplikasi
-  const perApp = Object.entries(APP_META).map(([at, m]) => ({
-    ...m, key: at, n: rows.filter((c) => c.app_type === at).length
-  })).filter((x) => x.n > 0);
+  // Per aplikasi: semua app_type yang benar-benar ada di data (bukan hanya
+  // 4 APP_META lama — masjid/minimarket/dll pernah hilang dari total).
+  const perApp = [...new Set(rows.map((c) => c.app_type || 'lain'))].map((at) => ({
+    ...metaFor(at), key: at, n: rows.filter((c) => (c.app_type || 'lain') === at).length
+  })).filter((x) => x.n > 0).sort((a, b) => b.n - a.n);
   const appTotal = perApp.reduce((a, x) => a + x.n, 0);
   const maxApp = Math.max(1, ...perApp.map((x) => x.n));
 

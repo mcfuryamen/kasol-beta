@@ -5,7 +5,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>KASIRSOLO — Control Center</title>
-<meta name="description" content="Dashboard admin KASIRSOLO: kelola landing, leads, katalog, lisensi, dan klien.">
+<meta name="description" content="Control Center KasirSolo: analitik, katalog, klien & mitra, laporan, pegawai, konten, dan pengaturan operasional.">
 <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png">
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#EA5129">
@@ -17,7 +17,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700&family=Space+Mono:wght@500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=20261212b">
+<script>try{document.documentElement.dataset.theme=localStorage.getItem('control-theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light')}catch(e){}</script>
+<link rel="stylesheet" href="style.css?v=20261212c">
 <script src="dexie.min.js"></script>
 <script src="js/env-loader.js?v=20261001c"></script>
 </head>
@@ -56,6 +57,7 @@
 
     <div class="sidebar-foot">
       <div class="sync-chip" id="syncStatus">Memuat data…</div>
+      <button class="logout-btn js-theme-toggle" type="button" aria-pressed="false">Mode gelap</button>
       <button class="logout-btn" id="logoutBtn">Keluar</button>
     </div>
   </aside>
@@ -73,6 +75,9 @@
         <h1 id="pageTitle-mobile" class="mh-title">Analitik</h1>
       </div>
       <div class="mh-right">
+        <button class="icon-btn-sm" id="globalSearchBtn-mobile" type="button" title="Pencarian global" aria-label="Buka pencarian global">⌕</button>
+        <button class="icon-btn-sm notif-btn" id="notifBtn-mobile" type="button" title="Notifikasi & antrean" aria-label="Buka notifikasi dan antrean" aria-expanded="false">🔔<span class="notif-badge" data-notif-badge hidden>0</span></button>
+        <button class="icon-btn-sm js-theme-toggle" type="button" title="Mode terang/gelap" aria-label="Ganti mode terang atau gelap" aria-pressed="false">◐</button>
         <button class="icon-btn-sm" id="refreshBtn-mobile" title="Muat ulang data" onclick="window.refreshCurrentScreen()">⟳</button>
       </div>
     </header>
@@ -86,7 +91,14 @@
         <h1 id="pageTitle">Analitik</h1><p class="topbar-sub" id="pageSubtitle">Pantau pertumbuhan, antrean tindakan, dan kesehatan ekosistem KasirSolo.</p>
       </div>
       <div class="topbar-right">
-        <button class="icon-btn" id="themeToggle" title="Mode terang/gelap" aria-label="Ganti mode terang atau gelap">◐</button>
+        <div class="global-search" id="globalSearchWrap">
+          <span class="gs-ic" aria-hidden="true">⌕</span>
+          <input type="text" inputmode="search" id="globalSearch" placeholder="Cari klien, produk, pegawai, transaksi…" aria-label="Pencarian global" autocomplete="off" aria-expanded="false" aria-controls="globalSearchResults">
+          <kbd class="gs-kbd">Ctrl K</kbd>
+          <div class="gs-results" id="globalSearchResults" role="listbox" aria-label="Hasil pencarian global" hidden></div>
+        </div>
+        <button class="icon-btn notif-btn" id="notifBtn" type="button" title="Notifikasi & antrean" aria-label="Buka notifikasi dan antrean" aria-expanded="false" aria-controls="notifPanel">🔔<span class="notif-badge" data-notif-badge hidden>0</span></button>
+        <button class="icon-btn js-theme-toggle" id="themeToggle" title="Mode terang/gelap" aria-label="Ganti mode terang atau gelap" aria-pressed="false">◐</button>
         <button class="icon-btn" id="refreshBtn" title="Muat ulang data" onclick="window.refreshCurrentScreen()">⟳</button>
         <div class="user-chip">
           <div class="user-avatar">A</div>
@@ -686,7 +698,7 @@
     <div class="sheet-handle"></div>
     <div class="text-center mb6"><img id="onbLogo" src="assets/logo.png" class="logo-lg" alt="logo"></div>
     <div class="sheet-title text-center"><span>Selamat Datang! 👋</span></div>
-    <p class="muted-note text-center">Konfigurasi admin marketing untuk pertama kali.</p>
+    <p class="muted-note text-center">Konfigurasi awal Control Center untuk pertama kali.</p>
     <div class="field"><label class="field-label" for="onbBizName">Nama Usaha</label><input type="text" id="onbBizName" placeholder="Contoh: PT Mesin Kasir Solo"></div>
     <div class="field"><label class="field-label" for="onbOwnerName">Nama Admin</label><input type="text" id="onbOwnerName" placeholder="Contoh: Budi Santoso"></div>
     <div class="field"><label class="field-label" for="onbPhone">No. Telepon Admin</label><input type="tel" id="onbPhone" placeholder="08xxxxxxxxxx"></div>
@@ -744,6 +756,8 @@
       <button class="more-menu-item" onclick="switchScreen('settings'); closeSheet('sheetMoreMenu');"><span class="mmi-ic">⚙</span><div class="mmi-text"><div class="mmi-title">Pengaturan</div><div class="mmi-desc">Usaha, pembayaran, dan Otak AI Global</div></div><span class="mmi-arrow">›</span></button>
       <button class="more-menu-item" onclick="switchScreen('sinkronisasi'); closeSheet('sheetMoreMenu');"><span class="mmi-ic">⇅</span><div class="mmi-text"><div class="mmi-title">Sinkronisasi</div><div class="mmi-desc">Status koneksi dan pembaruan data</div></div><span class="mmi-arrow">›</span></button>
       <button class="more-menu-item" onclick="switchScreen('bantuan'); closeSheet('sheetMoreMenu');"><span class="mmi-ic">?</span><div class="mmi-text"><div class="mmi-title">Bantuan</div><div class="mmi-desc">Panduan bekerja di Control</div></div><span class="mmi-arrow">›</span></button>
+      <button class="more-menu-item js-theme-toggle" type="button" aria-pressed="false"><span class="mmi-ic">◐</span><div class="mmi-text"><div class="mmi-title" data-theme-label>Mode gelap</div><div class="mmi-desc">Ganti tampilan terang / gelap</div></div><span class="mmi-arrow">›</span></button>
+      <button class="more-menu-item js-logout" type="button"><span class="mmi-ic">⎋</span><div class="mmi-text"><div class="mmi-title">Keluar</div><div class="mmi-desc">Akhiri sesi administrator di perangkat ini</div></div><span class="mmi-arrow">›</span></button>
     </div>
   </div>
 </div>
@@ -768,10 +782,35 @@
   </div>
 </div>
 
+<!-- PENCARIAN GLOBAL (HP) -->
+<div class="overlay" id="sheetGlobalSearch" onclick="event.target===this&&closeSheet('sheetGlobalSearch')">
+  <div class="sheet gs-sheet" role="dialog" aria-modal="true" aria-labelledby="gsMobileTitle">
+    <div class="sheet-handle"></div>
+    <div class="sheet-title"><span id="gsMobileTitle">Pencarian Global</span><button type="button" class="sheet-close" aria-label="Tutup pencarian" onclick="closeSheet('sheetGlobalSearch')">✕</button></div>
+    <div class="sheet-body">
+      <div class="global-search gs-mobile">
+        <span class="gs-ic" aria-hidden="true">⌕</span>
+        <input type="text" inputmode="search" id="globalSearch-mobile" placeholder="Cari klien, produk, pegawai, transaksi…" aria-label="Pencarian global" autocomplete="off" aria-controls="globalSearchResults-mobile">
+      </div>
+      <div class="gs-results gs-results-mobile" id="globalSearchResults-mobile" role="listbox" aria-label="Hasil pencarian global"></div>
+      <p class="gs-note">Mencari di data yang sudah termuat di Control: katalog, klien, dan halaman operasional yang pernah dibuka.</p>
+    </div>
+  </div>
+</div>
+
+<!-- PANEL NOTIFIKASI & ANTREAN -->
+<div class="overlay" id="sheetNotifications" onclick="event.target===this&&closeSheet('sheetNotifications')">
+  <div class="sheet notif-sheet" role="dialog" aria-modal="true" aria-labelledby="notifTitle">
+    <div class="sheet-handle"></div>
+    <div class="sheet-title"><span id="notifTitle">Notifikasi &amp; Antrean</span><button type="button" class="sheet-close" aria-label="Tutup notifikasi" onclick="closeSheet('sheetNotifications')">✕</button></div>
+    <div class="sheet-body" id="notifPanel"><p class="muted">Memuat notifikasi…</p></div>
+  </div>
+</div>
+
 <!-- TOAST -->
 <div id="toast" class="toast-host" role="status" aria-live="polite"></div>
 
 <!-- APP MODULE -->
-<script type="module" src="js/app.js?v=20261212b"></script>
+<script type="module" src="js/app.js?v=20261212c"></script>
 </body>
 </html>

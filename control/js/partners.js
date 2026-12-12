@@ -33,6 +33,7 @@ let wallets = [];   // referral_wallets (saldo poin mitra)
 let payouts = [];   // payout_requests (riwayat pencairan)
 let codes = [];     // license_codes kind='referral' (kode universal mitra)
 let loaded = false;
+let loadError = null;
 let filterStatus = '';
 let filterQuery = '';
 
@@ -76,7 +77,7 @@ async function fetchWallets() {
 }
 
 async function fetchPayouts() {
-  const res = await supabaseFetch('/rest/v1/payout_requests?select=id,partner_id,amount_rupiah,points_used,payout_type,bank_info,status,created_at&order=created_at.desc&limit=500');
+  const res = await supabaseFetch('/rest/v1/payout_requests?select=id,partner_id,amount_rupiah,points_used,payout_type,bank_info,bank_name,bank_account,account_name,status,admin_note,processed_at,paid_at,created_at&order=created_at.desc&limit=500');
   if (!res.ok) {
     console.error('payout_requests fetch failed:', res.status, res.text);
     throw new Error('Gagal memuat pencairan (HTTP ' + res.status + ')');
@@ -98,9 +99,15 @@ async function fetchAll() {
   if (host && !loaded) {
     host.innerHTML = '<div class="muted" style="padding:16px 0;text-align:center">⏳ Memuat mitra…</div>';
   }
-  await Promise.all([fetchPartners(), fetchWallets(), fetchPayouts(), fetchCodes()]);
-  loaded = true;
+  // Parsial gagal: dataset yang berhasil tetap tampil, yang gagal
+  // mempertahankan data lama + ditandai error (bukan kosong seolah nyata).
+  const results = await Promise.allSettled([fetchPartners(), fetchWallets(), fetchPayouts(), fetchCodes()]);
+  const gagal = results.filter((r) => r.status === 'rejected');
+  loadError = gagal.length ? gagal.map((r) => r.reason?.message || 'gagal memuat').join('; ') : null;
+  if (!gagal.length) loaded = true;
   renderAll();
+  if (loadError) showToast('Sebagian data mitra gagal dimuat: ' + loadError, 3600, 'error');
+  return !loadError;
 }
 
 /* =================== Helper =================== */
@@ -149,9 +156,10 @@ function renderStatline() {
   const total = partners.length;
   const aktif = partners.filter((p) => p.status === 'aktif').length;
   const linked = partners.filter((p) => p.global_identity_id).length;
-  const ready = wallets.reduce((s, w) => s + (Number(w.points_balance) || 0), 0);
+  const ready = wallets.filter((w) => w.partner_id).reduce((s, w) => s + (Number(w.points_balance) || 0), 0);
   const pendingPayout = payouts.filter((p) => p.status === 'pending').length;
   host.innerHTML =
+    (loadError ? '<span class="oc-stat-err">⚠️ Sebagian data gagal dimuat/basi</span>' : '') +
     `<span><b>${total}</b> mitra</span>` +
     `<span>Aktif <b>${aktif}</b></span>` +
     `<span>Akun global <b>${linked}</b></span>` +
@@ -191,6 +199,9 @@ function renderList() {
     if (partners.length) {
       if (t) t.textContent = 'Tidak ada mitra yang cocok';
       if (d) d.textContent = 'Ubah kata kunci pencarian atau pilih filter status lain.';
+    } else if (loadError) {
+      if (t) t.textContent = 'Data mitra gagal dimuat';
+      if (d) d.textContent = 'Ini bukan berarti belum ada mitra — periksa koneksi/proxy lalu muat ulang.';
     } else {
       if (t) t.textContent = 'Belum ada mitra';
       if (d) d.textContent = 'Mitra daftar mandiri di mitra.kasirsolo.com/daftar — datanya muncul di sini.';
@@ -260,7 +271,7 @@ function openPartnerDetail(partnerId) {
     <div class="oc-row" style="cursor:default">
       <div class="oc-main">
         <div class="oc-name">${escapeHtml(formatRupiah(Number(pr.amount_rupiah) || 0))} <span class="mono">${Number(pr.points_used) || 0} poin</span></div>
-        <div class="oc-sub">${escapeHtml(formatDate(pr.created_at))}${pr.bank_info ? ' · ' + escapeHtml(pr.bank_info) : ''}</div>
+        <div class="oc-sub">${escapeHtml(formatDate(pr.created_at))} · ${escapeHtml(pr.payout_type || 'withdraw')}${(pr.bank_info || [pr.bank_name, pr.bank_account, pr.account_name].filter(Boolean).join(' ')) ? ' · ' + escapeHtml(pr.bank_info || [pr.bank_name, pr.bank_account, pr.account_name].filter(Boolean).join(' ')) : ''}${pr.paid_at ? ' · dibayar ' + escapeHtml(formatDate(pr.paid_at)) : ''}</div>
       </div>
       <div class="oc-side"><span class="badge ${pr.status === 'dibayar' ? 'green' : pr.status === 'ditolak' ? 'red' : 'yellow'}">${escapeHtml(pr.status || '?')}</span></div>
     </div>`).join('')
@@ -465,17 +476,12 @@ window.partnerResolvePending = async function () {
 };
 
 window.refreshPartners = async function () {
-  await fetchAll();
+  return fetchAll();
 };
 
 /* =================== Init =================== */
 
 export async function initPartnersTab() {
   bindSearch();
-  try {
-    await fetchAll();
-  } catch (e) {
-    console.error('initPartnersTab:', e);
-    showToast(e.message || 'Gagal memuat data mitra', 3000, 'error');
-  }
+  await fetchAll(); // error parsial sudah ditandai + toast di fetchAll
 }

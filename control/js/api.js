@@ -10,8 +10,10 @@
  *     dan dikirim via header `x-admin-key` pada setiap request — siapa pun yang
  *     membuka DevTools bisa mencuri kunci ini.
  *   Sekarang:  browser mengambil session token pendek (time-limited, 24 jam)
- *     via GET /api/token. Token di-derivasi dari ADMIN_API_KEY server-side dan
- *     kadaluarsa otomatis. Tidak ada state server (validasi murni HMAC crypto).
+ *     via GET /api/token (digate cookie login HttpOnly). Token HANYA di memori
+ *     tab ini — tidak pernah ke localStorage/sessionStorage; sisa token lama
+ *     di storage dibersihkan saat modul dimuat. Reload = ambil token baru
+ *     memakai cookie HttpOnly yang sama.
  *
  * Hasil: { ok, status, data, text }
  *   - data : JSON parsed (null kalau respons kosong / bukan JSON)
@@ -19,55 +21,32 @@
  * =============================================================================
  */
 
-const TOKEN_STORAGE_KEY = 'kasirsolo:session_token';
-const TOKEN_EXPIRY_KEY  = 'kasirsolo:session_expires_at';
+// Kunci lama — hanya untuk dibersihkan, tidak pernah ditulis lagi.
+const LEGACY_TOKEN_KEYS = ['kasirsolo:session_token', 'kasirsolo:session_expires_at'];
 const TOKEN_REFRESH_BUFFER_MS = 5 * 60 * 1000; // refresh 5 menit sebelum expire
 const MAX_REFRESH_RETRIES = 2;
 
-let currentToken    = null;
+let currentToken    = null; // memori saja
 let currentExpiresAt = 0;
 let refreshInFlight = false;
 
 // ── Session token helpers ──────────────────────────────────────────────────────
 
-function readStoredToken() {
-  try {
-    const t = (typeof window !== 'undefined')
-      ? (window.localStorage?.getItem(TOKEN_STORAGE_KEY) || window.sessionStorage?.getItem(TOKEN_STORAGE_KEY))
-      : null;
-    if (!t) return null;
-    currentToken = t;
-    const exp = (typeof window !== 'undefined')
-      ? (window.localStorage?.getItem(TOKEN_EXPIRY_KEY) || window.sessionStorage?.getItem(TOKEN_EXPIRY_KEY))
-      : null;
-    currentExpiresAt = exp ? parseInt(exp, 10) : 0;
-    return t;
-  } catch { return null; }
+/** Hapus sisa token versi lama dari local/sessionStorage. */
+function clearLegacyTokenStorage() {
+  for (const api of ['localStorage', 'sessionStorage']) {
+    try {
+      const store = typeof window !== 'undefined' && window[api];
+      if (store) for (const key of LEGACY_TOKEN_KEYS) store.removeItem(key);
+    } catch { /* storage tidak tersedia */ }
+  }
 }
 
-function writeStoredToken(token, expiresAt) {
-  try {
-    const ls = typeof window !== 'undefined' && window.localStorage;
-    const ss = typeof window !== 'undefined' && window.sessionStorage;
-    const val = String(expiresAt);
-    if (ls)  ls.setItem(TOKEN_STORAGE_KEY, token);
-    if (ls)  ls.setItem(TOKEN_EXPIRY_KEY,  val);
-    if (ss)  ss.setItem(TOKEN_STORAGE_KEY, token);
-    if (ss)  ss.setItem(TOKEN_EXPIRY_KEY,  val);
-  } catch { /* quota exceeded silently */ }
-}
-
+/** Lupakan token di memori + bersihkan sisa storage lama. */
 function clearStoredToken() {
-  try {
-    ['localStorage', 'sessionStorage'].forEach((api) => {
-      try {
-        if (typeof window !== 'undefined' && window[api]) {
-          window[api].removeItem(TOKEN_STORAGE_KEY);
-          window[api].removeItem(TOKEN_EXPIRY_KEY);
-        }
-      } catch {}
-    });
-  } catch {}
+  currentToken = null;
+  currentExpiresAt = 0;
+  clearLegacyTokenStorage();
 }
 
 /** Cek apakah token terkini masih valid (ada buffer sebelum expire). */
@@ -121,9 +100,8 @@ export async function refreshSessionToken(force = false) {
         throw new Error('respons token tidak valid');
       }
 
-      currentToken     = data.token;
+      currentToken     = data.token; // memori saja, tidak disimpan ke storage
       currentExpiresAt = data.expiresAt;
-      writeStoredToken(currentToken, currentExpiresAt);
       return;
     } catch (e) {
       console.warn('[api] refreshSessionToken gagal:', e);
@@ -139,7 +117,7 @@ export async function refreshSessionToken(force = false) {
 
 // Initialize token saat module dimuat (tanpa blocking UI)
 (async function initToken() {
-  readStoredToken();
+  clearLegacyTokenStorage();
   if (!isSessionTokenValid()) {
     // Jangan block — refresh lazy (hanya pertama kali / setelah expiry)
     refreshSessionToken().catch(() => {});
@@ -213,6 +191,7 @@ export async function supabaseFetch(path, { method = 'GET', data, headers = {} }
   while (retries < MAX_REFRESH_RETRIES) {
     const r = await fetch('/api/rest', {
       method: 'POST',
+      credentials: 'same-origin',
       headers: {
         ...hdrs,
         ...(Object.keys(headers).length ? headers : {})
@@ -257,6 +236,7 @@ export async function supabaseStorageSign(bucket, objectPath, unitId, orderId) {
   while (retries < MAX_REFRESH_RETRIES) {
     const r = await fetch('/api/rest', {
       method: 'POST',
+      credentials: 'same-origin',
       headers: { ...hdrs, 'Content-Type': 'application/json' },
       // `unitId` wajib untuk bukti: server hanya menandatangani objek yang
       // path-nya cocok dengan baris `clients` milik unit tersebut.
@@ -297,6 +277,7 @@ export async function supabaseStorageUpload(bucket, file) {
 
     const r = await fetch('/api/rest', {
       method: 'POST',
+      credentials: 'same-origin',
       headers: { ...hdrs, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         storage: true,
@@ -339,6 +320,7 @@ export async function controlApi(path, payload) {
   while (retries < MAX_REFRESH_RETRIES) {
     const r = await fetch(path, {
       method: 'POST',
+      credentials: 'same-origin',
       headers: { ...hdrs, 'Content-Type': 'application/json' },
       body: JSON.stringify(payload || {})
     });
@@ -375,6 +357,7 @@ export async function licenseApi(action, payload) {
   while (retries < MAX_REFRESH_RETRIES) {
     const r = await fetch('/api/license', {
       method: 'POST',
+      credentials: 'same-origin',
       headers: {
         ...hdrs,
         'Content-Type': 'application/json'

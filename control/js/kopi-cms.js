@@ -1,9 +1,10 @@
 /**
  * CMS Konten Kopi Gerobakan — di dalam produk Ide Bisnis (Katalog).
- * CMS konten Kopi Gerobakan
- * Control. Dokumen tersimpan di site_content
- * ide_bisnis_cms_kopi_gerobakan lewat proxy admin yang sama;
- * status Draf/Tayang diputuskan pemilik. Harga/paket tidak disentuh.
+ * Draf + status tersimpan PRIVAT di ide_bisnis_cms_documents (slug
+ * kopi-gerobakan; tabel generik per blueprint, RLS deny — hanya service_role
+ * lewat proxy admin). site_content ide_bisnis_cms_kopi_gerobakan HANYA
+ * ditulis saat status Tayang (publikasi); menyimpan Draf tidak menyentuh
+ * site_content. Harga/paket tidak disentuh.
  */
 import { escapeHtml } from './utils.js';
 import { showToast } from './toast.js';
@@ -12,6 +13,8 @@ import { supabaseFetch } from './api.js';
 import { KOPI_CHAPTERS, KOPI_WORKSHEET, KOPI_SOP_DOCUMENTS } from './kopi-cms-data.js';
 
 export const KOPI_CMS_KEY = 'ide_bisnis_cms_kopi_gerobakan';
+export const KOPI_CMS_SLUG = 'kopi-gerobakan';
+let privateMeta = {};
 const FIELD_KEY_RE = /^[a-z0-9_]{1,60}$/;
 
 let doc = null;
@@ -62,19 +65,53 @@ function counts(content) {
 }
 
 async function fetchDoc() {
-  const res = await supabaseFetch(`/rest/v1/site_content?select=key,value&key=eq.${KOPI_CMS_KEY}`);
-  if (!res.ok) throw new Error(`Gagal memuat CMS (HTTP ${res.status})`);
-  return (res.data || [])[0]?.value ?? null;
+  // Sumber utama: baris privat generik per blueprint.
+  const res = await supabaseFetch(`/rest/v1/ide_bisnis_cms_documents?select=slug,title,status,content,meta,updated_at&slug=eq.${KOPI_CMS_SLUG}`);
+  if (!res.ok) throw new Error(`Gagal memuat CMS privat (HTTP ${res.status})`);
+  const row = (res.data || [])[0];
+  if (row) {
+    privateMeta = row.meta && typeof row.meta === 'object' ? row.meta : {};
+    const content = row.content?.content ?? row.content;
+    return { status: row.status === 'published' ? 'tayang' : 'draf', content, updatedAt: row.updated_at || null };
+  }
+  // Belum ada baris privat: baca legacy site_content sekali sebagai bahan
+  // migrasi (tidak menulis apa pun). Simpan berikutnya masuk tabel privat.
+  const legacy = await supabaseFetch(`/rest/v1/site_content?select=key,value&key=eq.${KOPI_CMS_KEY}`);
+  if (!legacy.ok) throw new Error(`Gagal memuat CMS (HTTP ${legacy.status})`);
+  return (legacy.data || [])[0]?.value ?? null;
 }
 
 async function writeDoc(value) {
+  const tayang = value.status === 'tayang';
+  privateMeta = {
+    ...privateMeta,
+    public_key: KOPI_CMS_KEY,
+    ...(tayang ? { published_at: value.updatedAt } : {}),
+  };
+  // 1) Selalu simpan ke tabel privat (draf maupun tayang).
+  const priv = await supabaseFetch('/rest/v1/ide_bisnis_cms_documents?on_conflict=slug', {
+    method: 'POST',
+    data: [{
+      slug: KOPI_CMS_SLUG,
+      title: 'Kopi Gerobakan',
+      status: tayang ? 'published' : 'draft',
+      content: value.content,
+      meta: privateMeta,
+      updated_at: value.updatedAt,
+    }],
+    headers: { Prefer: 'resolution=merge-duplicates,return=representation' },
+  });
+  if (!priv.ok) throw new Error(`Gagal menyimpan draf CMS privat (HTTP ${priv.status})`);
+  // 2) Publikasi HANYA saat Tayang. Draf tidak menulis site_content —
+  //    versi tayang terakhir (bila ada) tetap yang dibaca pembeli.
+  if (!tayang) return;
   const check = await supabaseFetch(`/rest/v1/site_content?select=key&key=eq.${KOPI_CMS_KEY}`);
-  if (!check.ok) throw new Error(`Gagal cek baris CMS (HTTP ${check.status})`);
+  if (!check.ok) throw new Error(`Gagal cek baris publikasi CMS (HTTP ${check.status})`);
   const exists = (check.data || []).length > 0;
   const res = exists
     ? await supabaseFetch(`/rest/v1/site_content?key=eq.${KOPI_CMS_KEY}`, { method: 'PATCH', data: { value }, headers: { Prefer: 'return=representation' } })
     : await supabaseFetch('/rest/v1/site_content', { method: 'POST', data: { key: KOPI_CMS_KEY, value }, headers: { Prefer: 'return=representation' } });
-  if (!res.ok) throw new Error(`Gagal menyimpan CMS (HTTP ${res.status})`);
+  if (!res.ok) throw new Error(`Draf tersimpan privat, publikasi Tayang gagal (HTTP ${res.status})`);
 }
 
 function dirty() { return JSON.stringify(doc) !== savedJson; }
@@ -313,7 +350,7 @@ function render() {
           <button type="button" class="ide-seg-btn${doc.status === 'draf' ? ' active' : ''}" data-act="status" data-v="draf">Draf</button>
           <button type="button" class="ide-seg-btn${doc.status === 'tayang' ? ' active' : ''}" data-act="status" data-v="tayang">Tayang</button>
         </div>
-        <p class="cms-status-note">${doc.status === 'draf' ? 'Draf: hanya terlihat di Control, pembeli belum melihat versi ini.' : 'Tayang: versi inilah yang dibaca web pembeli.'}</p>
+        <p class="cms-status-note">${doc.status === 'draf' ? 'Draf: tersimpan privat di Control, tidak diterbitkan. Versi Tayang terakhir (bila ada) tetap dibaca pembeli.' : 'Tayang: versi inilah yang diterbitkan dan dibaca web pembeli.'}</p>
       </div>
     </div>
     <div class="cms-savebar">
@@ -321,7 +358,7 @@ function render() {
       <button type="button" class="btn btn-outline btn-sm" data-act="reset">Kembalikan isi awal</button>
       <button type="button" class="btn btn-primary btn-sm" id="kopiCmsSaveBtn" data-act="save">Simpan</button>
     </div>
-    <p class="cms-scope">Isi &amp; status tersimpan di Supabase Control (<b>site_content.${KOPI_CMS_KEY}</b>). Harga dan paket tidak diubah CMS ini.</p>
+    <p class="cms-scope">Draf tersimpan privat (<b>ide_bisnis_cms_documents · ${KOPI_CMS_SLUG}</b>); hanya status Tayang yang diterbitkan ke <b>site_content.${KOPI_CMS_KEY}</b>. Harga dan paket tidak diubah CMS ini.</p>
     <div class="cms-tabs" role="tablist" aria-label="Bagian CMS Kopi Gerobakan">
       ${tabs.map(([k, label]) => `<button type="button" class="${tab === k ? 'on' : ''}" data-act="tab" data-v="${k}">${label}</button>`).join('')}
     </div>

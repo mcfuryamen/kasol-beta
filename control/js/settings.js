@@ -21,12 +21,29 @@ function escapeAttribute(value) {
 const MAX_QRIS_SIZE = 5 * 1024 * 1024;
 const QRIS_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp']);
 
+// Nomor rekening write-only: browser hanya memegang last4/masked dari server.
+// accountNumber di state lokal hanya berisi ketikan baru yang belum disimpan.
 const MOCK_PAYMENT_SETTINGS = {
   qrisUrl: '',
   bank: '',
   accountNumber: '',
+  accountNumberLast4: '',
+  accountNumberMasked: '',
+  accountNumberSet: false,
   accountName: ''
 };
+
+function maskLocalAccountNumber(payment) {
+  const num = String(payment?.accountNumber || '').replace(/\s+/g, '');
+  if (!num || /[•*]/.test(num)) return { ...payment, accountNumber: '' };
+  return {
+    ...payment,
+    accountNumber: '',
+    accountNumberLast4: num.slice(-4),
+    accountNumberMasked: `••••${num.slice(-4)}`,
+    accountNumberSet: true
+  };
+}
 
 function getPaymentSettings(settings = STATE.settings || {}) {
   return {
@@ -60,6 +77,14 @@ export function initSettings() {
   subscribe('settings', renderSettingsForm);
   subscribe('catalog', renderSettingsForm); // for app count in info
   
+  // Bersihkan nomor rekening utuh sisa versi lama dari state lokal.
+  const scrubbed = maskLocalAccountNumber(getPaymentSettings());
+  if (scrubbed.accountNumber !== getPaymentSettings().accountNumber) {
+    const merged = { ...(STATE.settings || {}), payment: scrubbed };
+    storage.set('settings', merged);
+    setState('settings', merged);
+  }
+
   // Initial render
   renderSettingsForm();
   syncPaymentSettingsFromSupabase();
@@ -110,6 +135,14 @@ export function renderSettingsForm() {
     const el = document.getElementById(id);
     if (el) el.value = value;
   });
+  const accountEl = document.getElementById('setAccountNumber');
+  if (accountEl) {
+    accountEl.value = '';
+    accountEl.placeholder = payment.accountNumberMasked
+      ? `Tersimpan ${payment.accountNumberMasked} — kosongkan untuk mempertahankan, isi untuk mengganti`
+      : 'Nomor rekening';
+    accountEl.autocomplete = 'off';
+  }
 
   const qrisPreview = document.getElementById('qrisUploadPreview');
   if (qrisPreview) {
@@ -121,7 +154,7 @@ export function renderSettingsForm() {
 
   const paymentStatus = document.getElementById('paymentSettingsStatus');
   if (paymentStatus) {
-    const configured = payment.qrisUrl || payment.bank || payment.accountNumber || payment.accountName;
+    const configured = payment.qrisUrl || payment.bank || payment.accountNumber || payment.accountNumberSet || payment.accountName;
     paymentStatus.textContent = configured ? 'Siap dipakai' : 'Belum diatur';
     paymentStatus.classList.toggle('is-ready', !!configured);
   }
@@ -220,7 +253,11 @@ async function syncPaymentSettingsFromSupabase() {
       if (row.key === 'qris_url') fromCloud.qrisUrl = value.url || '';
       if (row.key === 'bank_info') {
         fromCloud.bank = value.bank || '';
-        fromCloud.accountNumber = value.account_number || '';
+        // Server hanya mengirim last4/masked; nomor utuh tidak ke browser.
+        fromCloud.accountNumber = '';
+        fromCloud.accountNumberLast4 = value.account_number_last4 || '';
+        fromCloud.accountNumberMasked = value.account_number_masked || '';
+        fromCloud.accountNumberSet = Boolean(value.account_number_set);
         fromCloud.accountName = value.account_name || '';
       }
     });
@@ -276,15 +313,19 @@ window.savePaymentSettings = async function() {
     showToast('URL QRIS harus diawali http:// atau https://', 2500, 'warning');
     return;
   }
+  const saved = getPaymentSettings();
+  const hasSavedAccount = Boolean(saved.accountNumberSet);
   const hasBankDetails = payment.bank || payment.accountNumber || payment.accountName;
-  if (hasBankDetails && (!payment.bank || !payment.accountNumber || !payment.accountName)) {
+  // Nomor kosong + ada nomor tersimpan = pertahankan (server-side).
+  if (hasBankDetails && (!payment.bank || (!payment.accountNumber && !hasSavedAccount) || !payment.accountName)) {
     showToast('Lengkapi semua detail rekening atau kosongkan semuanya', 2500, 'warning');
     return;
   }
+  const clearAccount = !hasBankDetails && hasSavedAccount;
 
   const cloudRows = [
     { key: 'qris_url', value: { url: payment.qrisUrl } },
-    { key: 'bank_info', value: { bank: payment.bank, account_number: payment.accountNumber, account_name: payment.accountName } }
+    { key: 'bank_info', value: { bank: payment.bank, account_number: payment.accountNumber, account_name: payment.accountName, ...(clearAccount ? { clear_account_number: true } : {}) } }
   ];
   const cloudRes = await supabaseFetch('/rest/v1/settings?on_conflict=key', {
     method: 'POST',
@@ -296,7 +337,12 @@ window.savePaymentSettings = async function() {
     return;
   }
 
-  const newSettings = { ...(STATE.settings || {}), payment };
+  const localPayment = clearAccount
+    ? { ...payment, accountNumber: '', accountNumberLast4: '', accountNumberMasked: '', accountNumberSet: false }
+    : payment.accountNumber
+      ? maskLocalAccountNumber(payment)
+      : { ...payment, accountNumber: '', accountNumberLast4: saved.accountNumberLast4 || '', accountNumberMasked: saved.accountNumberMasked || '', accountNumberSet: hasSavedAccount };
+  const newSettings = { ...(STATE.settings || {}), payment: localPayment };
   const success = await storage.set('settings', newSettings);
   if (success) {
     setState('settings', newSettings);
@@ -352,8 +398,9 @@ window.importAdminBackup = async function(event) {
 
     // Restore each section
     if (data.settings) {
-      await storage.set('settings', data.settings);
-      setState('settings', data.settings);
+      const imported = { ...data.settings, payment: maskLocalAccountNumber(getPaymentSettings(data.settings)) };
+      await storage.set('settings', imported);
+      setState('settings', imported);
     }
     if (data.catalog) {
       await storage.set('catalog', data.catalog);

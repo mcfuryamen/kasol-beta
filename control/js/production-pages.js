@@ -128,8 +128,17 @@ async function renderBantuan() {
     ['Analitik', 'Pantau pertumbuhan, antrean tindakan, dan kesehatan ekosistem.'],
     ['Katalog', 'Kelola software, hardware, jasa layanan, lisensi, promo, dan CMS konten blueprint.'],
     ['Klien & Mitra', 'Kelola daftar, verifikasi pembayaran, lisensi, mitra, outreach, dan riwayat WhatsApp.'],
-    ['Laporan', 'Tinjau pemasukan, pengeluaran, pesanan, pembayaran klien, dan pencairan mitra.'],
+    ['Laporan', 'Tinjau pemasukan, pengeluaran, pesanan, pembayaran klien, stok hardware, jadwal jasa, dan pencairan mitra.'],
+    ['Pegawai', 'Kelola tim internal, lowongan, dan kandidat.'],
+    ['Kontak', 'Tinjau pesan masuk dan riwayat komunikasi WhatsApp.'],
+    ['Konten Web', 'Kelola konten website kasirsolo.com.'],
+    ['Grow Up', 'Kelola antrian posting dan kalender konten.'],
+    ['Agent AI', 'Tinjau draft agent dan kelola provider Otak AI Global.'],
     ['Pengaturan', 'Atur profil usaha, pembayaran, Otak AI Global, dan keamanan akun administrator.'],
+    ['Sinkronisasi', 'Periksa status koneksi, notifikasi administrator, dan error sinkronisasi.'],
+    ['Bantuan', 'Panduan singkat untuk bekerja di setiap menu Control.'],
+    ['Pencarian global', 'Tekan Ctrl+K (atau ikon kaca pembesar di HP) untuk mencari klien, produk, pegawai, dan data operasional yang sudah termuat.'],
+    ['Notifikasi & antrean', 'Ikon lonceng menampilkan notifikasi administrator dan antrean tindakan yang menunggu.'],
   ];
   host.innerHTML = `
     ${panel('Panduan Control', 'Cara kerja setiap menu utama.', list(guides, ([t, d]) => row(t, d), ''))}
@@ -150,6 +159,7 @@ async function renderAiSettings() {
 
 
 const cache = {};
+window.__controlProdCache = cache; // dibaca pencarian global (navigation.js)
 const F = (key, label, type = 'text', options = null) => ({ key, label, type, options });
 const CRUD = {
   finance_transactions: { title: 'Transaksi keuangan', screen: 'laporan', fields: [F('kind','Jenis','select',['pemasukan','pengeluaran']),F('category','Kategori'),F('source','Sumber','select',['lisensi','ide_bisnis','hardware','jasa','mitra','lainnya']),F('description','Keterangan','textarea'),F('amount','Nominal','number'),F('payment_method','Metode','select',['qris','transfer_bank','tunai','lainnya']),F('status','Status','select',['terverifikasi','menunggu','ditolak'])] },
@@ -166,21 +176,118 @@ const CRUD = {
   help_articles: { title: 'Artikel bantuan', screen: 'bantuan', fields: [F('title','Judul'),F('slug','Slug'),F('category','Kategori'),F('body','Isi','textarea'),F('sort_order','Urutan','number'),F('published','Terbit','select',['false','true'])] },
 };
 let crudState = null;
+const OPTION_LABEL = { true: 'Ya', false: 'Tidak' };
+const optLabel = (o) => OPTION_LABEL[o] || String(o).replace(/_/g, ' ');
+const fmtDateId = (iso) => {
+  if (!iso) return 'Pilih tanggal';
+  const d = new Date(iso + 'T00:00:00');
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
+};
+
+function fieldHtml(f, value) {
+  const label = `<label class="field-label" id="crud-label-${f.key}">${esc(f.label)}</label>`;
+  if (f.type === 'select') {
+    return `<div class="field">${label}<div class="prod-select" data-crud-field="${f.key}" data-value="${esc(value)}">
+      <button type="button" class="prod-select-btn" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="crud-label-${f.key}">
+        <span>${esc(value === '' || value == null ? 'Pilih…' : optLabel(value))}</span><span aria-hidden="true">▾</span></button>
+      <div class="prod-select-list" role="listbox" hidden>${f.options.map((o) =>
+        `<button type="button" role="option" aria-selected="${String(value) === o}" class="${String(value) === o ? 'on' : ''}" data-value="${esc(o)}">${esc(optLabel(o))}</button>`).join('')}</div>
+    </div></div>`;
+  }
+  if (f.type === 'date') {
+    const iso = value ? String(value).slice(0, 10) : '';
+    return `<div class="field">${label}<div class="prod-date" data-crud-field="${f.key}" data-value="${esc(iso)}">
+      <button type="button" class="prod-select-btn" aria-haspopup="dialog" aria-expanded="false" aria-labelledby="crud-label-${f.key}">
+        <span>${esc(fmtDateId(iso))}</span><span aria-hidden="true">📅</span></button>
+      <div class="prod-cal" role="dialog" aria-label="Pilih ${esc(f.label)}" hidden></div>
+    </div></div>`;
+  }
+  if (f.type === 'file') {
+    return `<div class="field">${label}<div class="prod-file" data-crud-field="${f.key}">
+      <button type="button" class="btn btn-outline btn-sm">Pilih berkas</button>
+      <span class="prod-file-name">Belum ada berkas dipilih</span>
+      <input type="file" hidden ${f.accept ? `accept="${esc(f.accept)}"` : ''}></div></div>`;
+  }
+  if (f.type === 'textarea') return `<div class="field">${label}<textarea data-crud-field="${f.key}" rows="3" aria-labelledby="crud-label-${f.key}">${esc(value)}</textarea></div>`;
+  const inputMode = f.type === 'number' ? ' inputmode="numeric"' : f.type === 'email' ? ' inputmode="email"' : '';
+  return `<div class="field">${label}<input type="${f.type === 'number' ? 'text' : f.type}"${inputMode} data-crud-field="${f.key}" value="${esc(value)}" aria-labelledby="crud-label-${f.key}"></div>`;
+}
+
+function renderCalendar(host, iso, onPick) {
+  const base = iso ? new Date(iso + 'T00:00:00') : new Date();
+  let year = base.getFullYear(), month = base.getMonth();
+  const draw = () => {
+    const first = new Date(year, month, 1);
+    const startDay = (first.getDay() + 6) % 7; // Senin = 0
+    const days = new Date(year, month + 1, 0).getDate();
+    const todayIso = new Date().toLocaleDateString('en-CA');
+    let cells = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'].map((d) => `<span class="prod-cal-dow">${d}</span>`).join('');
+    cells += '<span></span>'.repeat(startDay);
+    for (let d = 1; d <= days; d++) {
+      const cur = `${year}-${String(month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+      cells += `<button type="button" class="${cur === iso ? 'on' : ''}${cur === todayIso ? ' today' : ''}" data-date="${cur}" aria-label="${esc(fmtDateId(cur))}">${d}</button>`;
+    }
+    host.innerHTML = `<div class="prod-cal-head">
+        <button type="button" data-cal-nav="-1" aria-label="Bulan sebelumnya">‹</button>
+        <b>${first.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' })}</b>
+        <button type="button" data-cal-nav="1" aria-label="Bulan berikutnya">›</button></div>
+      <div class="prod-cal-grid">${cells}</div>
+      <div class="prod-cal-foot"><button type="button" data-cal-clear>Hapus tanggal</button>
+      <button type="button" data-cal-today>Hari ini</button></div>`;
+    host.querySelectorAll('[data-cal-nav]').forEach((b) => b.addEventListener('click', () => {
+      month += Number(b.dataset.calNav);
+      if (month < 0) { month = 11; year--; } if (month > 11) { month = 0; year++; }
+      draw();
+    }));
+    host.querySelectorAll('[data-date]').forEach((b) => b.addEventListener('click', () => onPick(b.dataset.date)));
+    host.querySelector('[data-cal-clear]').addEventListener('click', () => onPick(''));
+    host.querySelector('[data-cal-today]').addEventListener('click', () => onPick(todayIso));
+  };
+  draw();
+}
+
+function wireCustomControls(root) {
+  const closePops = (except) => root.querySelectorAll('.prod-select-list, .prod-cal').forEach((el) => {
+    if (el !== except) { el.hidden = true; el.closest('.prod-select,.prod-date')?.querySelector('.prod-select-btn')?.setAttribute('aria-expanded', 'false'); }
+  });
+  root.querySelectorAll('.prod-select').forEach((wrap) => {
+    const btn = wrap.querySelector('.prod-select-btn'), list = wrap.querySelector('.prod-select-list');
+    btn.addEventListener('click', () => { const open = list.hidden; closePops(list); list.hidden = !open; btn.setAttribute('aria-expanded', String(open)); });
+    list.querySelectorAll('button').forEach((opt) => opt.addEventListener('click', () => {
+      wrap.dataset.value = opt.dataset.value;
+      btn.querySelector('span').textContent = opt.textContent;
+      list.querySelectorAll('button').forEach((x) => { x.classList.toggle('on', x === opt); x.setAttribute('aria-selected', String(x === opt)); });
+      list.hidden = true; btn.setAttribute('aria-expanded', 'false'); btn.focus();
+    }));
+  });
+  root.querySelectorAll('.prod-date').forEach((wrap) => {
+    const btn = wrap.querySelector('.prod-select-btn'), cal = wrap.querySelector('.prod-cal');
+    btn.addEventListener('click', () => {
+      const open = cal.hidden; closePops(cal); cal.hidden = !open; btn.setAttribute('aria-expanded', String(open));
+      if (open) renderCalendar(cal, wrap.dataset.value, (iso) => {
+        wrap.dataset.value = iso;
+        btn.querySelector('span').textContent = fmtDateId(iso);
+        cal.hidden = true; btn.setAttribute('aria-expanded', 'false'); btn.focus();
+      });
+    });
+  });
+  root.querySelectorAll('.prod-file').forEach((wrap) => {
+    const input = wrap.querySelector('input[type="file"]');
+    wrap.querySelector('button').addEventListener('click', () => input.click());
+    input.addEventListener('change', () => {
+      wrap.querySelector('.prod-file-name').textContent = input.files?.[0]?.name || 'Belum ada berkas dipilih';
+    });
+  });
+}
+
 window.openCrud = function(table, id = '') {
   const cfg = CRUD[table]; if (!cfg) return;
   const item = id ? (cache[table] || []).find((x) => String(x.id) === String(id)) || {} : {};
   crudState = { table, id };
   document.getElementById('crudOverlay')?.remove();
-  const fields = cfg.fields.map((f) => {
-    const value = item[f.key] ?? '';
-    if (f.type === 'select') return `<div class="field"><label class="field-label">${esc(f.label)}</label><div class="prod-seg" data-crud-field="${f.key}">${f.options.map((o) => `<button type="button" class="${String(value) === o ? 'on' : ''}" data-value="${esc(o)}">${esc(o)}</button>`).join('')}</div></div>`;
-    if (f.type === 'textarea') return `<div class="field"><label class="field-label">${esc(f.label)}</label><textarea data-crud-field="${f.key}" rows="3">${esc(value)}</textarea></div>`;
-    return `<div class="field"><label class="field-label">${esc(f.label)}</label><input type="${f.type}" data-crud-field="${f.key}" value="${esc(value)}"></div>`;
-  }).join('');
-  document.body.insertAdjacentHTML('beforeend', `<div class="overlay open" id="crudOverlay" style="display:flex"><div class="sheet"><div class="sheet-handle"></div><div class="sheet-title"><span>${id ? 'Ubah' : 'Tambah'} ${esc(cfg.title)}</span><button type="button" class="sheet-close" onclick="closeCrud()">✕</button></div><div class="sheet-body">${fields}<div class="btn-block-row"><button type="button" class="btn btn-ghost" onclick="closeCrud()">Batal</button><button type="button" class="btn btn-primary" onclick="saveCrud()">Simpan</button></div></div></div>`);
-  document.querySelectorAll('#crudOverlay .prod-seg button').forEach((b) => b.addEventListener('click', () => {
-    b.parentElement.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
-  }));
+  const fields = cfg.fields.map((f) => fieldHtml(f, item[f.key] ?? '')).join('');
+  document.body.insertAdjacentHTML('beforeend', `<div class="overlay open" id="crudOverlay" style="display:flex" onclick="if(event.target===this)closeCrud()"><div class="sheet" role="dialog" aria-modal="true" aria-label="${id ? 'Ubah' : 'Tambah'} ${esc(cfg.title)}"><div class="sheet-handle"></div><div class="sheet-title"><span>${id ? 'Ubah' : 'Tambah'} ${esc(cfg.title)}</span><button type="button" class="sheet-close" aria-label="Tutup" onclick="closeCrud()">✕</button></div><div class="sheet-body">${fields}</div><div class="sheet-foot"><button type="button" class="btn btn-ghost" onclick="closeCrud()">Batal</button><button type="button" class="btn btn-primary" onclick="saveCrud()">Simpan</button></div></div></div>`);
+  wireCustomControls(document.getElementById('crudOverlay'));
 };
 window.closeCrud = function() { document.getElementById('crudOverlay')?.remove(); crudState = null; };
 window.saveCrud = async function() {
@@ -188,9 +295,10 @@ window.saveCrud = async function() {
   const cfg = CRUD[crudState.table]; const data = {};
   cfg.fields.forEach((f) => {
     const el = document.querySelector(`#crudOverlay [data-crud-field="${f.key}"]`);
-    let value = f.type === 'select' ? el?.querySelector('button.on')?.dataset.value : el?.value?.trim();
+    let value = (f.type === 'select' || f.type === 'date') ? el?.dataset.value : el?.value?.trim();
     if (value === '' || value == null) return;
-    if (f.type === 'number') value = Number(value);
+    if (f.type === 'file') return; // berkas belum punya kolom tujuan di tabel produksi
+    if (f.type === 'number') { value = Number(String(value).replace(/[^0-9.-]/g, '')); if (Number.isNaN(value)) return; }
     if (value === 'true') value = true;
     if (value === 'false') value = false;
     data[f.key] = value;
@@ -219,12 +327,25 @@ const RENDERERS = {
 
 export function initProductionPages() {
   const savedTheme = localStorage.getItem('control-theme');
-  if (savedTheme) document.documentElement.dataset.theme = savedTheme;
-  document.getElementById('themeToggle')?.addEventListener('click', () => {
+  document.documentElement.dataset.theme = savedTheme
+    || (window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+  const paintTheme = () => {
+    const dark = document.documentElement.dataset.theme === 'dark';
+    document.querySelectorAll('.js-theme-toggle').forEach((b) => {
+      b.setAttribute('aria-pressed', String(dark));
+      const label = b.querySelector('[data-theme-label]');
+      if (label) label.textContent = dark ? 'Mode terang' : 'Mode gelap';
+      else if (b.classList.contains('logout-btn')) b.textContent = dark ? 'Mode terang' : 'Mode gelap';
+    });
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#0c0e14' : '#EA5129');
+  };
+  paintTheme();
+  document.querySelectorAll('.js-theme-toggle').forEach((b) => b.addEventListener('click', () => {
     const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
     document.documentElement.dataset.theme = next;
     localStorage.setItem('control-theme', next);
-  });
+    paintTheme();
+  }));
   window.addEventListener('screen:change', (event) => {
     const screen = event.detail?.screen;
     if (RENDERERS[screen] && !loaded.has(screen)) {

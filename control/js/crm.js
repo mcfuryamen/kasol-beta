@@ -127,21 +127,20 @@ async function fetchContacts() {
   }
   try {
     const res = await supabaseFetch('/rest/v1/crm_contacts?select=*&order=last_seen.desc.nullslast');
-    if (!res.ok) {
+    if (!res.ok || !Array.isArray(res.data)) {
       contactLoadFailed = true;
-      contacts = [];
+      // Data lama dipertahankan; kosong karena error != kosong nyata.
       renderNotice(res.status);
       renderAll();
       return;
     }
     contactLoadFailed = false;
-    contacts = Array.isArray(res.data) ? res.data : [];
+    contacts = res.data;
     renderNotice();
     renderAll();
   } catch (e) {
     console.error('[crm] fetchContacts error:', e);
     contactLoadFailed = true;
-    contacts = [];
     renderNotice(e?.status || 0);
     renderAll();
   }
@@ -160,10 +159,10 @@ function renderNotice(status) {
   el.innerHTML = `
     <div class="hub-notice-ic" aria-hidden="true">⚠️</div>
     <div class="hub-notice-txt">
-      <strong>View crm_contacts belum ter-apply.</strong>
-      Tab Kontak butuh view SQL <span class="mono">crm_contacts</span> di Supabase
-      (HTTP ${escapeHtml(String(status || '?'))}). Tab Klien &amp; Mitra tetap jalan normal —
-      kontak terpadu muncul sendiri setelah view di-apply.
+      <strong>Kontak terpadu gagal dimuat.</strong>
+      View <span class="mono">crm_contacts</span> belum terbaca dari Supabase
+      (HTTP ${escapeHtml(String(status || '?'))}) — daftar kosong/basi di bawah
+      bukan berarti tidak ada kontak. Tab Klien &amp; Mitra tetap jalan normal.
     </div>
     <button type="button" class="btn btn-outline btn-sm" onclick="refreshContacts()">⟳ Muat ulang</button>`;
 }
@@ -217,7 +216,7 @@ function renderAll() {
 function renderStatline() {
   const host = document.getElementById('crmStatline');
   if (!host) return;
-  if (contactLoadFailed) {
+  if (contactLoadFailed && !contacts.length) {
     host.innerHTML = '<span class="oc-stat-err">⚠️ Gagal memuat data kontak</span>';
     return;
   }
@@ -225,6 +224,7 @@ function renderStatline() {
   const nMitra = contacts.filter((k) => kindsOf(k).includes('mitra')).length;
   const nDua = contacts.filter((k) => kindsOf(k).includes('klien') && kindsOf(k).includes('mitra')).length;
   host.innerHTML =
+    (contactLoadFailed ? '<span class="oc-stat-err">⚠️ Data basi — gagal muat ulang</span>' : '') +
     `<span><b>${contacts.length}</b> kontak</span>` +
     `<span>Klien <b>${nKlien}</b></span>` +
     `<span>Mitra <b>${nMitra}</b></span>` +
@@ -257,7 +257,7 @@ function renderList() {
   const empty = document.getElementById('crmEmpty');
   if (!host || !empty) return;
 
-  if (contactLoadFailed) {
+  if (contactLoadFailed && !contacts.length) {
     host.innerHTML = '';
     empty.hidden = true;
     return;
@@ -426,8 +426,10 @@ window.openCrmContact = async function (key) {
         supabaseFetch('/rest/v1/payout_requests?partner_id=eq.' + encodeURIComponent(k.partner_id) + '&order=created_at.desc&limit=5'),
       ]);
       if (!host || page.hidden) return;
-      const w = (wRes.ok && Array.isArray(wRes.data)) ? wRes.data[0] : null;
-      const pays = (pRes.ok && Array.isArray(pRes.data)) ? pRes.data : [];
+      const walletGagal = !wRes.ok || !Array.isArray(wRes.data);
+      const payoutGagal = !pRes.ok || !Array.isArray(pRes.data);
+      const w = walletGagal ? null : wRes.data[0];
+      const pays = payoutGagal ? [] : pRes.data;
       const payRows = pays.length ? pays.map((p) => `
         <div class="oc-row" style="cursor:default">
           <div class="oc-main">
@@ -436,12 +438,12 @@ window.openCrmContact = async function (key) {
           </div>
           <div class="oc-side"><span class="badge ${p.status === 'dibayar' ? 'green' : p.status === 'ditolak' ? 'red' : 'yellow'}">${esc(p.status || '?')}</span></div>
         </div>`).join('')
-        : '<div class="muted" style="padding:6px 0">Belum ada pencairan.</div>';
+        : `<div class="muted" style="padding:6px 0">${payoutGagal ? '⚠️ Riwayat pencairan gagal dimuat — bukan berarti belum ada pencairan.' : 'Belum ada pencairan.'}</div>`;
       host.innerHTML = `
         <div class="oc-sh-stats" style="border:none;padding:0">
-          <div class="oc-sh-stat"><span class="oc-sh-sl">Poin siap</span><span class="oc-sh-sv">${w ? (Number(w.points_balance) || 0).toLocaleString('id-ID') : '—'}</span></div>
-          <div class="oc-sh-stat"><span class="oc-sh-sl">Poin siklus</span><span class="oc-sh-sv">${w ? (Number(w.points_pending) || 0).toLocaleString('id-ID') : '—'}</span></div>
-          <div class="oc-sh-stat"><span class="oc-sh-sl">Saldo Rp</span><span class="oc-sh-sv">${w ? esc(formatRupiah(Number(w.rupiah_balance) || 0)) : '—'}</span></div>
+          <div class="oc-sh-stat"><span class="oc-sh-sl">Poin siap</span><span class="oc-sh-sv">${walletGagal ? '⚠️ gagal dimuat' : w ? (Number(w.points_balance) || 0).toLocaleString('id-ID') : '—'}</span></div>
+          <div class="oc-sh-stat"><span class="oc-sh-sl">Poin siklus</span><span class="oc-sh-sv">${walletGagal ? '⚠️' : w ? (Number(w.points_pending) || 0).toLocaleString('id-ID') : '—'}</span></div>
+          <div class="oc-sh-stat"><span class="oc-sh-sl">Saldo Rp</span><span class="oc-sh-sv">${walletGagal ? '⚠️' : w ? esc(formatRupiah(Number(w.rupiah_balance) || 0)) : '—'}</span></div>
         </div>
         <div class="field-label" style="margin-top:8px">Riwayat pencairan terakhir</div>
         ${payRows}`;
@@ -543,8 +545,10 @@ async function refreshMasjidControl() {
     masjidControlLoaded = true;
   } catch (e) {
     const message = escapeHtml(e?.message || 'Gagal memuat data.');
-    siteHost.innerHTML = `<p class="muted" role="alert">${message}</p>`;
-    licenseHost.innerHTML = `<p class="muted" role="alert">${message}</p>`;
+    siteHost.innerHTML = `<p class="muted" role="alert">⚠️ ${message} Data kosong di sini bukan berarti belum ada situs/lisensi.</p>`;
+    licenseHost.innerHTML = `<p class="muted" role="alert">⚠️ ${message}</p>`;
+    if (countHost) countHost.textContent = 'gagal dimuat';
+    showToast('Status Masjid gagal dimuat', 2800, 'error');
   } finally {
     masjidControlBusy = false;
   }

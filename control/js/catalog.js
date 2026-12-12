@@ -15,6 +15,26 @@ import { initCodesTab, refreshCodesUI, getCodesCount, getCodesLine, renderProduc
 import { openKopiCms } from './kopi-cms.js';
 
 let catalogGrid = null;
+function assertCatalogRow(res, pesan) {
+  if (!res.ok || !Array.isArray(res.data) || !res.data.length) {
+    throw new Error(pesan + ' (HTTP ' + res.status + ')');
+  }
+  return res.data[0];
+}
+async function refreshCatalogStateAfterWrite() {
+  try {
+    const products = await fetchProductsFromSupabase();
+    STATE.catalogError = null;
+    setState('catalog', products);
+    updateSidebarBadges({ catalog: products.length });
+    return true;
+  } catch (e) {
+    STATE.catalogError = e;
+    console.error(e);
+    showToast('Tersimpan di Supabase, tetapi katalog gagal dimuat ulang — tampilan bisa basi', 3600, 'warning');
+    return false;
+  }
+}
 let catalogEmpty = null;
 let catalogTableBody = null;
 
@@ -22,12 +42,14 @@ let catalogTableBody = null;
  * Fetch products from Supabase
  */
 async function fetchProductsFromSupabase() {
+  // THROW saat gagal: pemanggil mempertahankan katalog live lama dan
+  // menandai error — mengembalikan [] pernah tampil seperti katalog kosong
+  // dan KPI revenue Rp0.
+  const res = await supabaseFetch('/rest/v1/products?select=id,kode_produk,app_type,icon,name,description,price_label,price_before_label,order_index,visible,status,store_url,vercel_url,tx_quota,max_users,tutorials,gate&order=order_index.asc&kode_produk=not.is.null');
+  if (!res.ok || !Array.isArray(res.data)) {
+    throw new Error('Gagal memuat katalog produk (HTTP ' + res.status + ')');
+  }
   try {
-    const res = await supabaseFetch('/rest/v1/products?select=id,kode_produk,app_type,icon,name,description,price_label,price_before_label,order_index,visible,status,store_url,vercel_url,tx_quota,max_users,tutorials,gate&order=order_index.asc&kode_produk=not.is.null');
-    if (!res.ok) {
-      console.error('Supabase fetch failed:', res.status, res.text);
-      return [];
-    }
 
     const products = res.data || [];
 
@@ -39,8 +61,9 @@ async function fetchProductsFromSupabase() {
       icon: p.icon || '📦',
       name: p.name,
       desc: p.description || '',
-      price: parseInt(p.price_label?.replace(/\D/g, '') || '0', 10),
-      priceBefore: parseInt(p.price_before_label?.replace(/\D/g, '') || '0', 10),
+      // price_label kosong = harga belum diketahui (null), bukan Rp0 gratis.
+      price: p.price_label ? parseInt(String(p.price_label).replace(/\D/g, '') || '0', 10) : null,
+      priceBefore: p.price_before_label ? parseInt(String(p.price_before_label).replace(/\D/g, '') || '0', 10) : null,
       category: getCategoryFromAppType(p.app_type),
       hot: p.order_index === 0,
       orderIndex: p.order_index,
@@ -63,8 +86,8 @@ async function fetchProductsFromSupabase() {
           gate: (p.gate && typeof p.gate === 'object' && !Array.isArray(p.gate)) ? p.gate : null
         }));
   } catch (error) {
-    console.error('Error fetching products from Supabase:', error);
-    return [];
+    console.error('Error mapping products from Supabase:', error);
+    throw error;
   }
 }
 
@@ -167,46 +190,53 @@ export async function initCatalog() {
   catalogGrid = document.getElementById('catalogList');
   catalogEmpty = document.getElementById('catalogEmpty');
   catalogTableBody = document.getElementById('catalogTableBody');
+  if (!catalogGrid) return false;
 
-  if (!catalogGrid) return;
-
-  // Load catalog from Supabase
-  const products = await fetchProductsFromSupabase();
-  setState('catalog', products);
-
-    // Update sidebar badge count
+  let ok = true;
+  try {
+    const products = await fetchProductsFromSupabase();
+    STATE.catalogError = null;
+    setState('catalog', products);
     updateSidebarBadges({ catalog: products.length });
-
-  // Subscribe to catalog changes
+  } catch (e) {
+    ok = false;
+    STATE.catalogError = e;
+    console.error(e);
+    showToast('Katalog produk gagal dimuat — daftar kosong ini bukan data nyata', 3400, 'error');
+  }
   subscribe('catalog', renderCatalog);
-
-  // Initial render
   renderCatalog();
-
-  // Tab katalog: software | hardware | layanan
   document.querySelectorAll('#catalogTabs .content-tab').forEach((btn) => {
     btn.addEventListener('click', () => switchCatalogTab(btn.dataset.ctab));
   });
-
-  // Hardware, layanan & kode diskon dimuat paralel (Supabase)
-  await Promise.all([loadHw(), loadSvc(), loadIde(), initCodesTab()]);
+  const sub = await Promise.allSettled([loadHw(), loadSvc(), loadIde(), initCodesTab()]);
+  if (sub.some((r) => r.status === 'rejected' || r.value === false)) ok = false;
   renderTabCounts();
-
-  console.log('✅ Catalog loaded from Supabase:', products.length, 'products');
+  return ok;
 }
 
 window.refreshCatalog = async function () {
-  // Refresh katalog = tarik ulang SEMUA data katalog dari Supabase
-  // (produk, hardware, layanan, blueprint + promo + pesanan Ide Bisnis),
-  // bukan produk saja — biar yang tampil selalu sama dengan database.
-  const [products] = await Promise.all([
+  // Refresh katalog = tarik ulang SEMUA data katalog dari Supabase.
+  // Gagal sebagian: data lama dipertahankan + toast error, bukan sukses palsu.
+  const jobs = await Promise.allSettled([
     fetchProductsFromSupabase(), loadHw(), loadSvc(), loadIde()
   ]);
-  if (!catalogGrid) return;
-  setState('catalog', products);
-  updateSidebarBadges({ catalog: products.length });
+  let ok = true;
+  if (jobs[0].status === 'fulfilled') {
+    STATE.catalogError = null;
+    setState('catalog', jobs[0].value);
+    updateSidebarBadges({ catalog: jobs[0].value.length });
+  } else {
+    ok = false;
+    STATE.catalogError = jobs[0].reason;
+    console.error(jobs[0].reason);
+  }
+  if (jobs.slice(1).some((r) => r.status === 'rejected' || r.value === false)) ok = false;
   renderCatalog();
-  showToast('Katalog diperbarui', 2000, 'success');
+  renderTabCounts();
+  showToast(ok ? 'Katalog diperbarui' : 'Sebagian katalog gagal dimuat — data yang tampil bisa basi',
+    ok ? 2000 : 3400, ok ? 'success' : 'error');
+  return ok;
 };
 
 /**
@@ -222,6 +252,13 @@ export function renderCatalog() {
     catalogGrid.innerHTML = '';
     if (catalogTableBody) catalogTableBody.innerHTML = '';
     catalogEmpty.hidden = false;
+    const t = catalogEmpty.querySelector('.empty-t');
+    const d = catalogEmpty.querySelector('.empty-d');
+    if (STATE.catalogError) {
+      if (t) t.textContent = 'Katalog gagal dimuat';
+      if (d) d.textContent = 'Produk belum terbaca dari Supabase — ini bukan berarti katalog kosong. Muat ulang.';
+      if (!t && !d) catalogEmpty.textContent = 'Katalog gagal dimuat — muat ulang.';
+    }
     return;
   }
 
@@ -776,10 +813,8 @@ window.saveCatalogApp = async function(idx = null) {
         });
       }
 
-      if (res.ok) {
-        // Refresh catalog from Supabase
-        const products = await fetchProductsFromSupabase();
-        setState('catalog', products);
+      if (res.ok && Array.isArray(res.data) && res.data.length) {
+        await refreshCatalogStateAfterWrite();
         showToast(
           kuotaBerubah
             ? `👥 Batas pengguna diset: ${baruLabel} — berlaku untuk semua akun`
@@ -812,12 +847,11 @@ window.deleteCatalogApp = async function(idx) {
   const name = app.name;
 
   try {
-      const res = await supabaseFetch(`/rest/v1/products?id=eq.${app.id}`, { method: 'DELETE' });
-
-      if (res.ok || res.status === 204) {
-        // Refresh catalog from Supabase
-        const products = await fetchProductsFromSupabase();
-        setState('catalog', products);
+      const res = await supabaseFetch(`/rest/v1/products?id=eq.${app.id}`, {
+        method: 'DELETE', headers: { Prefer: 'return=representation' }
+      });
+      if (res.ok && Array.isArray(res.data) && res.data.length) {
+        await refreshCatalogStateAfterWrite();
         showToast(`${name} dihapus`, 2000, 'success');
         closeCatalogPage();
       } else {
@@ -848,6 +882,9 @@ const hwCatLabel = (k) => (HW_CATS.find((c) => c.key === k) || {}).label || k ||
 let catTab = 'software';
 let hwItems = [];
 let svcItems = [];
+let hwLoadFailed = false;
+let svcLoadFailed = false;
+let ideLoadFailed = false;
 
 function switchCatalogTab(tab) {
   catTab = tab;
@@ -905,8 +942,8 @@ function renderTabCounts() {
 /* ---- Helper site_content: baca & tulis satu koleksi ---- */
 async function fetchCollection(key) {
   const res = await supabaseFetch(`/rest/v1/site_content?select=key,value&key=eq.${key}`);
-  if (!res.ok) throw new Error(`Gagal memuat ${key} (HTTP ${res.status})`);
-  return (res.data || [])[0]?.value ?? null;
+  if (!res.ok || !Array.isArray(res.data)) throw new Error(`Gagal memuat ${key} (HTTP ${res.status})`);
+  return res.data[0]?.value ?? null;
 }
 
 async function writeCollection(key, value) {
@@ -918,14 +955,14 @@ async function writeCollection(key, value) {
       data: { value },
       headers: { Prefer: 'return=representation' }
     });
-    if (!up.ok) throw new Error(`Gagal menyimpan ${key} (HTTP ${up.status})`);
+    assertCatalogRow(up, `Gagal menyimpan ${key}`);
   } else {
     const ins = await supabaseFetch('/rest/v1/site_content', {
       method: 'POST',
       data: { key, value },
       headers: { Prefer: 'return=representation' }
     });
-    if (!ins.ok) throw new Error(`Gagal membuat baris ${key} (HTTP ${ins.status})`);
+    assertCatalogRow(ins, `Gagal membuat baris ${key}`);
   }
 }
 
@@ -935,12 +972,15 @@ async function loadHw() {
   try {
     const v = await fetchCollection('hardware');
     hwItems = Array.isArray(v) ? v : [];
+    hwLoadFailed = false;
   } catch (e) {
     console.error(e);
-    hwItems = [];
-    showToast('Gagal memuat hardware dari Supabase', 2500, 'error');
+    hwLoadFailed = true; // data lama dipertahankan
+    showToast('Hardware gagal dimuat — daftar bisa basi/kosong bukan karena tidak ada data', 3400, 'error');
   }
   if (catTab === 'hardware') renderHw();
+  renderTabCounts();
+  return !hwLoadFailed;
 }
 window.refreshHw = loadHw;
 
@@ -1087,6 +1127,7 @@ window.closeHwPage = function () {
 };
 
 window.saveHw = async function (idx = null) {
+  if (hwLoadFailed) { showToast('Hardware belum terbaca dari Supabase — muat ulang dulu, simpan diblokir agar koleksi live tidak tertimpa', 3800, 'error'); return; }
   const val = (id) => document.getElementById(id)?.value.trim() || '';
   const item = {
     id: Number(document.getElementById('hwId')?.value) || 0,
@@ -1124,6 +1165,7 @@ window.saveHw = async function (idx = null) {
 };
 
 window.deleteHw = async function (idx) {
+  if (hwLoadFailed) { showToast('Hardware belum terbaca — muat ulang dulu sebelum menghapus', 3200, 'error'); return; }
   const p = hwItems[idx];
   if (!p) return;
   if (!(await confirmDialog(`Hapus produk hardware "${p.name}"? Halaman /hardware akan berubah setelah deploy ulang.`))) return;
@@ -1148,12 +1190,15 @@ async function loadSvc() {
   try {
     const v = await fetchCollection('services');
     svcItems = Array.isArray(v) ? v : [];
+    svcLoadFailed = false;
   } catch (e) {
     console.error(e);
-    svcItems = [];
-    showToast('Gagal memuat layanan dari Supabase', 2500, 'error');
+    svcLoadFailed = true;
+    showToast('Layanan gagal dimuat — daftar bisa basi/kosong bukan karena tidak ada data', 3400, 'error');
   }
   if (catTab === 'layanan') renderSvc();
+  renderTabCounts();
+  return !svcLoadFailed;
 }
 window.refreshSvc = loadSvc;
 
@@ -1256,6 +1301,7 @@ window.closeSvcPage = function () {
 };
 
 window.saveSvc = async function (idx = null) {
+  if (svcLoadFailed) { showToast('Layanan belum terbaca dari Supabase — muat ulang dulu, simpan diblokir agar koleksi live tidak tertimpa', 3800, 'error'); return; }
   const val = (id) => document.getElementById(id)?.value.trim() || '';
   const slugifyId = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
   const isEdit = idx !== null;
@@ -1289,6 +1335,7 @@ window.saveSvc = async function (idx = null) {
 };
 
 window.deleteSvc = async function (idx) {
+  if (svcLoadFailed) { showToast('Layanan belum terbaca — muat ulang dulu sebelum menghapus', 3200, 'error'); return; }
   const s = svcItems[idx];
   if (!s) return;
   if (!(await confirmDialog(`Hapus layanan "${s.title}"? Section Jasa Digital akan berubah setelah deploy ulang.`))) return;
@@ -1405,21 +1452,23 @@ function idePriceSummary(item) {
 
 async function loadIde() {
   try {
-    ideItems = ideMerge(await fetchCollection(IDE_COLLECTION_KEY));
+    const stored = await fetchCollection(IDE_COLLECTION_KEY);
+    ideItems = ideMerge(stored);
+    ideLoadFailed = false;
   } catch (e) {
     console.error(e);
-    ideItems = ideMerge(null);
-    showToast('Katalog blueprint Ide Bisnis belum ada di Control — enam blueprint tampil sebagai draft di dalam produk Ide Bisnis', 3000, 'info');
+    ideLoadFailed = true;
+    // JANGAN ganti dengan draft kanonik kosong: simpan sesudahnya akan
+    // menimpa harga/status live di site_content. Data lama dipertahankan;
+    // bila belum pernah termuat, tampilkan kanonik tapi simpan diblokir.
+    if (!ideItems.length) ideItems = ideMerge(null);
+    showToast('Katalog blueprint Ide Bisnis gagal dimuat — harga/status yang tampil bisa basi, simpan diblokir sampai muat ulang berhasil', 4000, 'error');
   }
   renderIde();
   renderTabCounts();
-  // Daftar produk dirender sebelum data blueprint selesai dimuat, jadi
-  // ringkasan baris Ide Bisnis ("6 blueprint · N tampil") masih basi
-  // (0 tampil) walau database bilang tampil. Render ulang daftarnya
-  // sekarang agar labelnya sama persis dengan Supabase.
   if (catalogGrid) renderCatalog();
-  loadIdePromos();
-  loadIdeOrders();
+  const sub = await Promise.allSettled([loadIdePromos(), loadIdeOrders(), loadIdeCmsDocs()]);
+  return !ideLoadFailed && sub.every((r) => r.status === 'fulfilled' && r.value !== false);
 }
 window.refreshIde = loadIde;
 
@@ -1561,6 +1610,7 @@ function ideParsePrice(id, label) {
 }
 
 window.saveIde = async function (idx) {
+  if (ideLoadFailed) { showToast('Blueprint belum terbaca dari Supabase — muat ulang dulu, simpan diblokir agar harga/status live tidak tertimpa draft kosong', 4200, 'error'); return; }
   const current = ideItems[idx];
   if (!current) return;
   const val = (id) => document.getElementById(id)?.value.trim() || '';
@@ -1671,6 +1721,17 @@ window.openIdeProductPage = function () {
       <div id="ideEditor" hidden></div>
     </div>
 
+    <div class="cd-sec" id="ideCmsDocsWrap">
+      <div class="cd-sec-t">Dokumen CMS blueprint</div>
+      <small class="field-hint">Semua dokumen di tabel <b>ide_bisnis_cms_documents</b>, termasuk blueprint di luar enam entri katalog (mis. draft Ayam Geprek). Draf hanya tampil di Control dan <b>tidak diterbitkan dari daftar ini</b>; yang bisa dilakukan di sini hanya menurunkan dokumen tayang kembali ke draf.</small>
+      <div class="cat-statusline" id="ideCmsDocSummary" style="margin-top:10px"></div>
+      <div class="oc-list" id="ideCmsDocList" style="margin-top:10px"></div>
+      <div class="empty-state" id="ideCmsDocEmpty" hidden>
+        <div class="empty-ic">📝</div><div class="empty-t" id="ideCmsDocEmptyTitle">Belum ada dokumen CMS</div>
+        <div class="empty-d" id="ideCmsDocEmptyDesc">Dokumen CMS blueprint akan muncul di sini.</div>
+      </div>
+    </div>
+
     <div class="cd-sec" id="ideCmsWrap" hidden></div>
 
     <div class="cd-sec" id="idePromosWrap">
@@ -1703,7 +1764,7 @@ window.openIdeProductPage = function () {
       <button type="button" class="btn btn-primary cd-ab-btn" onclick="saveIdeProduct()">${app.ideSynthetic ? 'Simpan produk Ide Bisnis' : 'Simpan produk'}</button>
     </div>`;
   flipCatalogEdit(true);
-  if (ideItems.length) { renderIde(); renderIdePromos(); renderIdeOrders(); if (idePromosState === 'belum-dimuat') loadIdePromos(); }
+  if (ideItems.length) { renderIde(); renderIdePromos(); renderIdeOrders(); renderIdeCmsDocs(); if (idePromosState === 'belum-dimuat') loadIdePromos(); if (ideCmsDocsState === 'belum-dimuat') loadIdeCmsDocs(); }
   else loadIde();
 };
 
@@ -1749,18 +1810,147 @@ window.saveIdeProduct = async function () {
     const res = app.id
       ? await supabaseFetch(`/rest/v1/products?id=eq.${app.id}`, { method: 'PATCH', data: payload, headers: { Prefer: 'return=representation' } })
       : await supabaseFetch('/rest/v1/products', { method: 'POST', data: payload, headers: { Prefer: 'return=representation' } });
-    if (!res.ok) {
-      showToast(res.status === 409 ? 'Kode produk IDB sudah dipakai — periksa katalog' : 'Gagal menyimpan produk Ide Bisnis', 3000, 'error');
+    if (!res.ok || !Array.isArray(res.data) || !res.data.length) {
+      showToast(res.status === 409 ? 'Kode produk IDB sudah dipakai — periksa katalog' : 'Gagal menyimpan produk Ide Bisnis (HTTP ' + res.status + ')', 3000, 'error');
       return;
     }
-    const products = await fetchProductsFromSupabase();
-    setState('catalog', products);
-    updateSidebarBadges({ catalog: products.length });
+    await refreshCatalogStateAfterWrite();
     showToast('Produk Ide Bisnis tersimpan di katalog Control', 2500, 'success');
     openIdeProductPage();
   } catch (e) {
     console.error(e);
     showToast('Error: ' + e.message, 2500, 'error');
+  }
+};
+
+
+/* ==================== DOKUMEN CMS IDE BISNIS (ide_bisnis_cms_documents) ====================
+ * Daftar semua dokumen CMS blueprint di dalam produk Ide Bisnis, termasuk
+ * dokumen di luar enam blueprint katalog (draft Ayam Geprek). Skema:
+ * id/slug/title/status('draft'|'published')/content/meta — content privat
+ * sengaja tidak ditarik untuk daftar ini. Status: draf TIDAK diterbitkan dari
+ * sini (keputusan tayang tetap jalur CMS pemilik) — satu-satunya update
+ * aman = menurunkan tayang/published kembali ke draf/draft secara
+ * kondisional pada status asal. */
+let ideCmsDocs = [];
+let ideCmsDocsState = 'belum-dimuat'; // belum-dimuat | siap | gagal
+const IDE_CMS_DRAFT_STATUSES = new Set(['draft', 'draf']);
+const IDE_CMS_UNPUBLISH = { tayang: 'draf', published: 'draft' };
+
+function ideCmsDocStatus(doc) {
+  return String(doc?.status || '').trim().toLowerCase();
+}
+function ideCmsDocTitle(doc) {
+  const raw = doc?.title || doc?.name || doc?.judul || doc?.blueprint_name
+    || doc?.slug || doc?.blueprint_slug || doc?.blueprint_key || doc?.id || 'Dokumen CMS';
+  return String(raw).replace(/[-_]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+}
+async function loadIdeCmsDocs() {
+  const res = await supabaseFetch('/rest/v1/ide_bisnis_cms_documents?select=id,slug,title,status,created_at,updated_at&order=updated_at.desc&limit=200')
+    .catch(() => null);
+  if (!res || !res.ok || !Array.isArray(res.data)) {
+    ideCmsDocsState = 'gagal'; // daftar lama dipertahankan
+    renderIdeCmsDocs();
+    return false;
+  }
+  ideCmsDocs = [...res.data].sort((a, b) =>
+    String(b.updated_at || b.created_at || '').localeCompare(String(a.updated_at || a.created_at || '')));
+  ideCmsDocsState = 'siap';
+  renderIdeCmsDocs();
+  return true;
+}
+window.refreshIdeCmsDocs = loadIdeCmsDocs;
+
+function renderIdeCmsDocs() {
+  const list = document.getElementById('ideCmsDocList');
+  const empty = document.getElementById('ideCmsDocEmpty');
+  const summary = document.getElementById('ideCmsDocSummary');
+  if (!list || !empty) return;
+  const nDraf = ideCmsDocs.filter((d) => IDE_CMS_DRAFT_STATUSES.has(ideCmsDocStatus(d))).length;
+  const nTayang = ideCmsDocs.filter((d) => ideCmsDocStatus(d) in IDE_CMS_UNPUBLISH).length;
+  if (summary) {
+    summary.innerHTML = ideCmsDocsState === 'gagal'
+      ? '<span class="cat-st"><i class="is-maint"></i>⚠️ dokumen CMS gagal dimuat/basi</span>'
+      : ideCmsDocsState === 'siap'
+      ? `<span class="cat-st"><i></i>${ideCmsDocs.length} dokumen CMS</span>`
+        + (nDraf ? `<span class="cat-st"><i class="is-maint"></i>${nDraf} draf</span>` : '')
+        + (nTayang ? `<span class="cat-st"><i class="is-live"></i>${nTayang} tayang</span>` : '')
+      : '';
+  }
+  if (!ideCmsDocs.length) {
+    list.innerHTML = '';
+    empty.hidden = false;
+    const t = document.getElementById('ideCmsDocEmptyTitle');
+    const d = document.getElementById('ideCmsDocEmptyDesc');
+    if (ideCmsDocsState === 'gagal') {
+      if (t) t.textContent = 'Dokumen CMS belum terbaca';
+      if (d) d.textContent = 'Tabel ide_bisnis_cms_documents belum bisa dibaca dari Supabase Control (periksa allowlist proxy/koneksi), lalu muat ulang produk ini. Kosong di sini bukan berarti tidak ada dokumen.';
+    } else if (ideCmsDocsState === 'belum-dimuat') {
+      if (t) t.textContent = 'Memuat dokumen CMS…';
+      if (d) d.textContent = 'Daftar draf/tayang sedang diambil dari Supabase Control.';
+    } else {
+      if (t) t.textContent = 'Belum ada dokumen CMS';
+      if (d) d.textContent = 'Dokumen CMS blueprint akan muncul di sini.';
+    }
+    return;
+  }
+  empty.hidden = true;
+  list.innerHTML = ideCmsDocs.map((doc, i) => {
+    const status = ideCmsDocStatus(doc);
+    const isDraft = IDE_CMS_DRAFT_STATUSES.has(status);
+    const isLive = status in IDE_CMS_UNPUBLISH;
+    const chip = isLive
+      ? '<span class="domain-chip domain-live">Tayang</span>'
+      : isDraft
+      ? '<span class="domain-chip domain-maint">Draf</span>'
+      : `<span class="domain-chip domain-none">${escapeHtml(doc.status || 'tanpa status')}</span>`;
+    const ref = doc.slug || doc.blueprint_slug || doc.blueprint_key || '';
+    const updated = doc.updated_at || doc.created_at || '';
+    return `
+    <div class="oc-row" style="cursor:default">
+      <div class="oc-ava">📝</div>
+      <div class="oc-main">
+        <div class="oc-name">${escapeHtml(ideCmsDocTitle(doc))}</div>
+        <div class="oc-sub">${ref ? escapeHtml(String(ref)) + ' · ' : ''}${isDraft ? 'Draf — hanya di Control, tidak diterbitkan dari daftar ini' : isLive ? 'Tayang — dibaca pembeli; menurunkan ke draf tidak menarik versi tayang terakhir dari site_content' : 'Status tidak dikenal — hanya dibaca'}${updated ? ' · ' + escapeHtml(String(updated).slice(0, 16).replace('T', ' ')) : ''}</div>
+      </div>
+      <div class="oc-side" style="display:flex;flex-direction:column;gap:6px;align-items:flex-end">
+        ${chip}
+        ${isLive && doc.id ? `<button type="button" class="btn btn-outline btn-sm" onclick="ideCmsDocUnpublish(${i}, this)">Turunkan ke draf</button>` : ''}
+      </div>
+    </div>`;
+  }).join('');
+}
+
+window.ideCmsDocUnpublish = async function (idx, btn) {
+  const doc = ideCmsDocs[idx];
+  const status = ideCmsDocStatus(doc);
+  const target = IDE_CMS_UNPUBLISH[status];
+  if (!doc || !doc.id || !target) return;
+  if (btn.dataset.armed !== '1') {
+    btn.dataset.armed = '1';
+    btn.textContent = 'Yakin turunkan ke draf?';
+    setTimeout(() => { if (btn.isConnected) { btn.dataset.armed = ''; renderIdeCmsDocs(); } }, 4000);
+    return;
+  }
+  btn.disabled = true;
+  try {
+    // Kondisional pada status asal; hanya field status yang ditulis.
+    const res = await supabaseFetch(
+      `/rest/v1/ide_bisnis_cms_documents?id=eq.${encodeURIComponent(doc.id)}&status=eq.${encodeURIComponent(doc.status)}`, {
+      method: 'PATCH',
+      data: { status: target },
+      headers: { Prefer: 'return=representation' }
+    }).catch(() => null);
+    if (!res || !res.ok || !(res.data || []).length) {
+      throw new Error('Status dokumen sudah berubah di server / gagal diturunkan — muat ulang');
+    }
+    showToast(`"${ideCmsDocTitle(doc)}" diturunkan ke draf — versi tayang terakhir di site_content belum ditarik`, 4200, 'success');
+    await loadIdeCmsDocs();
+  } catch (e) {
+    showToast(e.message || 'Gagal menurunkan dokumen ke draf', 3600, 'error');
+    btn.disabled = false;
+    btn.dataset.armed = '';
+    renderIdeCmsDocs();
   }
 };
 
@@ -1780,13 +1970,14 @@ async function loadIdePromos() {
     `/rest/v1/ide_bisnis_promos?select=${IDE_PROMO_COLS}&order=created_at.desc&limit=200`
   ).catch(() => null);
   if (!res || !res.ok || !Array.isArray(res.data)) {
-    idePromos = [];
-    idePromosState = 'gagal';
-  } else {
-    idePromos = res.data;
-    idePromosState = 'siap';
+    idePromosState = 'gagal'; // daftar lama dipertahankan
+    renderIdePromos();
+    return false;
   }
+  idePromos = res.data;
+  idePromosState = 'siap';
   renderIdePromos();
+  return true;
 }
 window.refreshIdePromos = loadIdePromos;
 
@@ -1813,7 +2004,9 @@ function renderIdePromos() {
   if (!list || !empty) return;
   const aktif = idePromos.filter((p) => p.active).length;
   if (summary) {
-    summary.innerHTML = idePromosState === 'siap'
+    summary.innerHTML = idePromosState === 'gagal'
+      ? '<span class="cat-st"><i class="is-maint"></i>⚠️ kode promo gagal dimuat/basi</span>'
+      : idePromosState === 'siap'
       ? `<span class="cat-st"><i></i>${idePromos.length} kode promo</span>`
         + (aktif ? `<span class="cat-st"><i class="is-live"></i>${aktif} aktif</span>` : '')
       : '';
@@ -1989,8 +2182,8 @@ window.saveIdePromo = async function (idx, btn) {
           method: 'PATCH', data: payload, headers: { Prefer: 'return=representation' } })
       : await supabaseFetch('/rest/v1/ide_bisnis_promos', {
           method: 'POST', data: payload, headers: { Prefer: 'return=representation' } });
-    if (!res.ok) {
-      showToast(res.status === 409 ? 'Kode promo itu sudah dipakai' : 'Gagal menyimpan kode promo', 3000, 'error');
+    if (!res.ok || !Array.isArray(res.data) || !res.data.length) {
+      showToast(res.status === 409 ? 'Kode promo itu sudah dipakai' : 'Gagal menyimpan kode promo (HTTP ' + res.status + ')', 3000, 'error');
       return;
     }
     showToast(`Kode promo ${payload.code} tersimpan`, 2500, 'success');
@@ -2007,6 +2200,10 @@ window.saveIdePromo = async function (idx, btn) {
 window.deleteIdePromo = async function (idx, btn) {
   const p = idePromos[idx];
   if (!p) return;
+  if (Number(p.used_count) > 0) {
+    showToast('Kode promo sudah pernah dipakai — jangan dihapus (jejak pesanan), nonaktifkan saja', 3800, 'error');
+    return;
+  }
   if (btn.dataset.confirm !== '1') {
     btn.dataset.confirm = '1';
     btn.textContent = 'Klik lagi untuk hapus';
@@ -2014,8 +2211,14 @@ window.deleteIdePromo = async function (idx, btn) {
   }
   btn.disabled = true;
   try {
-    const res = await supabaseFetch(`/rest/v1/ide_bisnis_promos?id=eq.${p.id}`, { method: 'DELETE' });
-    if (!res.ok) { showToast('Gagal menghapus kode promo', 3000, 'error'); return; }
+    const res = await supabaseFetch(`/rest/v1/ide_bisnis_promos?id=eq.${p.id}&used_count=eq.0`, {
+      method: 'DELETE', headers: { Prefer: 'return=representation' }
+    });
+    if (!res.ok || !Array.isArray(res.data) || !res.data.length) {
+      showToast('Gagal menghapus kode promo / kode sudah terpakai (HTTP ' + res.status + ')', 3400, 'error');
+      await loadIdePromos();
+      return;
+    }
     showToast(`Kode promo ${p.code} dihapus`, 2500, 'success');
     closeIdePromo();
     await loadIdePromos();
@@ -2090,8 +2293,8 @@ function ideOrderLicenseLabel(o) {
 
 async function loadIdeOrderLicenses() {
   const bundleOrders = ideOrders.filter(ideOrderIsBundle);
-  ideOrderLicenses = new Map();
   if (!bundleOrders.length) {
+    ideOrderLicenses = new Map();
     ideOrderLicensesState = 'siap';
     return;
   }
@@ -2109,9 +2312,10 @@ async function loadIdeOrderLicenses() {
     + '&order=created_at.asc&limit=500'
   ).catch(() => null);
   if (!res || !res.ok || !Array.isArray(res.data)) {
-    ideOrderLicensesState = 'gagal';
+    ideOrderLicensesState = 'gagal'; // peta lama dipertahankan
     return;
   }
+  ideOrderLicenses = new Map();
   // Satu status per akun+aplikasi: utamakan lisensi aktif seumur hidup, lalu
   // outlet kosong (jalur bundle Ide Bisnis), lalu baris tertua.
   const rank = (lic) => [
@@ -2136,16 +2340,15 @@ async function loadIdeOrders() {
     + '&order=created_at.desc&limit=100'
   ).catch(() => null);
   if (!res || !res.ok || !Array.isArray(res.data)) {
-    ideOrders = [];
-    ideOrdersState = 'belum-aktif';
-    ideOrderLicenses = new Map();
-    ideOrderLicensesState = 'belum-dimuat';
-  } else {
-    ideOrders = res.data;
-    ideOrdersState = 'siap';
-    await loadIdeOrderLicenses();
+    ideOrdersState = 'belum-aktif'; // pesanan lama dipertahankan
+    renderIdeOrders();
+    return false;
   }
+  ideOrders = res.data;
+  ideOrdersState = 'siap';
+  await loadIdeOrderLicenses();
   renderIdeOrders();
+  return ideOrderLicensesState !== 'gagal';
 }
 window.refreshIdeOrders = loadIdeOrders;
 
@@ -2163,7 +2366,9 @@ function renderIdeOrders() {
   if (!list || !empty) return;
   const menunggu = ideOrders.filter((o) => o.status === 'menunggu_verifikasi').length;
   if (summary) {
-    summary.innerHTML = ideOrdersState === 'siap'
+    summary.innerHTML = ideOrdersState === 'belum-aktif'
+      ? '<span class="cat-st"><i class="is-maint"></i>⚠️ pesanan gagal dimuat/basi</span>'
+      : ideOrdersState === 'siap'
       ? `<span class="cat-st"><i></i>${ideOrders.length} pesanan masuk</span>`
         + (menunggu ? `<span class="cat-st"><i class="is-maint"></i>${menunggu} menunggu verifikasi</span>` : '')
       : '';
@@ -2333,8 +2538,20 @@ async function ensureIdeBundleLicense(o) {
 }
 
 window.ideOrderIssueLicense = async function (idx, btn) {
-  const o = ideOrders[idx];
-  if (!o || o.status !== 'terverifikasi' || !ideOrderIsBundle(o)) return;
+  const stale = ideOrders[idx];
+  if (!stale || stale.status !== 'terverifikasi' || !ideOrderIsBundle(stale)) return;
+  // Baca ulang pesanan: daftar basi tidak boleh menerbitkan lisensi untuk
+  // pesanan yang ternyata sudah ditolak/dibatalkan di server.
+  const freshRes = await supabaseFetch(
+    '/rest/v1/ide_bisnis_orders?select=id,global_identity_id,blueprint_key,package_key,bundle_app,status'
+    + `&id=eq.${encodeURIComponent(stale.id)}&limit=1`
+  ).catch(() => null);
+  const o = freshRes && freshRes.ok && Array.isArray(freshRes.data) ? freshRes.data[0] : null;
+  if (!o || o.status !== 'terverifikasi' || !ideOrderIsBundle(o)) {
+    showToast('Status pesanan di server bukan terverifikasi — lisensi tidak diterbitkan, muat ulang', 3800, 'error');
+    await loadIdeOrders();
+    return;
+  }
   const label = btn.textContent;
   btn.disabled = true; btn.textContent = 'Menerbitkan…';
   try {
@@ -2358,20 +2575,26 @@ window.ideOrderVerify = async function (idx, status, btn) {
     return;
   }
   btn.disabled = true;
+  const verifiedAt = new Date().toISOString();
+  let claimed = false;
   try {
-    // Bundle diterbitkan dulu: bila lisensi gagal, pesanan tetap menunggu
-    // verifikasi dan admin bisa mencoba lagi tanpa status setengah jadi.
-    // Jalur ini idempoten, jadi pengulangan sesudah lisensi terbit aman.
-    if (status === 'terverifikasi' && ideOrderIsBundle(o)) {
-      await ensureIdeBundleLicense(o);
-    }
+    // Saga sejauh jalur REST existing (belum ada RPC transaksional):
+    // 1) klaim pesanan secara kondisional (menunggu_verifikasi -> target)
+    //    supaya admin lain/pembatalan tidak tertimpa dan lisensi tidak
+    //    terbit untuk pesanan yang gagal diverifikasi;
+    // 2) terbitkan lisensi bundle idempoten;
+    // 3) lisensi gagal -> rollback klaim ke menunggu_verifikasi.
     const res = await supabaseFetch(`/rest/v1/ide_bisnis_orders?id=eq.${encodeURIComponent(o.id)}&status=eq.menunggu_verifikasi`, {
       method: 'PATCH',
-      data: { status, verified_at: new Date().toISOString() },
+      data: { status, verified_at: verifiedAt },
       headers: { Prefer: 'return=representation' }
     }).catch(() => null);
     if (!res || !res.ok || !(res.data || []).length) {
-      throw new Error('Gagal memperbarui status pesanan');
+      throw new Error('Status pesanan sudah berubah di server — muat ulang sebelum verifikasi');
+    }
+    claimed = true;
+    if (status === 'terverifikasi' && ideOrderIsBundle(o)) {
+      await ensureIdeBundleLicense(o);
     }
     showToast(status === 'terverifikasi'
       ? (ideOrderIsBundle(o)
@@ -2380,6 +2603,22 @@ window.ideOrderVerify = async function (idx, status, btn) {
       : 'Pesanan ditolak', 3000, 'success');
     await loadIdeOrders();
   } catch (e) {
+    if (claimed && status === 'terverifikasi') {
+      const rb = await supabaseFetch(
+        `/rest/v1/ide_bisnis_orders?id=eq.${encodeURIComponent(o.id)}&status=eq.terverifikasi&verified_at=eq.${encodeURIComponent(verifiedAt)}`, {
+        method: 'PATCH',
+        data: { status: 'menunggu_verifikasi', verified_at: null },
+        headers: { Prefer: 'return=representation' }
+      }).catch(() => null);
+      if (!rb || !rb.ok || !(rb.data || []).length) {
+        showToast('KRITIS: pesanan ' + o.id + ' terverifikasi tetapi lisensi bundle gagal dan rollback gagal — periksa manual sebelum akses dibuka', 6000, 'error');
+        await loadIdeOrders();
+        return;
+      }
+      showToast('Lisensi bundle gagal — verifikasi dibatalkan, pesanan kembali menunggu verifikasi: ' + (e.message || ''), 4800, 'error');
+      await loadIdeOrders();
+      return;
+    }
     showToast(e.message || 'Gagal memperbarui status pesanan', 3500, 'error');
     btn.disabled = false;
     btn.dataset.armed = '';
