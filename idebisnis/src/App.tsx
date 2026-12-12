@@ -3305,7 +3305,7 @@ function CompareModal({
     }
     const before = entry?.packages[pkg].priceBefore ?? null;
     return (
-      <span className="compare-price">
+      <span className={`compare-price${before !== null && before > price ? " has-strike" : ""}`}>
         {rupiah(price)}
         {before !== null && before > price && (
           <small>
@@ -3832,7 +3832,7 @@ function Detail({
                 </h4>
                 <p>{packageDesc(p.id, b)}</p>
                 <div className={priceFor(p.id) !== null ? "price" : "price price-note"}>
-                  <span className="pkg-price-main">
+                  <span className={`pkg-price-main${entry?.status === "tampil" && entry.packages[p.id].priceBefore !== null && priceFor(p.id) !== null && (entry.packages[p.id].priceBefore ?? 0) > (priceFor(p.id) ?? 0) ? " has-strike" : ""}`}>
                     {catalogPriceLabel(catalog, entry, priceFor(p.id))}
                     {entry?.status === "tampil" &&
                     entry.packages[p.id].priceBefore !== null &&
@@ -9994,6 +9994,29 @@ function BookIcon() {
   );
 }
 
+/* Avatar Akun Kasol: foto profil dari global_identities.avatar_url
+   (bucket avatars) bila ada; belum ada foto / foto gagal dimuat →
+   fallback inisial nama. */
+function AccountAvatar({ account }: { account: Account }) {
+  const [failed, setFailed] = useState(false);
+  const initial = account.name.trim().charAt(0).toUpperCase() || "A";
+  return (
+    <span className="account-avatar" aria-hidden="true">
+      {account.avatarUrl && !failed ? (
+        <img
+          src={account.avatarUrl}
+          alt=""
+          loading="lazy"
+          draggable={false}
+          onError={() => setFailed(true)}
+        />
+      ) : (
+        initial
+      )}
+    </span>
+  );
+}
+
 function Mine({
   go,
   account,
@@ -10101,22 +10124,16 @@ function Mine({
   }
 
   return (
-    <div className="section account-page">
-      <span className="eyebrow">Blueprint Saya · Akun Kasol terhubung</span>
-      <h3 className="sec" style={{ fontSize: "clamp(23px,3.1vw,32px)" }}>
-        Halo, {account.name.split(/\s+/)[0]} — lanjut belajar yuk
-      </h3>
-      <div className="account-bar">
-        <span className="account-avatar" aria-hidden="true">
-          {account.name.trim().charAt(0).toUpperCase()}
-        </span>
+    <div className="section account-page mine-dash">
+      <div className="account-bar mine-head">
+        <AccountAvatar account={account} />
         <span className="grow">
-          <b>{account.name}</b>
-          <span>WA {account.whatsappMasked}</span>
+          <b>Halo, {account.name.split(/\s+/)[0]} — lanjut belajar yuk</b>
+          <span>{account.name} · WA {account.whatsappMasked} · Akun Kasol terhubung</span>
         </span>
         <button
           type="button"
-          className="btn btn-logout btn-sm"
+          className="btn btn-mine-logout btn-sm"
           disabled={logout.isPending}
           onClick={() => logout.mutate()}
         >
@@ -10126,6 +10143,8 @@ function Mine({
       {/* Ringkasan sekilas (rapikan 2026-12-12): angka nyata dari
           pesanan + favorit akun ini; bila pesanan belum terbaca,
           angkanya "—", bukan nol karangan. */}
+      <div className="mine-dash-grid">
+      <aside className="mine-rail">
       <div className="mine-summary" aria-label="Ringkasan blueprint saya">
         <div className="mine-stat">
           <b>
@@ -10223,6 +10242,14 @@ function Mine({
           </button>
         ))}
       </div>
+      {rec && (
+        <div className="mine-rec-block">
+          <h4 className="mine-rec-title">Rekomendasi ide pendamping</h4>
+          {recCard}
+        </div>
+      )}
+      </aside>
+      <div className="mine-main">
       {mineTab === "milikku" && (
       <section
         className="mine-section"
@@ -10318,42 +10345,40 @@ function Mine({
                   </span>
                 </p>
                 <div className="dash-actions">
-                  <button
-                    type="button"
-                    className="btn btn-deep dash-primary"
-                    onClick={() => go({ name: "learn", slug: b.slug })}
-                  >
-                    {o.status === "terverifikasi" ? "Lanjut Belajar →" : "Baca Preview →"}
-                  </button>
-                  <button
-                    type="button"
-                    className={`btn btn-smart ${smart.tone}${hasTemplate ? "" : " solo"}`}
-                    aria-label={smart.aria}
-                    aria-haspopup="dialog"
-                    onClick={() => setPayOrderId(o.id)}
-                  >
-                    {smart.label}
-                  </button>
-                  {hasTemplate && (
+                  <div className="dash-actions-left">
                     <button
                       type="button"
-                      className="btn btn-lime"
-                      onClick={() => go({ name: "templates", slug: b.slug })}
+                      className={`btn btn-smart ${smart.tone}`}
+                      aria-label={smart.aria}
+                      aria-haspopup="dialog"
+                      onClick={() => setPayOrderId(o.id)}
                     >
-                      {o.status === "terverifikasi"
-                        ? `Template SOP (${templateCountFor(b.slug)}) →`
-                        : "Lihat Contoh Template"}
+                      {smart.label}
                     </button>
-                  )}
+                  </div>
+                  <div className="dash-actions-right">
+                    {hasTemplate && (
+                      <button
+                        type="button"
+                        className="btn btn-ghost dash-doc"
+                        onClick={() => go({ name: "templates", slug: b.slug })}
+                      >
+                        Lihat Dokumen
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="btn btn-deep dash-primary"
+                      onClick={() => go({ name: "learn", slug: b.slug })}
+                    >
+                      Lihat Materi
+                    </button>
+                  </div>
                 </div>
               </article>
             );
           })}
-          {recCard}
         </div>
-      )}
-      {orders.length === 0 && rec && (
-        <div className="mine-grid mine-rec-row">{recCard}</div>
       )}
       </section>
       )}
@@ -10440,7 +10465,7 @@ function Mine({
                         )
                       }
                     >
-                      {verified ? "Lanjut Belajar →" : "Lihat Detail"}
+                      {verified ? "Lihat Materi" : "Lihat Detail"}
                     </button>
                   </div>
                 </article>
@@ -10472,6 +10497,8 @@ function Mine({
           )}
         </section>
       )}
+      </div>
+      </div>
       {payOrder && (
         <PaymentConfirmModal
           order={payOrder}

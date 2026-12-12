@@ -23,6 +23,7 @@ AYAM_GEPREK_DRAFT,
 AYAM_GEPREK_TEMPLATES,
 AYAM_GEPREK_WORKSHEET,
 } from "./ayam-geprek-draft";
+import { ES_TEH_JUMBO_CHAPTERS, ES_TEH_JUMBO_WORKSHEET } from "./es-teh-jumbo-draft";
 import type { WsGroup } from "./snack-box-worksheet";
 import {
 cmsOverrideFor,
@@ -170,6 +171,38 @@ export const BLUEPRINTS: Blueprint[] = [
     alat: ["gerobak / booth lipat", "dispenser & cooler box", "cup sealer", "timbangan & takaran", "termos es"],
     bahan: ["kopi bubuk / espresso base", "susu UHT & krimer", "gula aren cair", "cup, sedotan, es batu"],
     calc: { bahan: 3500, kemasan: 800, lain: 700, harga: 10000, targetHari: 60, tetapBulan: 800000, modal: 6000000, satuan: "cup" },
+  },
+  {
+    /* Es Teh Jumbo tayang CMS 2026-12-13; ditampilkan di katalog
+       Kuliner sesudah Kopi Gerobakan. Harga tampil mengikuti
+       Snack Box selama entri Katalog Control belum tayang,
+       checkout menunggu entri Control (pola Ayam Geprek). */
+    slug: "es-teh-jumbo",
+    mono: "ET",
+    tile: "t2",
+    title: "Es Teh Jumbo Gerobakan",
+    category: "Kuliner",
+    tagline: "Cup jumbo pelepas haus di titik ramai — usaha volume dengan saji cepat.",
+    desc: "Sisa per cup kecil, jadi penentunya titik jualan, rasa yang sama tiap cup, dan kecepatan saji saat jam haus. Modal awalnya ringan dan menunya ramping.",
+    img: kopiImg,
+    imgAlt: "Segelas es teh jumbo dalam cup plastik besar",
+    modalMin: 4000000,
+    modalMax: 7000000,
+    margin: "40–58%",
+    bep: "±80 cup/hari",
+    bepLabel: "Target sehat",
+    balikModal: "2–6 bulan",
+    tempat: "Keliling",
+    waktuMulai: "1–2 minggu",
+    appName: "kaki5",
+    appDesc: "Menu minuman, modal per cup, dan penjualan per titik tercatat di Kaki5.",
+    pelanggan: "pelajar, pekerja, pengunjung pasar, dan orang yang lewat di jam haus",
+    produkInti: "es teh manis jumbo 22 oz dan maksimal dua varian pendamping",
+    kanal: "gerobak di titik ramai terjadwal dan pesanan rombongan via WhatsApp",
+    risiko: "titik sepi, hujan berkepanjangan, dan harga gula/es yang naik",
+    alat: ["gerobak / booth lipat", "dispenser biang teh", "cooler box es", "cup sealer", "takaran sirup & timbangan"],
+    bahan: ["teh, gula, air", "es kristal", "cup 22 oz, tutup, sedotan", "lemon/leci untuk varian"],
+    calc: { bahan: 1000, kemasan: 550, lain: 150, harga: 4000, targetHari: 80, tetapBulan: 900000, modal: 5500000, satuan: "cup" },
   },
   {
     /* Ditampilkan di web preview atas keputusan nobi 2026-12-12
@@ -331,6 +364,8 @@ function bundledChaptersFor(b: Blueprint): Chapter[] {
       return ROSOK_CHAPTERS;
     case "ayam-geprek-rumahan":
       return AYAM_GEPREK_CHAPTERS;
+    case "es-teh-jumbo":
+      return ES_TEH_JUMBO_CHAPTERS;
   }
 }
 
@@ -346,6 +381,7 @@ export const WORKSHEETS: Record<BlueprintSlug, Record<number, WsGroup[]>> = {
   "toko-kelontong": KELONTONG_WORKSHEET,
   "rosok-lapak": ROSOK_WORKSHEET,
   "ayam-geprek-rumahan": AYAM_GEPREK_WORKSHEET,
+  "es-teh-jumbo": ES_TEH_JUMBO_WORKSHEET,
 };
 
 export function worksheetFor(b: Blueprint): Record<number, WsGroup[]> {

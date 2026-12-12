@@ -5,6 +5,7 @@ import { LAUNDRY_TEMPLATE_DOCUMENTS } from "./laundry-sop";
 import { KELONTONG_SOP_DOCUMENTS } from "./kelontong-sop";
 import { ROSOK_SOP_DOCUMENTS } from "./rosok-sop";
 import { AYAM_GEPREK_TEMPLATES } from "./ayam-geprek-draft";
+import { ES_TEH_JUMBO_SOP_DOCUMENTS } from "./es-teh-jumbo-draft";
 import { cmsOverrideFor } from "./cms-content";
 
 /* Template SOP & dokumen operasional paket Blueprint + Aplikasi +
@@ -1510,6 +1511,12 @@ const BASE_BLUEPRINT_TEMPLATES: Record<
        di bawah, sama seperti lima blueprint perdalan. */
     documents: [],
   },
+  "es-teh-jumbo": {
+    headline: "Dokumen gerobak es teh, dari titik jualan sampai tutup lapak",
+    intro:
+      "Set dokumen Es Teh Jumbo Gerobakan mengikuti alur gerobak volume: survei titik dan izin lapak, takaran biang teh dan sirup gula, saji cepat jam ramai, stok es/cup/gula, pesanan rombongan, sampai komplain rasa. Ini dokumen operasional di luar kaki5 — menu dan penjualan di aplikasi tetap kamu isi sendiri.",
+    documents: [],
+  },
 };
 
 /* Dokumen SDM per blueprint (keputusan pemilik 2026-12-11: manajemen
@@ -1845,6 +1852,45 @@ const HR_CONTEXTS: Record<BlueprintSlug, HrContext> = {
       "Upah dan bonus terakhir dihitung sampai hari kerja terakhir dan dicatat tanda terimanya.",
     ],
   },
+  "es-teh-jumbo": {
+    short: "es-teh-jumbo",
+    usaha: "Es Teh Jumbo Gerobakan",
+    sdmIntro:
+      "Set ini dilengkapi dokumen SDM gerobak es teh: uraian tugas pemilik–penjaga gerobak, jadwal shift jam ramai dan upah penjaga, serta pelatihan–penilaian–serah terima penjaga.",
+    roles: [
+      "Pemilik: menentukan titik, menu, takaran, dan harga, belanja bahan, memegang kas, dan cek rasa serta kebersihan gerobak.",
+      "Penjaga gerobak: menyiapkan biang dan sirup sesuai takaran, menyaji cepat saat jam ramai, mencatat penjualan dan stok es/cup.",
+    ],
+    schedule: [
+      "Shift mengikuti jam ramai titik: persiapan sebelum jam haus, saji penuh saat ramai, beres-beres dan rekap sesudahnya.",
+      "Jadwal penjaga dikabari minimal H-1: jam masuk, titik jualan, dan target cup hari itu.",
+      "Catat kehadiran per shift: nama, jam masuk–pulang, cup terjual, dan sisa stok.",
+    ],
+    payBasis: [
+      "Dasar upah penjaga (pilih satu dan tulis): per shift Rp________ / per hari Rp________ / per 100 cup Rp________.",
+      "Upah penjaga masuk biaya lain-lain per cup di HPP; hari memakai penjaga tidak dihargai sama tanpa menghitungnya.",
+      "Pembayaran upah: sesudah shift selesai atau mingguan setiap hari ________. Tulis pilihannya.",
+    ],
+    bonusBasis:
+      "saji cepat saat antrean, rasa sesuai takaran, stok es/cup tercatat, dan kas cocok tanpa selisih",
+    training: [
+      "Takaran biang teh, sirup gula, dan es untuk tiap pilihan manis sampai rasa konsisten.",
+      "Urutan saji di bawah satu menit saat jam ramai dan cara mencatat pesanan rombongan.",
+      "Kebersihan gerobak, penyimpanan bahan, dan aturan es yang layak pakai.",
+      "Sikap melayani pembeli dan menangani komplain rasa atau antrean.",
+    ],
+    metrics: [
+      "Cup terjual per shift dan kecepatan saji saat jam ramai.",
+      "Kesesuaian rasa dengan takaran dan jumlah komplain.",
+      "Selisih kas dan ketepatan catatan stok es, cup, gula, dan teh.",
+      "Kerapian dan kebersihan gerobak di akhir shift.",
+    ],
+    handover: [
+      "Kas, sisa stok bahan dan cup, serta catatan penjualan diserahkan dan dihitung bersama pemilik.",
+      "Kunci gerobak/booth dan peralatan yang pernah dipegang dikembalikan; kondisi alat dicatat.",
+      "Upah dan bonus terakhir dihitung sampai shift terakhir dan dicatat tanda terimanya.",
+    ],
+  },
 };
 
 function hrDocuments(ctx: HrContext): TemplateDocument[] {
@@ -1959,6 +2005,7 @@ const THICKENED_DOCUMENTS: Partial<Record<BlueprintSlug, TemplateDocument[]>> = 
   "toko-kelontong": KELONTONG_SOP_DOCUMENTS,
   "rosok-lapak": ROSOK_SOP_DOCUMENTS,
   "ayam-geprek-rumahan": AYAM_GEPREK_TEMPLATES,
+  "es-teh-jumbo": ES_TEH_JUMBO_SOP_DOCUMENTS,
 };
 
 export const BLUEPRINT_TEMPLATES: Record<BlueprintSlug, BlueprintTemplateSet> =

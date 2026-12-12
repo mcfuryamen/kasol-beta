@@ -94,6 +94,10 @@ export interface PublicAccount {
   name: string;
   whatsappMasked: string;
   referralCode: string;
+  /* Foto profil Akun Kasol dari global_identities.avatar_url
+     (bucket storage avatars, sumber kebenaran lintas aplikasi).
+     null = belum ada foto, UI fallback inisial nama. */
+  avatarUrl: string | null;
 }
 
 /* Salinan dokumen Template SOP yang disesuaikan pengguna (fitur edit
@@ -325,6 +329,7 @@ const BLUEPRINT_CONTROL: Record<
      tampil mengikuti Snack Box di getCatalog dan checkout tetap
      membaca katalog produksi apa adanya (requireCatalogPrice). */
   "ayam-geprek-rumahan": { key: "IB-AYAM-GEPREK", catalogSlug: "ayam-geprek-rumahan", bundleApp: "kaki5" },
+  "es-teh-jumbo": { key: "IB-ES-TEH-JUMBO", catalogSlug: "es-teh-jumbo", bundleApp: "kaki5" },
 };
 const WEBSITE_SLUG_BY_KEY: Record<string, string> = Object.fromEntries(
   Object.entries(BLUEPRINT_CONTROL).map(([slug, entry]) => [entry.key, slug]),
@@ -674,6 +679,7 @@ interface KasolProfile {
   name: string;
   wa: string;
   referralCode: string;
+  avatarUrl: string | null;
 }
 
 /* Profil Akun Kasol dari RPC account_my_profile (JWT sesi). Retry
@@ -705,11 +711,19 @@ async function fetchKasolProfile(accessToken: string): Promise<KasolProfile> {
     ).catch(() => null);
     if (ensured?.data.ok === true) referralCode = strField(ensured.data, "code");
   }
+  const avatarRaw = strField(profile.data, "avatar_url").trim();
   return {
     gid: strField(profile.data, "gid"),
     name: strField(profile.data, "nama").trim() || "Akun Kasol",
     wa: normWa(strField(profile.data, "wa")) ?? "",
     referralCode,
+    /* Hanya URL https bucket avatars yang diterima; selain itu
+       fallback inisial (RPC server juga memvalidasi saat simpan). */
+    avatarUrl: /^https:\/\/[^/]+\/storage\/v1\/object\/public\/avatars\//.test(
+      avatarRaw,
+    )
+      ? avatarRaw
+      : null,
   };
 }
 
@@ -767,6 +781,7 @@ function publicAccount(profile: KasolProfile): PublicAccount {
     name: profile.name,
     whatsappMasked: maskWa(profile.wa),
     referralCode: profile.referralCode,
+    avatarUrl: profile.avatarUrl,
   };
 }
 
@@ -1942,6 +1957,7 @@ const CHECKLIST_COUNTS: Record<string, number[]> = {
   "toko-kelontong": [5, 5, 5, 4, 5, 5, 4, 4, 4],
   "rosok-lapak": [5, 5, 4, 5, 4, 4, 5, 4],
   "ayam-geprek-rumahan": [4, 4, 4, 4, 4, 4, 4, 4, 4],
+  "es-teh-jumbo": [5, 5, 5, 5, 5, 5, 5, 5, 5],
 };
 
 function mentorProgressItemKey(
@@ -2714,9 +2730,13 @@ export const api = {
        katalog produksi apa adanya lewat requireCatalogPrice,
        jadi pembelian baru terbuka sesudah Control menayangkan
        entri Ayam Geprek. */
+    for (const tampil of [
+      { key: "IB-AYAM-GEPREK", slug: "ayam-geprek-rumahan", name: "Ayam Geprek & Ayam Crispy Rumahan" },
+      { key: "IB-ES-TEH-JUMBO", slug: "es-teh-jumbo", name: "Es Teh Jumbo Gerobakan" },
+    ]) {
     if (
       catalog.reachable &&
-      !catalog.entries.some((entry) => entry.key === "IB-AYAM-GEPREK")
+      !catalog.entries.some((entry) => entry.key === tampil.key)
     ) {
       const snack = catalog.entries.find(
         (entry) => entry.key === "IB-SNACK-BOX",
@@ -2739,15 +2759,16 @@ export const api = {
         };
       }
       catalog.entries.push({
-        key: "IB-AYAM-GEPREK",
-        slug: "ayam-geprek-rumahan",
-        websiteSlug: "ayam-geprek-rumahan",
-        name: "Ayam Geprek & Ayam Crispy Rumahan",
+        key: tampil.key,
+        slug: tampil.slug,
+        websiteSlug: tampil.slug,
+        name: tampil.name,
         bundleApp: "kaki5",
         chapterCount: 9,
         status: "tampil",
         packages,
       });
+    }
     }
     return catalog;
   },
