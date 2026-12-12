@@ -153,7 +153,7 @@ async function renderAiSettings() {
   const active = providers.filter((p) => p.aktif !== false);
   host.innerHTML = `
     <div class="prod-kpis">${kpi('Provider terdaftar', providers.length, 'OpenAI-compatible', 'orange')}${kpi('Provider aktif', active.length, active.length ? 'Siap melayani aplikasi' : 'Belum diaktifkan', active.length ? 'green' : 'amber')}</div>
-    ${list(providers, (p) => row(p.nama || p.id || 'Provider', `${p.baseUrl || 'Alamat API belum diisi'} · ${(p.models || []).length} model`, `${chip(p.aktif === false ? 'Nonaktif' : 'Aktif', p.aktif === false ? '' : 'ok')}<span class="prod-masked">${p.apiKey ? '••••' + esc(String(p.apiKey).slice(-4)) : 'Kunci belum diisi'}</span>`), empty('Otak AI Global belum diaktifkan', 'Tambahkan provider dan kunci API agar aplikasi KasirSolo dapat memakai layanan AI.'))}
+    ${list(providers, (p) => row(p.nama || p.id || 'Provider', `${p.baseUrl || 'Alamat API belum diisi'} · ${(p.models || []).length} model`, `${chip(p.aktif === false ? 'Nonaktif' : 'Aktif', p.aktif === false ? '' : 'ok')}<span class="prod-masked">${p.apiKeyMasked ? esc(p.apiKeyMasked) : (p.apiKeySet ? 'Kunci tersimpan' : 'Kunci belum diisi')}</span>`), empty('Otak AI Global belum diaktifkan', 'Tambahkan provider dan kunci API agar aplikasi KasirSolo dapat memakai layanan AI.'))}
     <div class="prod-actions"><button type="button" class="btn btn-primary" onclick="switchScreen('agents');window.setAgentTab&&window.setAgentTab('provider')">Kelola provider</button></div>`;
 }
 
