@@ -1,4 +1,11 @@
 import type { BlueprintSlug } from "./blueprint-chapters";
+import { DIMSUM_SOP_DOCUMENTS } from "./dimsum-sop";
+import { KOPI_SOP_DOCUMENTS } from "./kopi-sop";
+import { LAUNDRY_TEMPLATE_DOCUMENTS } from "./laundry-sop";
+import { KELONTONG_SOP_DOCUMENTS } from "./kelontong-sop";
+import { ROSOK_SOP_DOCUMENTS } from "./rosok-sop";
+import { AYAM_GEPREK_TEMPLATES } from "./ayam-geprek-draft";
+import { cmsOverrideFor } from "./cms-content";
 
 /* Template SOP & dokumen operasional paket Blueprint + Aplikasi +
    Template SOP (keputusan pemilik 2026-12-11): isinya dokumen kerja
@@ -1494,6 +1501,15 @@ const BASE_BLUEPRINT_TEMPLATES: Record<
       },
     ],
   },
+  "ayam-geprek-rumahan": {
+    headline: "Dokumen dapur geprek, dari marinasi sampai sambal dadakan",
+    intro:
+      "Set dokumen Ayam Geprek & Ayam Crispy Rumahan mengikuti alur dapur rumahan: marinasi dan penepungan, goreng per gelombang jam makan, sambal bawang digeprek dadakan per level pedas, keamanan pangan ayam, stok dan belanja bahan, pesanan WhatsApp/online/titip, sampai catatan komplain. Ini dokumen operasional di luar kaki5 — menu dan pesanan di aplikasi tetap kamu isi sendiri.",
+    /* 11 dokumen final (termasuk 3 dokumen SDM) ada di
+       ayam-geprek-draft.ts dan dipasang lewat THICKENED_DOCUMENTS
+       di bawah, sama seperti lima blueprint perdalan. */
+    documents: [],
+  },
 };
 
 /* Dokumen SDM per blueprint (keputusan pemilik 2026-12-11: manajemen
@@ -1744,6 +1760,45 @@ const HR_CONTEXTS: Record<BlueprintSlug, HrContext> = {
       "Upah dan bonus terakhir dihitung sampai shift terakhir dan dicatat tanda terimanya.",
     ],
   },
+  "ayam-geprek-rumahan": {
+    short: "ayam-geprek",
+    usaha: "Ayam Geprek & Ayam Crispy Rumahan",
+    sdmIntro:
+      "Set ini dilengkapi dokumen SDM dapur geprek: uraian tugas pemilik–helper marinasi/goreng–helper sambal/packing/antar, jadwal per gelombang jam makan dan upah helper, serta pelatihan–penilaian–serah terima helper.",
+    roles: [
+      "Pemilik / dapur utama: menentukan menu, level pedas, dan harga, belanja ayam dan bahan, memegang kas, dan cek kualitas terakhir sebelum porsi keluar.",
+      "Helper marinasi & goreng: menyiapkan marinasi dan penepungan sesuai takaran, menggoreng per batch gelombang jam makan, dan meniriskan ayam sampai patokan matang.",
+      "Helper sambal, packing & antar: menggeprek sambal bawang dadakan per level, mengemas porsi, dan mengantar pesanan radius dekat.",
+    ],
+    schedule: [
+      "Jadwal mengikuti dua gelombang jam makan: persiapan pagi, goreng menjelang makan siang, persiapan ulang sore, goreng menjelang makan malam.",
+      "Helper dikabari minimal H-1: jam masuk, perkiraan jumlah porsi, dan tugasnya di gelombang itu.",
+      "Catat kehadiran per gelombang: nama, jam masuk–pulang, jumlah porsi yang dikerjakan.",
+    ],
+    payBasis: [
+      "Dasar upah helper (pilih satu dan tulis): per gelombang Rp________ / per hari Rp________ / per 50 porsi Rp________.",
+      "Upah helper masuk biaya lain-lain per porsi di HPP; hari memakai helper tidak dihargai sama tanpa menghitungnya.",
+      "Pembayaran upah: sesudah gelombang selesai atau mingguan setiap hari ________. Tulis pilihannya.",
+    ],
+    bonusBasis:
+      "porsi keluar tepat waktu di jam ramai, level pedas sesuai pesanan, dan tidak ada komplain ayam kurang matang atau sambal tidak sesuai level",
+    training: [
+      "Takaran marinasi dan penepungan standar sampai lapisan crispy konsisten.",
+      "Patokan ayam matang, aturan minyak, dan pemisahan ayam mentah dari makanan matang.",
+      "Level pedas dari jumlah cabai dan urutan geprek dadakan per pesanan.",
+      "Pengemasan porsi dan sikap saat mengantar ke pembeli.",
+    ],
+    metrics: [
+      "Porsi selesai per gelombang dibanding patokan kapasitas dapur.",
+      "Ketepatan level pedas dan kelengkapan isi porsi.",
+      "Ayam sisa batch dan waste yang tercatat per gelombang.",
+    ],
+    handover: [
+      "Stok ayam, tepung, minyak, dan kemasan dihitung bersama pemilik.",
+      "Kas dan catatan pesanan belum selesai diserahkan tertulis.",
+      "Kunci dapur dikembalikan dan upah terakhir dicatat tanda terimanya.",
+    ],
+  },
   "rosok-lapak": {
     short: "rosok",
     usaha: "Agen Rosok & Bank Sampah",
@@ -1891,6 +1946,21 @@ function hrDocuments(ctx: HrContext): TemplateDocument[] {
   ];
 }
 
+/* Set dokumen ditebalkan perdalan 2026-12-12 untuk lima blueprint:
+   dokumen inti + 3 dokumen SDM sudah final di file *-sop.ts
+   masing-masing (id/judul existing dipertahankan, dirujuk bab
+   materi), jadi untuk slug ini set itu menggantikan dokumen dasar
+   + generator hrDocuments supaya tidak dobel. Snack Box tetap
+   dokumen dasar + generator. */
+const THICKENED_DOCUMENTS: Partial<Record<BlueprintSlug, TemplateDocument[]>> = {
+  "dimsum-frozen": DIMSUM_SOP_DOCUMENTS,
+  "kopi-gerobak": KOPI_SOP_DOCUMENTS,
+  "laundry-kiloan": LAUNDRY_TEMPLATE_DOCUMENTS,
+  "toko-kelontong": KELONTONG_SOP_DOCUMENTS,
+  "rosok-lapak": ROSOK_SOP_DOCUMENTS,
+  "ayam-geprek-rumahan": AYAM_GEPREK_TEMPLATES,
+};
+
 export const BLUEPRINT_TEMPLATES: Record<BlueprintSlug, BlueprintTemplateSet> =
   Object.fromEntries(
     (Object.entries(BASE_BLUEPRINT_TEMPLATES) as [
@@ -1903,17 +1973,24 @@ export const BLUEPRINT_TEMPLATES: Record<BlueprintSlug, BlueprintTemplateSet> =
         intro: `${set.intro} ${HR_CONTEXTS[slug].sdmIntro}`,
         coreIntro: set.intro,
         sdmIntro: HR_CONTEXTS[slug].sdmIntro,
-        documents: [...set.documents, ...hrDocuments(HR_CONTEXTS[slug])],
+        documents:
+          THICKENED_DOCUMENTS[slug] ??
+          [...set.documents, ...hrDocuments(HR_CONTEXTS[slug])],
       },
     ]),
   ) as Record<BlueprintSlug, BlueprintTemplateSet>;
 
+/* Dokumen SOP tayang CMS menimpa teks dokumen bawaan bila urutan
+   id-nya lolos validasi applyCmsContent (data.ts); headline/intro
+   set tetap dari kode. Tanpa override, set bawaan apa adanya. */
 export function templatesFor(slug: BlueprintSlug): BlueprintTemplateSet {
-  return BLUEPRINT_TEMPLATES[slug];
+  const set = BLUEPRINT_TEMPLATES[slug];
+  const sopDocuments = cmsOverrideFor(slug)?.sopDocuments;
+  return sopDocuments ? { ...set, documents: sopDocuments } : set;
 }
 
 export function templateCountFor(slug: BlueprintSlug): number {
-  return BLUEPRINT_TEMPLATES[slug].documents.length;
+  return templatesFor(slug).documents.length;
 }
 
 /* Dokumen yang dirujuk satu bab materi, lengkap dengan nomor urutnya
@@ -1924,7 +2001,7 @@ export function chapterTemplateDocuments(
   slug: BlueprintSlug,
   documentIds: string[],
 ): { doc: TemplateDocument; index: number; total: number }[] {
-  const documents = BLUEPRINT_TEMPLATES[slug].documents;
+  const documents = templatesFor(slug).documents;
   return documentIds.flatMap((id) => {
     const index = documents.findIndex((doc) => doc.id === id);
     const doc = documents[index];

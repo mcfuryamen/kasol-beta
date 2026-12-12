@@ -13,7 +13,13 @@ default; branding logo PT Mesin Kasir Solo (header, favicon,
 apple-touch-icon, manifest PWA + ikon di `public/`).
 
 Porting penuh dari website artifact `ide-bisnis-kasirsolo`
-(2026-12-11, disinkronkan ulang ke keadaan preview 2026-12-12).
+(2026-12-11, disinkronkan ulang ke batch preview terbaru
+2026-12-12 malam: FAQ, konten lengkap 7 blueprint termasuk
+Ayam Geprek tampil, CMS tayang, favorit, referral, Mentor
+Kasol gateway, sesi tersimpan). Tiga draft batch 2 (Es Teh
+Jumbo, Seblak Prasmanan, Cuci Sepatu/Helm/Tas) berkasnya ada
+di `src/` sebagai draf belum publik dan sengaja tidak diimpor
+`data.ts`, jadi isinya tidak masuk bundle publik.
 Aplikasi web mandiri Vite + React + TypeScript, workspace root
 kasol-beta, port dev **13133** (registry `../CONTEXT.md`).
 
@@ -46,9 +52,11 @@ kasol-beta, port dev **13133** (registry `../CONTEXT.md`).
   kunci publik RLS.
 
 Konten bab/checklist/worksheet ada di `src/data.ts`,
-`src/blueprint-chapters.ts`, `src/snack-box-content.ts`,
-`src/snack-box-worksheet.ts`; dokumen Template SOP di
-`src/blueprint-templates.ts` (+ unduh PDF `src/template-pdf.ts`).
+`src/blueprint-chapters.ts`, dan berkas `src/*-content.ts` /
+`src/*-worksheet.ts` per blueprint; dokumen Template SOP di
+`src/blueprint-templates.ts` + `src/*-sop.ts` (+ unduh PDF
+`src/template-pdf.ts`). Konten CMS berstatus tayang menimpa
+konten bawaan lewat `src/cms-content.ts`.
 Salinan hasil edit dokumen tersimpan di server mengikuti Akun
 Kasol antarperangkat (Edge Function `ide-bisnis-learning`, gerbang
 simpan/reset paket +Template terverifikasi ditegakkan server);
@@ -77,7 +85,8 @@ pembayaran, login, pesanan, dan progress dilaporkan belum
 tersambung (tidak ada data karangan).
 
 Catatan origin: Edge Function `ide-bisnis-orders`,
-`ide-bisnis-learning`, dan `account-register` hanya menerima
+`ide-bisnis-learning`, `ai-gateway`, dan `account-register`
+hanya menerima
 Origin yang terdaftar (baseline `https://idebisnis.kasirsolo.com`
 + localhost Control). Origin dev/preview/beta lain (termasuk
 `http://127.0.0.1:13133`) wajib ditambahkan lewat secret Supabase

@@ -7,9 +7,17 @@ ini. Port dev tetap **13133**.
 - Katalog/harga/pembayaran/promo/pesanan/progress/worksheet adalah
   data Control/Supabase: jangan hardcode harga, QRIS, rekening,
   kode promo, atau status; jangan buat data uji produksi.
-- Sesi = Supabase Auth browser; JWT ke Edge Function
-  `ide-bisnis-orders` / `ide-bisnis-learning`. Jangan tambah
-  database lokal, sesi buatan sendiri, atau service-role key.
+- Sesi = Supabase Auth browser (localStorage + cermin cookie
+  30 hari di `src/supabase.ts`); JWT ke Edge Function
+  `ide-bisnis-orders` / `ide-bisnis-learning` / `ai-gateway`.
+  Jangan tambah database lokal, sesi buatan sendiri, atau
+  service-role key. Env hanya `SUPABASE_URL` +
+  `SUPABASE_ANON_KEY` publik (alias `VITE_*`).
+- CMS `site_content.ide_bisnis_cms_*`: publik hanya status
+  tayang/tampil, draft disaring `api.getCmsContent` +
+  `applyCmsContent`. Draft blueprint belum publik (Es Teh
+  Jumbo, Seblak Prasmanan, Cuci Sepatu/Helm/Tas) jangan
+  diimpor `data.ts` sebelum pemilik menyetujui publikasi.
 - Menyimpan worksheet tidak menandai checklist selesai; hanya
   `verify_checklist` dari tombol akhir modal detail checklist.
   Jumlah item checklist per bab sinkron dengan Edge Function

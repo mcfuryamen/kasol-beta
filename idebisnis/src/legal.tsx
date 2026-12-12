@@ -156,7 +156,7 @@ const LEGAL_CONTENT: Record<
           "Data pesanan: blueprint dan paket yang dipilih, nominal, metode pembayaran, kode promo bila dipakai, catatan, kode referral bila diisi, serta status verifikasinya.",
           "Bukti bayar: gambar bukti pembayaran yang kamu upload.",
           "Data belajar: progress checklist, isian worksheet, dan salinan dokumen Template SOP yang kamu sesuaikan.",
-          "Data Mentor Kasol: pertanyaan yang kamu kirim ke Mentor AI di halaman belajar, beserta konteks bab dan isian worksheet yang relevan untuk menjawabnya. Isi pertanyaan dan jawaban tidak disimpan sebagai riwayat di server kami; yang dicatat hanya hitungan pemakaian kuota.",
+          "Data Mentor Kasol: pertanyaan yang kamu kirim ke Mentor AI di halaman belajar, beserta konteks bab dan isian worksheet yang relevan untuk menjawabnya. Isi pertanyaan dan jawaban tidak disimpan sebagai riwayat; yang dicatat hanya hitungan pemakaian kuota.",
           "Data di perangkatmu: pilihan tema terang/gelap, sesi masuk, pilihan blueprint yang dibandingkan, dan isian personalisasi dokumen (nama usaha, nomor WA, alamat, jam operasional) yang tersimpan di penyimpanan lokal browser perangkatmu.",
         ],
       },
@@ -182,7 +182,7 @@ const LEGAL_CONTENT: Record<
       {
         heading: "4. Pihak yang memproses data",
         paragraphs: [
-          "Untuk menjalankan layanan ini, data diproses memakai layanan pihak ketiga secukupnya: Supabase untuk database, autentikasi akun, penyimpanan privat bukti bayar, dan fungsi server; Vercel untuk hosting web ini; WhatsApp (Meta) bila kamu menghubungi admin atau mengonfirmasi pembayaran lewat WhatsApp; serta penyedia layanan AI yang dikonfigurasi admin (misalnya Gemini, NVIDIA, atau penyedia OpenAI-compatible lain) lewat gateway AI KasirSolo, khusus untuk menjawab pertanyaan Mentor Kasol yang kamu kirim. Pembayaran QRIS dan transfer bank diproses oleh bank atau penyedia pembayaran yang kamu pakai.",
+          "Untuk menjalankan layanan ini, data diproses memakai layanan pihak ketiga secukupnya: penyedia basis data dan penyimpanan privat untuk akun dan bukti bayarmu, penyedia hosting untuk web ini, WhatsApp (Meta) bila kamu menghubungi admin atau mengonfirmasi pembayaran lewat WhatsApp, serta penyedia layanan AI khusus untuk menjawab pertanyaan Mentor Kasol yang kamu kirim. Pembayaran QRIS dan transfer bank diproses oleh bank atau penyedia pembayaran yang kamu pakai.",
           "Jangan menulis PIN, kata sandi, nomor rekening, atau data sensitif lain ke Mentor Kasol — Mentor tidak pernah membutuhkannya.",
           "Pihak-pihak tersebut memproses data hanya untuk menjalankan layanan di atas, sesuai ketentuan masing-masing.",
         ],
@@ -197,7 +197,7 @@ const LEGAL_CONTENT: Record<
       {
         heading: "6. Cookie dan penyimpanan lokal",
         paragraphs: [
-          "Web ini tidak memakai cookie iklan atau pelacakan. Browser perangkatmu menyimpan data lokal yang diperlukan untuk fungsi web, seperti sesi masuk, pilihan tema, pilihan perbandingan blueprint, dan personalisasi dokumen. Menghapus data browser akan mengeluarkanmu dari sesi di perangkat itu dan mengosongkan pilihan lokal tersebut, tanpa menghapus data akunmu di server.",
+          "Web ini tidak memakai cookie iklan atau pelacakan. Browser perangkatmu menyimpan data lokal yang diperlukan untuk fungsi web, seperti sesi masuk (di penyimpanan lokal dan cookie fungsional perangkat ini, supaya kamu tidak perlu masuk lagi setiap membuka halaman), pilihan tema, pilihan perbandingan blueprint, dan personalisasi dokumen. Menghapus data browser akan mengeluarkanmu dari sesi di perangkat itu dan mengosongkan pilihan lokal tersebut, tanpa menghapus data akunmu.",
         ],
       },
       {

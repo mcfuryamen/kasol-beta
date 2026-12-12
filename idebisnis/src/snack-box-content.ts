@@ -176,7 +176,7 @@ export const SNACK_BOX_CHAPTERS: FullChapter[] = [
         heading: "Titik impas dan target penghasilan",
         paragraphs: [
           "Biaya tetap bulanan contoh Rp600 ribu (listrik, air, transport, pulsa/data, perawatan alat) tertutup hanya dengan 100 box sebulan pada sisa Rp6.000/box. Tapi impas operasional belum berarti kamu bergaji.",
-          "Kalau target penghasilan pemilik Rp3 juta/bulan, total yang harus tertutup Rp3,6 juta → 600 box/bulan → sekitar 25 box per hari selama 24 hari produksi. Itulah angka BEP yang ditampilkan di kartu blueprint ini. Gunakan Kalkulator Untung untuk mengganti semua angka contoh dengan angkamu sendiri.",
+          "Kalau target penghasilan pemilik Rp3 juta/bulan, total yang harus tertutup Rp3,6 juta → 600 box/bulan → sekitar 25 box per hari selama 24 hari produksi. Itulah BEP + gaji pemilik yang ditampilkan di kartu blueprint ini — beda dengan BEP biaya tetap saja di Kalkulator Untung, yang hanya menutup Rp600 ribu biaya tetap (±4 box/hari) dan belum memberimu penghasilan. Gunakan Kalkulator Untung untuk mengganti semua angka contoh dengan angkamu sendiri.",
         ],
       },
     ],

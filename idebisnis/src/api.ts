@@ -12,10 +12,18 @@
      (supabase-js) dan JWT-nya dipakai ke Edge Functions.
    - Pesanan / bukti / promo: Edge Function ide-bisnis-orders
      (validate_promo, create, list, upload_proof, proof_url).
-   - Progress belajar + worksheet + salinan edit Template SOP:
-     Edge Function ide-bisnis-learning (get_state, save_worksheet,
-     verify_checklist, unverify_checklist, save_template_edit,
-     reset_template_edit). Menyimpan worksheet tidak pernah
+   - Progress belajar + worksheet semua blueprint + salinan edit
+     Template SOP + favorit: Edge Function ide-bisnis-learning
+     (get_state, save_worksheet, verify_checklist,
+     unverify_checklist, save_template_edit, reset_template_edit,
+     toggle_favorite bila Control menyediakannya).
+   - Konten CMS tayang: site_content.ide_bisnis_cms_* (anon
+     SELECT); draft disaring di sini, publik hanya tayang.
+   - Referral: aksi referral_stats ide-bisnis-orders + tier fee
+     8/10/15% cap Rp300rb (lihat ReferralSummary).
+   - Mentor Kasol: Edge Function ai-gateway (gateway AI bersama
+     Control, konfigurasi global Pengaturan Control); belum
+     terkonfigurasi = status belum diaktifkan apa adanya. Menyimpan worksheet tidak pernah
      menandai checklist selesai; hanya verify_checklist (tombol
      akhir modal detail checklist) yang menandai selesai. Gerbang
      server: bab 1-2 preview gratis berurutan, bab berbayar hanya
@@ -128,6 +136,12 @@ export interface AppState {
      dilihat. Salinan lokal lama yang belum termigrasi ikut tampil
      berlabel source "device". */
   templateEdits: TemplateEdit[];
+  /* Slug blueprint favorit akun ini (terbaru dulu). Tanpa login
+     kosong — favorit wajib Akun Kasol. */
+  favorites: string[];
+  /* Ringkasan referral akun ini; tanpa login null. Angka hanya
+     dari Control (referral_stats), selain itu null jujur. */
+  referral: ReferralSummary | null;
 }
 
 export interface PaymentConfig {
@@ -306,6 +320,11 @@ const BLUEPRINT_CONTROL: Record<
   "laundry-kiloan": { key: "IB-LAUNDRY-KILOAN", catalogSlug: "laundry-kiloan", bundleApp: "laundry" },
   "toko-kelontong": { key: "IB-TOKO-KELONTONG", catalogSlug: "toko-kelontong-modern", bundleApp: "retail" },
   "rosok-lapak": { key: "IB-AGEN-ROSOK", catalogSlug: "agen-rosok", bundleApp: "rosok" },
+  /* Ayam Geprek tampil atas keputusan nobi 2026-12-12; entri
+     Katalog Control produksinya belum tentu tayang, jadi harga
+     tampil mengikuti Snack Box di getCatalog dan checkout tetap
+     membaca katalog produksi apa adanya (requireCatalogPrice). */
+  "ayam-geprek-rumahan": { key: "IB-AYAM-GEPREK", catalogSlug: "ayam-geprek-rumahan", bundleApp: "kaki5" },
 };
 const WEBSITE_SLUG_BY_KEY: Record<string, string> = Object.fromEntries(
   Object.entries(BLUEPRINT_CONTROL).map(([slug, entry]) => [entry.key, slug]),
@@ -520,7 +539,7 @@ async function edgeFunctionPost(
 }
 
 async function callEdgeFunction(
-  name: "ide-bisnis-orders" | "ide-bisnis-learning",
+  name: "ide-bisnis-orders" | "ide-bisnis-learning" | "ai-gateway",
   body: Record<string, unknown>,
   mapError: (code: string, data: Record<string, unknown>) => string,
   timeoutMs = 20000,
@@ -637,7 +656,7 @@ function learningErrorMessage(
     case "worksheet_incomplete":
       return "Data inti checklist ini belum penuh. Lengkapi kolom bertanda * di detail checklist dulu, baru verifikasi selesai.";
     case "worksheet_not_available":
-      return "Worksheet interaktif baru tersedia untuk Snack Box Rumahan.";
+      return "Worksheet blueprint ini belum tersedia di server. Coba lagi nanti ya.";
     case "invalid_request":
     case "invalid_body":
       return "Data checklist tidak valid. Muat ulang halaman lalu coba lagi ya.";
@@ -1212,6 +1231,1225 @@ function assertTemplateTarget(blueprintSlug: string, documentId: string): void {
   }
 }
 
+/* --- Konten CMS tayang (site_content.ide_bisnis_cms_*) ---
+   Porting getCmsContent preview: satu baris site_content per
+   blueprint, kunci ide_bisnis_cms_<slug katalog, garis bawah>,
+   nilai {status, content:{chapters, worksheet, sop}, updatedAt},
+   terbaca anon SELECT seperti katalog. Publik HANYA menerima
+   status tayang/tampil — draft disaring di sini sebelum sampai
+   ke applyCmsContent, dan tidak ada env mode preview draft di
+   beta (env hanya SUPABASE_URL + ANON_KEY publik). Slug yang
+   belum dikenal website juga disaring. Bentuk isi disanitasi +
+   dibatasi ukurannya; bagian rusak dilaporkan null per bagian
+   supaya klien jatuh ke konten bawaan bagian itu saja.
+   Cache memori 30 detik; gagal hubung sesudahnya menyajikan
+   salinan terakhir dengan reachable:false + stale:true. */
+export interface CmsSection {
+  heading: string;
+  paragraphs?: string[];
+  bullets?: string[];
+  note?: string;
+}
+export interface CmsChapter {
+  title: string;
+  subtitle: string;
+  summary: string;
+  sections: CmsSection[];
+  documents: string[];
+  checklist: string[];
+}
+export interface CmsWorksheetField {
+  key: string;
+  label: string;
+  type: "text" | "number" | "textarea";
+  placeholder: string;
+  unit?: string;
+  required?: boolean;
+}
+export interface CmsWorksheetGroup {
+  checklistIndex: number;
+  hint?: string;
+  competitors?: boolean;
+  fields: CmsWorksheetField[];
+}
+export interface CmsSopDocument {
+  id: string;
+  category: string;
+  title: string;
+  purpose: string;
+  useWhen: string;
+  sections: { heading: string; items: string[] }[];
+}
+export interface CmsContentEntry {
+  slug: string;
+  status: string;
+  updatedAt: string | null;
+  chapters: CmsChapter[] | null;
+  worksheet: CmsWorksheetGroup[][] | null;
+  sop: CmsSopDocument[] | null;
+}
+export interface CmsContent {
+  reachable: boolean;
+  stale: boolean;
+  /* Selalu false di beta publik: draft tidak pernah diteruskan. */
+  previewDrafts: boolean;
+  fetchedAt: string;
+  entries: CmsContentEntry[];
+}
+
+const CMS_KEY_PREFIX = "ide_bisnis_cms_";
+const CMS_PUBLISHED_STATUSES = new Set(["tayang", "tampil"]);
+const CMS_CACHE_TTL_MS = 30_000;
+
+function cmsText(value: unknown, max: number): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > max) return null;
+  return trimmed;
+}
+
+function cmsTextArray(
+  value: unknown,
+  maxItems: number,
+  maxLength: number,
+): string[] | null {
+  if (!Array.isArray(value) || value.length > maxItems) return null;
+  const out: string[] = [];
+  for (const item of value) {
+    const text = cmsText(item, maxLength);
+    if (text === null) return null;
+    out.push(text);
+  }
+  return out;
+}
+
+function parseCmsChapters(value: unknown): CmsContentEntry["chapters"] {
+  if (!Array.isArray(value) || value.length === 0 || value.length > 30) {
+    return null;
+  }
+  const chapters: CmsChapter[] = [];
+  for (const raw of value) {
+    const row = asRecord(raw);
+    const title = cmsText(row.title, 300);
+    const subtitle = cmsText(row.subtitle, 500);
+    const summary = cmsText(row.summary, 3000);
+    const documents = cmsTextArray(row.documents ?? [], 20, 120);
+    const checklist = cmsTextArray(row.checklist, 30, 1000);
+    if (!title || !subtitle || !summary || !documents || !checklist) {
+      return null;
+    }
+    if (!Array.isArray(row.sections) || row.sections.length > 40) {
+      return null;
+    }
+    const sections: CmsSection[] = [];
+    for (const rawSection of row.sections) {
+      const section = asRecord(rawSection);
+      const heading = cmsText(section.heading, 500);
+      if (!heading) return null;
+      const paragraphs =
+        section.paragraphs === undefined
+          ? undefined
+          : (cmsTextArray(section.paragraphs, 30, 6000) ?? undefined);
+      const bullets =
+        section.bullets === undefined
+          ? undefined
+          : (cmsTextArray(section.bullets, 40, 3000) ?? undefined);
+      if (
+        (section.paragraphs !== undefined && !paragraphs) ||
+        (section.bullets !== undefined && !bullets)
+      ) {
+        return null;
+      }
+      const note =
+        section.note === undefined
+          ? undefined
+          : (cmsText(section.note, 3000) ?? undefined);
+      if (section.note !== undefined && !note) return null;
+      sections.push({
+        heading,
+        ...(paragraphs ? { paragraphs } : {}),
+        ...(bullets ? { bullets } : {}),
+        ...(note ? { note } : {}),
+      });
+    }
+    chapters.push({ title, subtitle, summary, sections, documents, checklist });
+  }
+  return chapters;
+}
+
+function parseCmsWorksheet(value: unknown): CmsContentEntry["worksheet"] {
+  let perChapter: unknown[];
+  if (Array.isArray(value)) {
+    perChapter = value;
+  } else if (value && typeof value === "object") {
+    const record = value as Record<string, unknown>;
+    const keys = Object.keys(record)
+      .filter((k) => /^\d+$/.test(k))
+      .sort((a, b) => Number(a) - Number(b));
+    if (keys.length === 0) return null;
+    perChapter = keys.map((k) => record[k]);
+  } else {
+    return null;
+  }
+  if (perChapter.length === 0 || perChapter.length > 30) return null;
+  const worksheet: CmsWorksheetGroup[][] = [];
+  for (const rawGroups of perChapter) {
+    if (!Array.isArray(rawGroups) || rawGroups.length > 30) return null;
+    const groups: CmsWorksheetGroup[] = [];
+    for (const rawGroup of rawGroups) {
+      const group = asRecord(rawGroup);
+      if (
+        typeof group.checklistIndex !== "number" ||
+        !Number.isInteger(group.checklistIndex) ||
+        group.checklistIndex < 0 ||
+        group.checklistIndex > 30 ||
+        !Array.isArray(group.fields) ||
+        group.fields.length === 0 ||
+        group.fields.length > 30
+      ) {
+        return null;
+      }
+      const hint =
+        group.hint === undefined
+          ? undefined
+          : (cmsText(group.hint, 2000) ?? undefined);
+      if (group.hint !== undefined && !hint) return null;
+      const fields: CmsWorksheetField[] = [];
+      for (const rawField of group.fields) {
+        const field = asRecord(rawField);
+        const key = cmsText(field.key, 80);
+        const label = cmsText(field.label, 500);
+        const type = field.type;
+        if (
+          !key ||
+          !/^[a-z0-9_]+$/.test(key) ||
+          !label ||
+          (type !== "text" && type !== "number" && type !== "textarea") ||
+          typeof field.placeholder !== "string" ||
+          field.placeholder.length > 500
+        ) {
+          return null;
+        }
+        const unit =
+          field.unit === undefined
+            ? undefined
+            : (cmsText(field.unit, 60) ?? undefined);
+        if (field.unit !== undefined && !unit) return null;
+        fields.push({
+          key,
+          label,
+          type,
+          placeholder: field.placeholder,
+          ...(unit ? { unit } : {}),
+          ...(typeof field.required === "boolean"
+            ? { required: field.required }
+            : {}),
+        });
+      }
+      groups.push({
+        checklistIndex: group.checklistIndex,
+        ...(hint ? { hint } : {}),
+        ...(typeof group.competitors === "boolean"
+          ? { competitors: group.competitors }
+          : {}),
+        fields,
+      });
+    }
+    worksheet.push(groups);
+  }
+  return worksheet;
+}
+
+function parseCmsSop(value: unknown): CmsContentEntry["sop"] {
+  if (!Array.isArray(value) || value.length === 0 || value.length > 40) {
+    return null;
+  }
+  const documents: CmsSopDocument[] = [];
+  for (const raw of value) {
+    const row = asRecord(raw);
+    const id = cmsText(row.id, 120);
+    const category = cmsText(row.category, 200);
+    const title = cmsText(row.title, 500);
+    const purpose = cmsText(row.purpose, 3000);
+    const useWhen = cmsText(row.useWhen, 3000);
+    if (
+      !id ||
+      !/^[a-z0-9-]+$/.test(id) ||
+      !category ||
+      !title ||
+      !purpose ||
+      !useWhen ||
+      !Array.isArray(row.sections) ||
+      row.sections.length === 0 ||
+      row.sections.length > 40
+    ) {
+      return null;
+    }
+    const sections: CmsSopDocument["sections"] = [];
+    for (const rawSection of row.sections) {
+      const section = asRecord(rawSection);
+      const heading = cmsText(section.heading, 500);
+      const items = cmsTextArray(section.items, 60, 4000);
+      if (!heading || !items) return null;
+      sections.push({ heading, items });
+    }
+    documents.push({ id, category, title, purpose, useWhen, sections });
+  }
+  return documents;
+}
+
+function cmsWebsiteSlug(key: string): string | null {
+  if (!key.startsWith(CMS_KEY_PREFIX)) return null;
+  const catalogSlug = key.slice(CMS_KEY_PREFIX.length).replaceAll("_", "-");
+  if (BLUEPRINT_CONTROL[catalogSlug]) return catalogSlug;
+  const match = Object.entries(BLUEPRINT_CONTROL).find(
+    ([, entry]) => entry.catalogSlug === catalogSlug,
+  );
+  return match ? match[0] : null;
+}
+
+let cmsCache: { at: number; entries: CmsContentEntry[] } | null = null;
+
+async function fetchCmsContent(): Promise<CmsContent> {
+  const now = Date.now();
+  if (cmsCache && now - cmsCache.at < CMS_CACHE_TTL_MS) {
+    return {
+      reachable: true,
+      stale: false,
+      previewDrafts: false,
+      fetchedAt: new Date(cmsCache.at).toISOString(),
+      entries: cmsCache.entries,
+    };
+  }
+  const rows = await supabaseGetRows(
+    `/rest/v1/site_content?select=key,value&key=like.${CMS_KEY_PREFIX}*`,
+  );
+  if (!rows) {
+    if (cmsCache) {
+      return {
+        reachable: false,
+        stale: true,
+        previewDrafts: false,
+        fetchedAt: new Date(cmsCache.at).toISOString(),
+        entries: cmsCache.entries,
+      };
+    }
+    return {
+      reachable: false,
+      stale: false,
+      previewDrafts: false,
+      fetchedAt: new Date(now).toISOString(),
+      entries: [],
+    };
+  }
+  const bySlug = new Map<string, CmsContentEntry>();
+  for (const rawRow of rows) {
+    const row = asRecord(rawRow);
+    const key = nullText(row.key);
+    if (!key) continue;
+    const slug = cmsWebsiteSlug(key);
+    if (!slug) continue;
+    let value: unknown = row.value;
+    if (typeof value === "string") {
+      try {
+        value = JSON.parse(value) as unknown;
+      } catch {
+        continue;
+      }
+    }
+    const doc = asRecord(value);
+    const status = nullText(doc.status)?.toLowerCase() ?? "";
+    /* Publik hanya yang tayang: draft tidak diteruskan ke UI. */
+    if (!CMS_PUBLISHED_STATUSES.has(status)) continue;
+    const content = asRecord(doc.content);
+    const entry: CmsContentEntry = {
+      slug,
+      status,
+      updatedAt: nullText(doc.updatedAt),
+      chapters: parseCmsChapters(content.chapters),
+      worksheet: parseCmsWorksheet(content.worksheet),
+      sop: parseCmsSop(content.sop),
+    };
+    const previous = bySlug.get(slug);
+    if (!previous || (entry.updatedAt ?? "") >= (previous.updatedAt ?? "")) {
+      bySlug.set(slug, entry);
+    }
+  }
+  const entries = [...bySlug.values()];
+  cmsCache = { at: now, entries };
+  return {
+    reachable: true,
+    stale: false,
+    previewDrafts: false,
+    fetchedAt: new Date(now).toISOString(),
+    entries,
+  };
+}
+
+
+/* --- Referral: tier fee + statistik dari Control ---
+   Skema keputusan pemilik: fee 8% penjualan terverifikasi
+   kumulatif 0-10, 10% untuk 11-50, 15% untuk 51+, cap
+   Rp300.000/pesanan, naik tier berlaku pesanan berikutnya,
+   fee siap payout sesudah verifikasi + masa refund 7 hari,
+   payout minimal Rp100.000. Angka per akun hanya dari aksi
+   referral_stats Edge Function ide-bisnis-orders (daftar
+   penjualan {amount, verified_at} dihitung ulang dengan skema
+   di atas, atau agregat verified_sales/fee_* apa adanya);
+   bila aksi belum tersedia hasilnya jujur belum tersedia —
+   saldo tidak pernah dikarang. */
+export interface ReferralSummary {
+  code: string;
+  statsAvailable: boolean;
+  verifiedSales: number | null;
+  tier: number | null;
+  tierPct: number | null;
+  nextTierAt: number | null;
+  feeAccrued: number | null;
+  feeReady: number | null;
+  feePending: number | null;
+  payoutMin: number;
+  feeCap: number;
+}
+
+const REFERRAL_TIERS = [
+  { from: 0, pct: 8 },
+  { from: 11, pct: 10 },
+  { from: 51, pct: 15 },
+] as const;
+const REFERRAL_FEE_CAP = 300_000;
+const REFERRAL_PAYOUT_MIN = 100_000;
+const REFERRAL_REFUND_WINDOW_DAYS = 7;
+
+function referralTierForSales(verifiedSalesBefore: number): {
+  tier: number;
+  pct: number;
+  nextTierAt: number | null;
+} {
+  let idx = 0;
+  for (let i = 0; i < REFERRAL_TIERS.length; i += 1) {
+    const t = REFERRAL_TIERS[i];
+    if (t && verifiedSalesBefore >= t.from) idx = i;
+  }
+  const current = REFERRAL_TIERS[idx] ?? REFERRAL_TIERS[0];
+  const next = REFERRAL_TIERS[idx + 1];
+  return {
+    tier: idx + 1,
+    pct: current?.pct ?? 8,
+    nextTierAt: next ? next.from : null,
+  };
+}
+
+function referralFeeFor(amount: number, verifiedSalesBefore: number): number {
+  const { pct } = referralTierForSales(verifiedSalesBefore);
+  return Math.min(REFERRAL_FEE_CAP, Math.round((amount * pct) / 100));
+}
+
+interface ReferralStats {
+  available: boolean;
+  verifiedSales: number | null;
+  feeAccrued: number | null;
+  feeReady: number | null;
+  feePending: number | null;
+}
+
+const REFERRAL_STATS_UNAVAILABLE: ReferralStats = {
+  available: false,
+  verifiedSales: null,
+  feeAccrued: null,
+  feeReady: null,
+  feePending: null,
+};
+
+const referralStatsCache = new Map<
+  string,
+  { stats: ReferralStats; expiresAt: number }
+>();
+
+function referralSummaryFromSales(
+  sales: { amount: number; verifiedAt: string }[],
+): ReferralStats {
+  const sorted = [...sales].sort((a, b) =>
+    a.verifiedAt.localeCompare(b.verifiedAt),
+  );
+  const readyBefore =
+    Date.now() - REFERRAL_REFUND_WINDOW_DAYS * 24 * 3600 * 1000;
+  let accrued = 0;
+  let ready = 0;
+  sorted.forEach((sale, idx) => {
+    const fee = referralFeeFor(sale.amount, idx);
+    accrued += fee;
+    if (new Date(sale.verifiedAt).getTime() <= readyBefore) ready += fee;
+  });
+  return {
+    available: true,
+    verifiedSales: sorted.length,
+    feeAccrued: accrued,
+    feeReady: ready,
+    feePending: accrued - ready,
+  };
+}
+
+async function fetchReferralStats(gid: string): Promise<ReferralStats> {
+  const cached = referralStatsCache.get(gid);
+  if (cached && cached.expiresAt > Date.now()) return cached.stats;
+  let stats: ReferralStats = REFERRAL_STATS_UNAVAILABLE;
+  try {
+    const data = await callEdgeFunction(
+      "ide-bisnis-orders",
+      { action: "referral_stats" },
+      (code) =>
+        ordersErrorMessage(
+          code,
+          "Data referral lagi nggak bisa dibaca. Coba lagi sebentar ya.",
+        ),
+    );
+    const root =
+      Object.keys(asRecord(data.referral)).length > 0
+        ? asRecord(data.referral)
+        : Object.keys(asRecord(data.referral_stats)).length > 0
+          ? asRecord(data.referral_stats)
+          : Object.keys(asRecord(data.stats)).length > 0
+            ? asRecord(data.stats)
+            : data;
+    const salesRaw = [root.sales, root.orders, root.items, data.sales].find(
+      Array.isArray,
+    );
+    if (salesRaw) {
+      const sales: { amount: number; verifiedAt: string }[] = [];
+      for (const item of salesRaw) {
+        const row = asRecord(item);
+        const status = nullText(row.status);
+        if (status && status !== "terverifikasi") continue;
+        const amount =
+          priceOrNull(row.amount) ??
+          priceOrNull(row.final_amount) ??
+          priceOrNull(row.total_amount);
+        const verifiedAt =
+          nullText(row.verified_at) ??
+          nullText(row.verifiedAt) ??
+          nullText(row.created_at);
+        if (amount !== null && amount > 0 && verifiedAt) {
+          sales.push({ amount, verifiedAt });
+        }
+      }
+      stats = referralSummaryFromSales(sales);
+    }
+    if (!stats.available) {
+      const verifiedSales =
+        priceOrNull(root.verified_sales) ??
+        priceOrNull(root.verifiedSales) ??
+        priceOrNull(root.sales_count) ??
+        priceOrNull(root.total_sales);
+      if (verifiedSales !== null) {
+        const feeAccrued =
+          priceOrNull(root.fee_accrued) ??
+          priceOrNull(root.feeAccrued) ??
+          priceOrNull(root.total_fee);
+        const feeReady =
+          priceOrNull(root.fee_ready) ??
+          priceOrNull(root.feeReady) ??
+          priceOrNull(root.payout_ready);
+        const feePending =
+          priceOrNull(root.fee_pending) ??
+          priceOrNull(root.feePending) ??
+          (feeAccrued !== null && feeReady !== null
+            ? Math.max(0, feeAccrued - feeReady)
+            : null);
+        stats = {
+          available: true,
+          verifiedSales,
+          feeAccrued,
+          feeReady,
+          feePending,
+        };
+      }
+    }
+  } catch {
+    stats = REFERRAL_STATS_UNAVAILABLE;
+  }
+  referralStatsCache.set(gid, {
+    stats,
+    expiresAt: Date.now() + (stats.available ? 5 * 60_000 : 10 * 60_000),
+  });
+  return stats;
+}
+
+async function referralSummaryFor(
+  profile: KasolProfile,
+): Promise<ReferralSummary> {
+  const stats = await fetchReferralStats(profile.gid || profile.wa);
+  const tierInfo =
+    stats.verifiedSales !== null
+      ? referralTierForSales(stats.verifiedSales)
+      : null;
+  return {
+    code: profile.referralCode,
+    statsAvailable: stats.available,
+    verifiedSales: stats.verifiedSales,
+    tier: tierInfo?.tier ?? null,
+    tierPct: tierInfo?.pct ?? null,
+    nextTierAt: tierInfo?.nextTierAt ?? null,
+    feeAccrued: stats.feeAccrued,
+    feeReady: stats.feeReady,
+    feePending: stats.feePending,
+    payoutMin: REFERRAL_PAYOUT_MIN,
+    feeCap: REFERRAL_FEE_CAP,
+  };
+}
+
+/* --- Favorit blueprint per Akun Kasol ---
+   Jalur utama: Edge Function ide-bisnis-learning aksi
+   toggle_favorite + get_state.favorites (JWT sesi, sama seperti
+   progress/worksheet) supaya favorit mengikuti akun
+   antarperangkat. Selama aksi itu belum tersedia di Control,
+   favorit disimpan per akun (gid) di perangkat ini saja —
+   wajib login tetap ditegakkan di sini, daftar tanpa login
+   kosong, dan tidak ada favorit perangkat tanpa akun. Begitu
+   aksi server hidup, daftar server yang menang dan cermin
+   lokal diselaraskan. */
+function parseFavoriteSlugs(value: unknown): string[] | null {
+  if (!Array.isArray(value)) return null;
+  const slugs: string[] = [];
+  for (const item of value) {
+    const slug =
+      typeof item === "string"
+        ? item
+        : (nullText(asRecord(item).website_slug) ??
+          WEBSITE_SLUG_BY_KEY[nullText(asRecord(item).blueprint_key) ?? ""] ??
+          nullText(asRecord(item).blueprint_slug));
+    if (slug && BLUEPRINT_CONTROL[slug] && !slugs.includes(slug)) {
+      slugs.push(slug);
+    }
+  }
+  return slugs;
+}
+
+function favoritesKey(gid: string): string {
+  return `idebisnis-favorites-akun-${gid}`;
+}
+
+function readLocalFavorites(gid: string): string[] {
+  try {
+    const raw = window.localStorage.getItem(favoritesKey(gid));
+    return parseFavoriteSlugs(raw ? (JSON.parse(raw) as unknown) : []) ?? [];
+  } catch {
+    return [];
+  }
+}
+
+function writeLocalFavorites(gid: string, favorites: string[]): void {
+  try {
+    if (favorites.length === 0) {
+      window.localStorage.removeItem(favoritesKey(gid));
+    } else {
+      window.localStorage.setItem(
+        favoritesKey(gid),
+        JSON.stringify(favorites),
+      );
+    }
+  } catch {
+    /* cermin favorit perangkat bersifat best-effort */
+  }
+}
+
+
+/* --- Mentor Kasol lewat gateway AI bersama Control ---
+   Persona + konteks blueprint/bab/worksheet/SOP nempel di
+   aplikasi ini; otaknya satu di Pengaturan Control global
+   lewat Edge Function ai-gateway di Supabase Control (JWT sesi
+   Akun Kasol, apikey anon — tanpa API key AI di website, env
+   hanya SUPABASE_URL + ANON_KEY publik). Kontrak gateway sama
+   seperti preview (EXPORT-KASOL-BETA.md):
+   - {action:"status", app:"ide-bisnis", feature:"mentor"}
+       -> {ok, configured, provider, model, trial, quota}
+   - {action:"chat", app, feature, mode, blueprint_slug,
+      chapter_index, system, prompt, response_schema,
+      max_output_tokens, temperature}
+       -> {ok, provider, model, trial, answer:{...}, quota}
+   Gateway menentukan paket/kuota dari hak akun di server,
+   fallback antar-provider, dan melewati provider trial untuk
+   jalur pembeli kecuali pemilik mengizinkan. Sampai gateway +
+   konfigurasi global terpasang, status jujur "belum
+   diaktifkan" — tidak ada jawaban karangan dan tidak ada
+   model runtime seperti di preview artifact.
+   Gerbang bab di sini mengikuti akses materi (bab 1-2 preview
+   gratis wajib masuk, bab berbayar wajib pesanan terverifikasi
+   + checklist bab sebelumnya penuh dari ide-bisnis-learning);
+   kuota ditegakkan gateway. Cache pertanyaan umum tanpa data
+   personal (6 jam, memori tab ini) menghemat free tier dan
+   tidak memotong kuota gateway. */
+export type MentorMode = "tanya" | "sederhana" | "worksheet" | "sop";
+export interface MentorQuota {
+  total: number;
+  used: number;
+  remaining: number;
+}
+export interface MentorWorksheetField {
+  key: string;
+  label: string;
+  type: "text" | "number" | "textarea";
+  unit: string;
+  required: boolean;
+  value: string;
+}
+export interface MentorContext {
+  blueprintTitle: string;
+  chapterTitle: string;
+  chapterSubtitle: string;
+  chapterSummary: string;
+  chapterText: string;
+  checklist: string[];
+  templateDocs: { id: string; title: string }[];
+}
+export interface MentorStatus {
+  enabled: boolean;
+  provider: "gateway" | "runtime" | null;
+  aiProvider: string | null;
+  aiTrial: boolean;
+  aiModel: string | null;
+  access: "ok" | "login" | "locked" | "inactive" | "kuota_habis";
+  message: string;
+  quota: MentorQuota | null;
+}
+export interface MentorAnswer {
+  answer: string;
+  nextStep: string;
+  followUps: string[];
+  worksheetSuggestions: { fieldKey: string; value: string; note: string }[];
+  sop: TemplateEditContent | null;
+  quota: MentorQuota;
+  provider: "gateway" | "runtime";
+  aiProvider: string | null;
+  aiTrial: boolean;
+  aiModel: string | null;
+}
+
+const MENTOR_INACTIVE_MESSAGE =
+  "Mentor Kasol segera hadir dan belum bisa menjawab saat ini — materi, checklist, dan worksheet bab ini tetap bisa kamu kerjakan seperti biasa.";
+const AI_GATEWAY_FUNCTION = "ai-gateway";
+const AI_GATEWAY_APP = "ide-bisnis";
+
+/* Jumlah checklist per bab bawaan (sinkron chaptersFor klien +
+   CHECKLIST_COUNTS preview); struktur CMS tayang menimpanya
+   bila bab/worksheet CMS sejajar, sama seperti structureFor
+   preview. */
+const CHECKLIST_COUNTS: Record<string, number[]> = {
+  "snack-box-rumahan": [4, 4, 4, 4, 4, 4, 4, 5, 4, 4],
+  "dimsum-frozen": [5, 4, 5, 4, 5, 4, 5, 5, 4],
+  "kopi-gerobak": [5, 5, 5, 4, 4, 4, 5, 4],
+  "laundry-kiloan": [4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4],
+  "toko-kelontong": [5, 5, 5, 4, 5, 5, 4, 4, 4],
+  "rosok-lapak": [5, 5, 4, 5, 4, 4, 5, 4],
+  "ayam-geprek-rumahan": [4, 4, 4, 4, 4, 4, 4, 4, 4],
+};
+
+function mentorProgressItemKey(
+  blueprintSlug: string,
+  chapterIdx: number,
+  itemIdx: number,
+): string {
+  const prefix = blueprintSlug === "snack-box-rumahan" ? "" : "v2-";
+  return `${prefix}bab${chapterIdx + 1}-${itemIdx + 1}`;
+}
+
+async function mentorChecklistCounts(
+  blueprintSlug: string,
+): Promise<number[] | null> {
+  const bundled = CHECKLIST_COUNTS[blueprintSlug];
+  if (!bundled) return null;
+  try {
+    const cms = await fetchCmsContent();
+    const entry = cms.entries.find((e) => e.slug === blueprintSlug);
+    if (!entry?.chapters || !entry.worksheet) return bundled;
+    const counts = entry.chapters.map((chapter) => chapter.checklist.length);
+    if (
+      entry.worksheet.length !== counts.length ||
+      counts.some((count) => count < 1) ||
+      entry.worksheet.some((groups, chapterIdx) =>
+        groups.some(
+          (group) => group.checklistIndex >= (counts[chapterIdx] ?? 0),
+        ),
+      )
+    ) {
+      return bundled;
+    }
+    return counts;
+  } catch {
+    return bundled;
+  }
+}
+
+type MentorAccess =
+  | { access: "ok"; profile: KasolProfile; message: string }
+  | { access: "login" | "locked"; profile: KasolProfile | null; message: string };
+
+async function mentorAccessFor(
+  blueprintSlug: string,
+  chapterIndex: number,
+): Promise<MentorAccess> {
+  const counts = await mentorChecklistCounts(blueprintSlug);
+  if (!counts || chapterIndex < 0 || chapterIndex >= counts.length) {
+    throw new Error("Blueprint atau bab tidak dikenal.");
+  }
+  const profile = await currentProfile().catch(() => null);
+  if (!profile) {
+    return {
+      access: "login",
+      profile: null,
+      message:
+        "Masuk Akun Kasol dulu ya — kuota Mentor AI nempel ke akunmu, dan saran worksheet-nya tersimpan di akun yang sama.",
+    };
+  }
+  if (chapterIndex < 2) return { access: "ok", profile, message: "" };
+  const control = BLUEPRINT_CONTROL[blueprintSlug];
+  if (!control) throw new Error("Blueprint atau bab tidak dikenal.");
+  let progress: { itemKey: string; done: boolean }[] = [];
+  try {
+    const data = await callEdgeFunction(
+      "ide-bisnis-learning",
+      { action: "get_state" },
+      (code, errData) =>
+        learningErrorMessage(
+          code,
+          errData,
+          "Progress belajarmu lagi nggak bisa dibaca, jadi akses bab ini belum bisa dipastikan. Coba lagi sebentar ya.",
+        ),
+    );
+    const rows = Array.isArray(data.progress) ? data.progress : [];
+    progress = rows.flatMap((value) => {
+      const row = asRecord(value);
+      const slug =
+        nullText(row.website_slug) ??
+        WEBSITE_SLUG_BY_KEY[nullText(row.blueprint_key) ?? ""] ??
+        nullText(row.blueprint_slug) ??
+        "";
+      const itemKey = nullText(row.item_key) ?? "";
+      return slug === blueprintSlug && itemKey
+        ? [{ itemKey, done: row.done === true }]
+        : [];
+    });
+  } catch (e) {
+    return {
+      access: "locked",
+      profile,
+      message:
+        e instanceof Error
+          ? e.message
+          : "Progress belajarmu lagi nggak bisa dibaca. Coba lagi sebentar ya.",
+    };
+  }
+  const doneSet = new Set(
+    progress.filter((row) => row.done).map((row) => row.itemKey),
+  );
+  for (let p = 0; p < chapterIndex; p++) {
+    const total = counts[p] ?? 0;
+    for (let j = 0; j < total; j++) {
+      if (!doneSet.has(mentorProgressItemKey(blueprintSlug, p, j))) {
+        return {
+          access: "locked",
+          profile,
+          message: `Bab ini masih terkunci. Selesaikan dulu semua checklist Bab ${p + 1} sampai terverifikasi, baru Mentor bisa menemani bab ini.`,
+        };
+      }
+    }
+  }
+  let entitled = false;
+  try {
+    const data = await callEdgeFunction(
+      "ide-bisnis-orders",
+      { action: "list" },
+      (code) =>
+        ordersErrorMessage(
+          code,
+          "Pesananmu lagi nggak bisa dibaca, jadi akses bab ini belum bisa dipastikan. Coba lagi sebentar ya.",
+        ),
+    );
+    const rows = Array.isArray(data.orders)
+      ? data.orders
+      : Array.isArray(data.data)
+        ? data.data
+        : [];
+    entitled = rows
+      .map((row) => parseEdgeOrder(row, profile))
+      .some(
+        (order) =>
+          order !== null &&
+          order.status === "terverifikasi" &&
+          order.blueprintSlug === blueprintSlug,
+      );
+  } catch (e) {
+    return {
+      access: "locked",
+      profile,
+      message:
+        e instanceof Error
+          ? e.message
+          : "Pesananmu lagi belum bisa ditampilkan. Coba lagi sebentar ya.",
+    };
+  }
+  if (!entitled) {
+    return {
+      access: "locked",
+      profile,
+      message:
+        "Bab ini bagian dari paket blueprint penuh. Mentor menemani bab ini sesudah pesananmu terverifikasi — bab 1–2 tetap bisa kamu tanyakan sebagai preview gratis.",
+    };
+  }
+  return { access: "ok", profile, message: "" };
+}
+
+function parseMentorQuota(value: unknown): MentorQuota | null {
+  const row = asRecord(value);
+  const total = typeof row.total === "number" ? Math.round(row.total) : NaN;
+  const used = typeof row.used === "number" ? Math.round(row.used) : NaN;
+  const remaining =
+    typeof row.remaining === "number" ? Math.round(row.remaining) : NaN;
+  if (!Number.isFinite(total) || total <= 0) return null;
+  const safeUsed = Number.isFinite(used) ? Math.max(0, used) : 0;
+  return {
+    total,
+    used: safeUsed,
+    remaining: Number.isFinite(remaining)
+      ? Math.max(0, remaining)
+      : Math.max(0, total - safeUsed),
+  };
+}
+
+function aiGatewayErrorMessage(code: string, fallback: string): string {
+  if (code === "ai_not_configured" || code === "not_configured") {
+    return MENTOR_INACTIVE_MESSAGE;
+  }
+  if (code === "quota_exceeded") {
+    return "Jatah Mentor AI untuk paketmu sudah habis. Materi, checklist, dan worksheet tetap bisa kamu kerjakan; jatah tambahan menyusul dari admin.";
+  }
+  if (code === "rate_limited") {
+    return "Kuota AI lagi penuh untuk saat ini. Kuotamu tidak terpotong — coba lagi nanti ya.";
+  }
+  if (
+    code === "not_signed_in" ||
+    code === "no_session" ||
+    code === "unauthorized" ||
+    code === "invalid_jwt" ||
+    code === "identity_not_found"
+  ) {
+    return SESSION_EXPIRED;
+  }
+  if (code === "origin_not_allowed") return ORIGIN_NOT_ALLOWED;
+  return fallback;
+}
+
+interface AiGatewayStatus {
+  configured: boolean;
+  provider: string | null;
+  model: string | null;
+  trial: boolean;
+  quota: MentorQuota | null;
+}
+
+let aiGatewayConfigCache: {
+  configured: boolean;
+  expiresAt: number;
+} | null = null;
+
+async function aiGatewayStatus(): Promise<AiGatewayStatus> {
+  if (
+    aiGatewayConfigCache &&
+    !aiGatewayConfigCache.configured &&
+    aiGatewayConfigCache.expiresAt > Date.now()
+  ) {
+    return {
+      configured: false,
+      provider: null,
+      model: null,
+      trial: false,
+      quota: null,
+    };
+  }
+  try {
+    const data = await callEdgeFunction(
+      AI_GATEWAY_FUNCTION,
+      { action: "status", app: AI_GATEWAY_APP, feature: "mentor" },
+      (code) =>
+        aiGatewayErrorMessage(code, MENTOR_INACTIVE_MESSAGE),
+      20000,
+    );
+    const status: AiGatewayStatus = {
+      configured: data.configured !== false,
+      provider: nullText(data.provider)?.slice(0, 60) ?? null,
+      model: nullText(data.model),
+      trial: data.trial === true || data.provider_trial === true,
+      quota: parseMentorQuota(data.quota),
+    };
+    aiGatewayConfigCache = {
+      configured: status.configured,
+      expiresAt: Date.now() + (status.configured ? 60_000 : 30_000),
+    };
+    return status;
+  } catch (e) {
+    /* Gateway belum ada (404) / belum terkonfigurasi / jaringan
+       sesaat: keadaan jujur "belum diaktifkan", bukan error
+       halaman dan bukan status aktif karangan. Sesi kedaluwarsa
+       diteruskan apa adanya. */
+    if (e instanceof Error && e.message === SESSION_EXPIRED) throw e;
+    aiGatewayConfigCache = {
+      configured: false,
+      expiresAt: Date.now() + 30_000,
+    };
+    return {
+      configured: false,
+      provider: null,
+      model: null,
+      trial: false,
+      quota: null,
+    };
+  }
+}
+
+const MENTOR_SYSTEM = [
+  "Kamu Mentor Kasol, persona asisten Ide Bisnis KasirSolo: pendamping belajar blueprint bisnis untuk pemula Indonesia, termasuk yang gaptek. Konteksmu blueprint, bab, worksheet, dan SOP pengguna ini.",
+  "Jawab dalam Bahasa Indonesia yang santai, jelas, dan konkret. Berangkatlah dari materi bab dan konteks blueprint yang diberikan; jangan menjawab seperti AI umum yang tidak tahu bab ini.",
+  "Jangan mengarang harga pasar, nama pesaing, atau data pribadi pengguna. Angka dari materi adalah contoh hitungan awal — sebut sebagai contoh dan arahkan pengguna menyesuaikan dengan data daerahnya. Jangan menjanjikan keuntungan atau balik modal.",
+  "Jangan pernah meminta PIN, kata sandi, nomor rekening, atau data sensitif lain. Bila pertanyaan di luar blueprint/bab ini, jawab singkat lalu arahkan kembali ke langkah bab ini.",
+  "answer: ringkas, maksimal sekitar 150 kata, paragraf pendek dan/atau poin diawali '- '. nextStep: satu langkah konkret berikutnya untuk pengguna. followUps: 2-3 pertanyaan lanjutan singkat yang bisa diketuk pengguna.",
+  "worksheetSuggestions: hanya untuk fieldKey dari daftar kolom worksheet yang diberikan, dan hanya bila saran itu benar-benar membantu mengisi kolom tersebut dari konteks bab atau data yang sudah diisi pengguna. Jangan mengarang data nyata pengguna (nama pesaing, harga pesaing, hasil wawancara): untuk kolom seperti itu beri format/contoh isian dan tulis di note bahwa itu contoh yang harus diganti data nyata. Kolom number: value hanya angka tanpa Rp/titik/koma. Bila tidak ada saran yang aman, kosongkan.",
+  "sop: hanya diisi pada mode sop; selain itu null.",
+].join("\n");
+
+function mentorModeInstruction(mode: MentorMode): string {
+  switch (mode) {
+    case "sederhana":
+      return "Mode: jelaskan lebih sederhana. Ulangi jawaban/konsep terakhir dengan bahasa sehari-hari, satu analogi dapur/warung bila membantu, tanpa istilah teknis yang tidak dijelaskan.";
+    case "worksheet":
+      return "Mode: bantu isi worksheet bab ini. Fokus pada worksheetSuggestions untuk kolom bab ini yang masih kosong atau lemah, berdasarkan materi bab dan isian yang sudah ada. answer cukup menjelaskan cara mengisinya dengan data nyata pengguna.";
+    case "sop":
+      return "Mode: buatkan SOP. Isi sop sebagai dokumen operasional siap pakai untuk bab ini (judul, tujuan, kapan dipakai, bagian-bagian bernomor dengan poin langkah konkret), mengikuti konteks blueprint dan dokumen template yang dirujuk bab ini. Pakai placeholder {{nama_usaha}}, {{wa}}, {{alamat}}, {{jam_operasional}} bila relevan. answer cukup pengantar singkat draf SOP-nya.";
+    case "tanya":
+    default:
+      return "Mode: tanya-jawab bab ini. Sertakan worksheetSuggestions hanya bila jawabanmu memang bisa langsung dimasukkan ke kolom worksheet bab ini.";
+  }
+}
+
+function buildMentorPrompt(args: {
+  mode: MentorMode;
+  question: string;
+  chapterIndex: number;
+  context: MentorContext;
+  worksheetFields: MentorWorksheetField[];
+  history: { role: "user" | "mentor"; text: string }[];
+}): string {
+  const { context } = args;
+  const lines: string[] = [
+    mentorModeInstruction(args.mode),
+    "",
+    `Blueprint: ${context.blueprintTitle}`,
+    `Bab aktif: Bab ${args.chapterIndex + 1} — ${context.chapterTitle}`,
+  ];
+  if (context.chapterSubtitle) lines.push(`Subjudul bab: ${context.chapterSubtitle}`);
+  if (context.chapterSummary) lines.push(`Ringkasan bab: ${context.chapterSummary}`);
+  if (context.chapterText) {
+    lines.push("", "Materi bab:", context.chapterText.slice(0, 6000));
+  }
+  if (context.checklist.length > 0) {
+    lines.push(
+      "",
+      "Checklist bab ini:",
+      ...context.checklist.map((item, i) => `${i + 1}. ${item}`),
+    );
+  }
+  if (context.templateDocs.length > 0) {
+    lines.push(
+      "",
+      "Dokumen Template SOP yang dirujuk bab ini:",
+      ...context.templateDocs.map((doc) => `- ${doc.title} (${doc.id})`),
+    );
+  }
+  if (args.worksheetFields.length > 0) {
+    lines.push(
+      "",
+      "Kolom worksheet bab ini (fieldKey | label | tipe | isian pengguna saat ini):",
+      ...args.worksheetFields.map(
+        (field) =>
+          `- ${field.key} | ${field.label}${field.unit ? ` (${field.unit})` : ""}${field.required ? " *" : ""} | ${field.type} | ${field.value.trim() ? field.value.trim().slice(0, 500) : "(kosong)"}`,
+      ),
+    );
+  } else {
+    lines.push(
+      "",
+      "Blueprint/bab ini tidak punya worksheet interaktif; worksheetSuggestions harus kosong.",
+    );
+  }
+  if (args.history.length > 0) {
+    lines.push(
+      "",
+      "Riwayat percakapan bab ini:",
+      ...args.history.map(
+        (turn) =>
+          `${turn.role === "user" ? "Pengguna" : "Mentor"}: ${turn.text.slice(0, 1200)}`,
+      ),
+    );
+  }
+  lines.push("", `Pertanyaan pengguna: ${args.question}`);
+  return lines.join("\n");
+}
+
+const AI_RESPONSE_SCHEMA = {
+  type: "OBJECT",
+  properties: {
+    answer: { type: "STRING" },
+    nextStep: { type: "STRING" },
+    followUps: { type: "ARRAY", items: { type: "STRING" } },
+    worksheetSuggestions: {
+      type: "ARRAY",
+      items: {
+        type: "OBJECT",
+        properties: {
+          fieldKey: { type: "STRING" },
+          value: { type: "STRING" },
+          note: { type: "STRING" },
+        },
+        required: ["fieldKey", "value", "note"],
+      },
+    },
+    sop: {
+      type: "OBJECT",
+      nullable: true,
+      properties: {
+        title: { type: "STRING" },
+        purpose: { type: "STRING" },
+        useWhen: { type: "STRING" },
+        sections: {
+          type: "ARRAY",
+          items: {
+            type: "OBJECT",
+            properties: {
+              heading: { type: "STRING" },
+              items: { type: "ARRAY", items: { type: "STRING" } },
+            },
+            required: ["heading", "items"],
+          },
+        },
+      },
+      required: ["title", "purpose", "useWhen", "sections"],
+    },
+  },
+  required: ["answer", "nextStep", "followUps", "worksheetSuggestions", "sop"],
+} as const;
+
+interface MentorAnswerBody {
+  answer: string;
+  nextStep: string;
+  followUps: string[];
+  worksheetSuggestions: { fieldKey: string; value: string; note: string }[];
+  sop: TemplateEditContent | null;
+}
+
+function parseMentorAnswerBody(value: unknown): MentorAnswerBody | null {
+  let raw: unknown = value;
+  if (typeof raw === "string") {
+    try {
+      raw = JSON.parse(raw) as unknown;
+    } catch {
+      raw = { answer: raw };
+    }
+  }
+  const row = asRecord(raw);
+  const answer = nullText(row.answer);
+  if (!answer || answer.length > 6000) return null;
+  const followUps = Array.isArray(row.followUps)
+    ? row.followUps
+        .map((item) => nullText(item))
+        .filter((item): item is string => item !== null && item.length <= 160)
+        .slice(0, 3)
+    : [];
+  const worksheetSuggestions = Array.isArray(row.worksheetSuggestions)
+    ? row.worksheetSuggestions.flatMap((item) => {
+        const suggestion = asRecord(item);
+        const fieldKey = nullText(suggestion.fieldKey);
+        const suggestionValue = nullText(suggestion.value);
+        if (!fieldKey || !/^[a-z0-9_]{1,60}$/.test(fieldKey)) return [];
+        if (!suggestionValue || suggestionValue.length > 2000) return [];
+        return [
+          {
+            fieldKey,
+            value: suggestionValue,
+            note: (nullText(suggestion.note) ?? "").slice(0, 240),
+          },
+        ];
+      })
+    : [];
+  return {
+    answer,
+    nextStep: (nullText(row.nextStep) ?? "").slice(0, 600),
+    followUps,
+    worksheetSuggestions: worksheetSuggestions.slice(0, 10),
+    sop: row.sop ? parseTemplateEditContent(row.sop) : null,
+  };
+}
+
+function cleanMentorAnswer(
+  answer: MentorAnswerBody,
+  mode: MentorMode,
+  worksheetFields: MentorWorksheetField[],
+): MentorAnswerBody {
+  const byKey = new Map(worksheetFields.map((field) => [field.key, field]));
+  const seen = new Set<string>();
+  const suggestions: MentorAnswerBody["worksheetSuggestions"] = [];
+  for (const suggestion of answer.worksheetSuggestions) {
+    const field = byKey.get(suggestion.fieldKey);
+    if (!field || seen.has(field.key)) continue;
+    let value = suggestion.value.trim();
+    if (field.type === "number") value = value.replace(/\D/g, "").slice(0, 12);
+    else if (field.type === "text") value = value.slice(0, 200);
+    else value = value.slice(0, 2000);
+    if (!value) continue;
+    seen.add(field.key);
+    suggestions.push({
+      fieldKey: field.key,
+      value,
+      note: suggestion.note.trim().slice(0, 240),
+    });
+  }
+  return {
+    answer: answer.answer.trim(),
+    nextStep: answer.nextStep.trim(),
+    followUps: answer.followUps
+      .map((item) => item.trim())
+      .filter(Boolean)
+      .slice(0, 3),
+    worksheetSuggestions: suggestions,
+    sop: mode === "sop" ? answer.sop : null,
+  };
+}
+
+const MENTOR_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+const mentorAnswerCache = new Map<
+  string,
+  {
+    expiresAt: number;
+    answer: MentorAnswerBody;
+    aiProvider: string | null;
+    aiModel: string | null;
+    aiTrial: boolean;
+  }
+>();
+
+function mentorCacheKey(args: {
+  blueprintSlug: string;
+  chapterIndex: number;
+  mode: MentorMode;
+  question: string;
+  worksheetFields: MentorWorksheetField[];
+  history: { role: "user" | "mentor"; text: string }[];
+}): string | null {
+  if (args.mode !== "tanya" && args.mode !== "sederhana") return null;
+  if (args.history.length > 0) return null;
+  if (args.worksheetFields.some((field) => field.value.trim())) return null;
+  const question = args.question.trim().toLowerCase().replace(/\s+/g, " ");
+  return `${args.blueprintSlug}:${args.chapterIndex}:${args.mode}:${question}`;
+}
+
+
 export const api = {
   /* Akun yang sedang masuk (sesi Supabase Auth browser) + pesanan
      miliknya dari ide-bisnis-orders + progress/worksheet dari
@@ -1227,6 +2465,8 @@ export const api = {
       progress: [],
       worksheet: [],
       templateEdits: [],
+      favorites: [],
+      referral: null,
     };
     if (!supabaseConfigured) return empty;
     let profile: KasolProfile | null;
@@ -1245,27 +2485,31 @@ export const api = {
     let worksheet: AppState["worksheet"] = [];
     let templateEdits: TemplateEdit[] = [];
     let learningError: string | null = null;
+    let favorites: string[] = readLocalFavorites(profile.gid || profile.wa);
 
-    const [ordersResult, learningResult] = await Promise.allSettled([
-      callEdgeFunction(
-        "ide-bisnis-orders",
-        { action: "list" },
-        (code) =>
-          ordersErrorMessage(
-            code,
-            "Pesananmu lagi nggak bisa dibaca dari Control. Coba lagi sebentar ya.",
-          ),
-      ),
-      callEdgeFunction(
-        "ide-bisnis-learning",
-        { action: "get_state" },
-        (code, data) =>
-          learningErrorMessage(
-            code,
-            data,
-            "Progress belajarmu lagi nggak bisa dibaca dari Control. Coba lagi sebentar ya.",
-          ),
-      ),
+    const [[ordersResult, learningResult], referral] = await Promise.all([
+      Promise.allSettled([
+        callEdgeFunction(
+          "ide-bisnis-orders",
+          { action: "list" },
+          (code) =>
+            ordersErrorMessage(
+              code,
+              "Pesananmu lagi nggak bisa dibaca dari Control. Coba lagi sebentar ya.",
+            ),
+        ),
+        callEdgeFunction(
+          "ide-bisnis-learning",
+          { action: "get_state" },
+          (code, data) =>
+            learningErrorMessage(
+              code,
+              data,
+              "Progress belajarmu lagi nggak bisa dibaca dari Control. Coba lagi sebentar ya.",
+            ),
+        ),
+      ]),
+      referralSummaryFor(profile),
     ]);
 
     if (ordersResult.status === "fulfilled") {
@@ -1340,6 +2584,11 @@ export const api = {
       // Salinan lokal lama dimigrasikan sekali saat login bila server
       // kosong untuk dokumen itu (lihat migrateLocalTemplateEdits).
       templateEdits = await migrateLocalTemplateEdits(profile.gid, templateEdits);
+      const serverFavorites = parseFavoriteSlugs(data.favorites);
+      if (serverFavorites) {
+        favorites = serverFavorites;
+        writeLocalFavorites(profile.gid || profile.wa, favorites);
+      }
     } else {
       learningError =
         learningResult.reason instanceof Error
@@ -1360,6 +2609,8 @@ export const api = {
         learningResult.status === "fulfilled"
           ? templateEdits
           : readLocalTemplateEdits(profile.gid),
+      favorites,
+      referral,
     };
   },
 
@@ -1435,6 +2686,8 @@ export const api = {
     void _args;
     profileCache = null;
     proofUrlCache.clear();
+    referralStatsCache.clear();
+    mentorAnswerCache.clear();
     await supabase.auth.signOut({ scope: "local" }).catch(() => null);
     return { ok: true };
   },
@@ -1450,7 +2703,64 @@ export const api = {
     _args: Record<string, never> = {},
   ): Promise<CatalogConfig> {
     void _args;
-    return fetchCatalog();
+    const catalog = await fetchCatalog();
+    /* Ayam Geprek & Ayam Crispy Rumahan ditampilkan atas
+       keputusan nobi 2026-12-12 dengan harga paket sama Snack
+       Box, sementara katalog publik produksi Control belum
+       diubah. Selama entri Control-nya belum tayang, harga
+       tampilnya mengikuti harga Snack Box yang terbaca dari
+       Control (cadangan angka keputusan nobi bila Snack Box
+       kosong). Ini hanya harga tampil: checkout tetap membaca
+       katalog produksi apa adanya lewat requireCatalogPrice,
+       jadi pembelian baru terbuka sesudah Control menayangkan
+       entri Ayam Geprek. */
+    if (
+      catalog.reachable &&
+      !catalog.entries.some((entry) => entry.key === "IB-AYAM-GEPREK")
+    ) {
+      const snack = catalog.entries.find(
+        (entry) => entry.key === "IB-SNACK-BOX",
+      );
+      const fallback: Record<PackageKey, number> = {
+        blueprint: 79000,
+        blueprint_app: 199000,
+        blueprint_app_template: 289000,
+      };
+      const packages = {} as Record<PackageKey, CatalogPackage>;
+      for (const pkg of [
+        "blueprint",
+        "blueprint_app",
+        "blueprint_app_template",
+      ] as const) {
+        packages[pkg] = {
+          label: snack?.packages[pkg].label ?? pkg,
+          price: snack?.packages[pkg].price ?? fallback[pkg],
+          priceBefore: null,
+        };
+      }
+      catalog.entries.push({
+        key: "IB-AYAM-GEPREK",
+        slug: "ayam-geprek-rumahan",
+        websiteSlug: "ayam-geprek-rumahan",
+        name: "Ayam Geprek & Ayam Crispy Rumahan",
+        bundleApp: "kaki5",
+        chapterCount: 9,
+        status: "tampil",
+        packages,
+      });
+    }
+    return catalog;
+  },
+
+  /* Konten materi tayang dari CMS Control (bab, worksheet,
+     dokumen SOP per blueprint); draft disaring fetchCmsContent,
+     publik hanya tayang. Di-polling klien berkala supaya
+     pembaruan CMS tampil tanpa deploy. */
+  async getCmsContent(
+    _args: Record<string, never> = {},
+  ): Promise<CmsContent> {
+    void _args;
+    return fetchCmsContent();
   },
 
   /* Cek kode promo lewat validate_promo; preview murni dari server
@@ -1549,6 +2859,19 @@ export const api = {
     const control = BLUEPRINT_CONTROL[args.blueprintSlug];
     if (!control) throw new Error("Blueprint tidak dikenal.");
     const referralCode = (args.referralCode ?? "").trim().slice(0, 40);
+    /* Kode referral milik sendiri tidak bisa dipakai untuk
+       pesanan sendiri — ditolak di sini sebelum diteruskan ke
+       Control (perbandingan tidak peka huruf besar/kecil). */
+    if (
+      referralCode &&
+      profile.referralCode.trim() &&
+      referralCode.toUpperCase() ===
+        profile.referralCode.trim().toUpperCase()
+    ) {
+      throw new Error(
+        "Kode referral ini milik akunmu sendiri, jadi tidak bisa dipakai untuk pesananmu sendiri. Kosongkan kolom kode referral, atau pakai kode dari orang yang mereferensikanmu ya.",
+      );
+    }
     const note = (args.note ?? "").trim().slice(0, 300);
     if (args.proof) validateProof(args.proof);
     const promoCode = normalizePromoCode(args.promoCode ?? "");
@@ -1726,10 +3049,11 @@ export const api = {
     return { ok: true };
   },
 
-  /* Simpan isian worksheet Snack Box lewat ide-bisnis-learning.
-     Menyimpan tidak menandai checklist selesai; kolom kosong
-     menghapus baris dan mengosongkan kolom inti membatalkan
-     verifikasi item pemiliknya (server). */
+  /* Simpan isian worksheet blueprint lewat ide-bisnis-learning
+     (semua blueprint; allowlist kolom + gerbang bab ditegakkan
+     server). Menyimpan tidak menandai checklist selesai; kolom
+     kosong menghapus baris dan mengosongkan kolom inti
+     membatalkan verifikasi item pemiliknya (server). */
   async saveWorksheet(args: {
     sessionToken?: string;
     blueprintSlug: string;
@@ -1737,9 +3061,6 @@ export const api = {
   }): Promise<{ ok: boolean; saved: number }> {
     const control = BLUEPRINT_CONTROL[args.blueprintSlug];
     if (!control) throw new Error("Blueprint tidak dikenal.");
-    if (args.blueprintSlug !== "snack-box-rumahan") {
-      throw new Error("Worksheet interaktif baru tersedia untuk Snack Box Rumahan.");
-    }
     if (args.entries.length < 1 || args.entries.length > 80) {
       throw new Error("Data worksheet tidak valid.");
     }
@@ -1837,63 +3158,256 @@ export const api = {
     pruneLocalTemplateEdit(profile.gid, args.blueprintSlug, args.documentId);
     return { ok: true };
   },
-  /* Mentor Kasol: persona nempel di aplikasi ini, otaknya satu di
-     Pengaturan Control global lewat gateway AI bersama
-     multi-provider. Gateway itu belum terpasang di produksi, jadi
-     status jujur "belum diaktifkan" — tidak ada API key di website
-     dan tidak ada jawaban karangan. Begitu gateway Control hidup,
-     dua metode ini diarahkan ke sana. */
-  async mentorStatus(_args: {
+  /* Tambah/hapus favorit blueprint akun yang sedang masuk
+     (wajib login). Jalur utama ide-bisnis-learning
+     toggle_favorite; selama aksi itu belum tersedia di
+     Control, favorit per akun disimpan di perangkat ini. */
+  async toggleFavorite(args: {
+    sessionToken?: string;
+    blueprintSlug: string;
+    favorite: boolean;
+  }): Promise<{ ok: boolean; favorite: boolean; favorites: string[] }> {
+    const control = BLUEPRINT_CONTROL[args.blueprintSlug];
+    if (!control) throw new Error("Blueprint tidak dikenal.");
+    const profile = await currentProfile().catch(() => null);
+    if (!profile) {
+      throw new Error(
+        "Sesi habis — masuk Akun Kasol dulu untuk menyimpan favorit ya.",
+      );
+    }
+    const gid = profile.gid || profile.wa;
+    const localNext = args.favorite
+      ? [
+          args.blueprintSlug,
+          ...readLocalFavorites(gid).filter((s) => s !== args.blueprintSlug),
+        ]
+      : readLocalFavorites(gid).filter((s) => s !== args.blueprintSlug);
+    try {
+      const data = await callEdgeFunction(
+        "ide-bisnis-learning",
+        {
+          action: "toggle_favorite",
+          blueprint_key: control.key,
+          favorite: args.favorite,
+        },
+        (code, errData) =>
+          learningErrorMessage(
+            code,
+            errData,
+            "Favorit gagal disimpan. Coba lagi sebentar ya.",
+          ),
+      );
+      const favorites = parseFavoriteSlugs(data.favorites) ?? localNext;
+      writeLocalFavorites(gid, favorites);
+      return { ok: true, favorite: args.favorite, favorites };
+    } catch (e) {
+      /* Aksi belum tersedia di Control (404 / kode tak dikenal):
+         simpan per akun di perangkat ini. Kegagalan sesi/origin/
+         rate-limit diteruskan apa adanya, tidak disamarkan. */
+      const unsupported =
+        e instanceof EdgeFunctionError &&
+        (e.status === 404 ||
+          e.code === "unknown_action" ||
+          e.code === "invalid_action" ||
+          e.code === "action_not_found" ||
+          e.code === "not_found" ||
+          e.code === "invalid_request");
+      if (!unsupported) throw e;
+      writeLocalFavorites(gid, localNext);
+      return { ok: true, favorite: args.favorite, favorites: localNext };
+    }
+  },
+
+  /* Status Mentor AI satu bab: gerbang akses bab mengikuti
+     paket/checklist, aktif lewat gateway AI bersama Control
+     atau jujur belum diaktifkan, sisa kuota akun ini. */
+  async mentorStatus(args: {
     sessionToken?: string;
     blueprintSlug: string;
     chapterIndex: number;
-  }): Promise<{
-    enabled: boolean;
-    provider: "gateway" | "runtime" | null;
-    aiProvider: string | null;
-    aiTrial: boolean;
-    aiModel: string | null;
-    access: "ok" | "login" | "locked" | "inactive" | "kuota_habis";
-    message: string;
-    quota: { total: number; used: number; remaining: number } | null;
-  }> {
+  }): Promise<MentorStatus> {
+    const gate = await mentorAccessFor(args.blueprintSlug, args.chapterIndex);
+    if (gate.access === "login") {
+      /* Tanpa sesi status gateway belum bisa dicek (kuota per
+         akun butuh JWT); gerbang masuk ditampilkan dulu. */
+      return {
+        enabled: true,
+        provider: null,
+        aiProvider: null,
+        aiTrial: false,
+        aiModel: null,
+        access: "login",
+        message: gate.message,
+        quota: null,
+      };
+    }
+    const gateway = await aiGatewayStatus();
+    if (!gateway.configured) {
+      return {
+        enabled: false,
+        provider: null,
+        aiProvider: null,
+        aiTrial: false,
+        aiModel: null,
+        access: "inactive",
+        message: MENTOR_INACTIVE_MESSAGE,
+        quota: gateway.quota,
+      };
+    }
+    if (gate.access === "ok" && gateway.quota && gateway.quota.remaining <= 0) {
+      return {
+        enabled: true,
+        provider: "gateway",
+        aiProvider: gateway.provider,
+        aiModel: gateway.model,
+        aiTrial: gateway.trial,
+        access: "kuota_habis",
+        message: `Jatah Mentor AI akunmu sudah habis (${gateway.quota.used} dari ${gateway.quota.total} pertanyaan terpakai). Materi, checklist, dan worksheet tetap bisa kamu kerjakan; jatah tambahan menyusul dari admin.`,
+        quota: gateway.quota,
+      };
+    }
     return {
-      enabled: false,
-      provider: null,
-      aiProvider: null,
-      aiTrial: false,
-      aiModel: null,
-      access: "inactive",
-      message:
-        "Mentor AI belum diaktifkan. Materi, checklist, dan worksheet tetap bisa kamu kerjakan seperti biasa.",
-      quota: null,
+      enabled: true,
+      provider: "gateway",
+      aiProvider: gateway.provider,
+      aiModel: gateway.model,
+      aiTrial: gateway.trial,
+      access: gate.access,
+      message: gate.message,
+      quota: gateway.quota,
     };
   },
 
-  async mentorAsk(_args: {
+  /* Bertanya ke Mentor AI bab aktif lewat gateway Control.
+     Saran worksheet/SOP dikembalikan untuk ditinjau pengguna
+     sebelum diterapkan lewat saveWorksheet/saveTemplateEdit. */
+  async mentorAsk(args: {
     sessionToken?: string;
     blueprintSlug: string;
     chapterIndex: number;
-    mode: "tanya" | "sederhana" | "worksheet" | "sop";
+    mode: MentorMode;
     question: string;
-    context: unknown;
-    worksheetFields: unknown[];
+    context: MentorContext;
+    worksheetFields: MentorWorksheetField[];
     history: { role: "user" | "mentor"; text: string }[];
-  }): Promise<{
-    answer: string;
-    nextStep: string;
-    followUps: string[];
-    worksheetSuggestions: { fieldKey: string; value: string; note: string }[];
-    sop: TemplateEditContent | null;
-    quota: { total: number; used: number; remaining: number };
-    provider: "gateway" | "runtime";
-    aiProvider: string | null;
-    aiTrial: boolean;
-    aiModel: string | null;
-  }> {
-    throw new Error(
-      "Mentor AI belum diaktifkan. Materi, checklist, dan worksheet tetap bisa kamu kerjakan seperti biasa.",
+  }): Promise<MentorAnswer> {
+    const question = args.question.trim();
+    if (!question) throw new Error("Tulis pertanyaanmu dulu ya.");
+    if (question.length > 800) {
+      throw new Error("Pertanyaan maks 800 huruf ya.");
+    }
+    const gate = await mentorAccessFor(args.blueprintSlug, args.chapterIndex);
+    if (gate.access !== "ok") throw new Error(gate.message);
+    const worksheetFields = args.worksheetFields.slice(0, 40);
+    const history = args.history.slice(-8);
+    const cacheKey = mentorCacheKey({
+      blueprintSlug: args.blueprintSlug,
+      chapterIndex: args.chapterIndex,
+      mode: args.mode,
+      question,
+      worksheetFields,
+      history,
+    });
+    if (cacheKey) {
+      const cached = mentorAnswerCache.get(cacheKey);
+      if (cached && cached.expiresAt > Date.now()) {
+        const gateway = await aiGatewayStatus();
+        if (gateway.configured && gateway.quota) {
+          return {
+            ...cleanMentorAnswer(cached.answer, args.mode, worksheetFields),
+            quota: gateway.quota,
+            provider: "gateway",
+            aiProvider: cached.aiProvider ?? gateway.provider,
+            aiModel: cached.aiModel ?? gateway.model,
+            aiTrial: cached.aiTrial || gateway.trial,
+          };
+        }
+      }
+      if (cached) mentorAnswerCache.delete(cacheKey);
+    }
+    const prompt = buildMentorPrompt({
+      mode: args.mode,
+      question,
+      chapterIndex: args.chapterIndex,
+      context: args.context,
+      worksheetFields,
+      history,
+    });
+    let data: Record<string, unknown>;
+    try {
+      data = await callEdgeFunction(
+        AI_GATEWAY_FUNCTION,
+        {
+          action: "chat",
+          app: AI_GATEWAY_APP,
+          feature: "mentor",
+          mode: args.mode,
+          blueprint_slug: args.blueprintSlug,
+          chapter_index: args.chapterIndex,
+          system: MENTOR_SYSTEM,
+          prompt,
+          response_schema: AI_RESPONSE_SCHEMA,
+          max_output_tokens: args.mode === "sop" ? 2200 : 1200,
+          temperature: 0.4,
+        },
+        (code) =>
+          aiGatewayErrorMessage(
+            code,
+            "Mentor Kasol lagi nggak bisa menjawab. Kuotamu tidak terpotong — coba lagi sebentar ya.",
+          ),
+        60000,
+      );
+    } catch (e) {
+      if (e instanceof EdgeFunctionError && e.status === 404) {
+        throw new Error(MENTOR_INACTIVE_MESSAGE);
+      }
+      throw e;
+    }
+    const parsed = parseMentorAnswerBody(
+      data.answer ?? data.result ?? data.text ?? null,
     );
+    if (!parsed) {
+      throw new Error(
+        "Jawaban Mentor AI lagi nggak rapi. Kuotamu tidak terpotong — coba tanya lagi ya.",
+      );
+    }
+    const cleaned = cleanMentorAnswer(parsed, args.mode, worksheetFields);
+    if (args.mode === "sop" && !cleaned.sop) {
+      throw new Error(
+        "Mentor AI belum berhasil menyusun draf SOP-nya. Kuotamu tidak terpotong — coba lagi ya.",
+      );
+    }
+    const aiProvider = nullText(data.provider)?.slice(0, 60) ?? null;
+    const aiModel = nullText(data.model);
+    const aiTrial = data.trial === true || data.provider_trial === true;
+    if (cacheKey) {
+      if (mentorAnswerCache.size >= 100) {
+        const oldest = mentorAnswerCache.keys().next().value;
+        if (oldest) mentorAnswerCache.delete(oldest);
+      }
+      mentorAnswerCache.set(cacheKey, {
+        expiresAt: Date.now() + MENTOR_CACHE_TTL_MS,
+        answer: cleaned,
+        aiProvider,
+        aiModel,
+        aiTrial,
+      });
+    }
+    const quota =
+      parseMentorQuota(data.quota) ??
+      (await aiGatewayStatus().catch(() => null))?.quota ?? {
+        total: 0,
+        used: 0,
+        remaining: 0,
+      };
+    return {
+      ...cleaned,
+      quota,
+      provider: "gateway",
+      aiProvider,
+      aiTrial,
+      aiModel,
+    };
   },
 };
 
