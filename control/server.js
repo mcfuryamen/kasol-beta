@@ -333,7 +333,7 @@ async function proxy(req, res) {
       if (!['GET', 'HEAD', 'POST', 'PATCH', 'DELETE'].includes(requestedMethod)) return json(res, 403, { error: 'forbidden_method' });
       const READ_ONLY = new Set(['masjid_sites', 'masjid_website', 'crm_contacts', 'code_redemptions', 'referral_wallets', 'payout_requests']);
       if (READ_ONLY.has(table) && !['GET', 'HEAD'].includes(requestedMethod)) return json(res, 403, { error: 'read_only_table' });
-      const DELETE_ALLOWED = new Set(['social_posts', 'products', 'ide_bisnis_promos', 'content_materials', 'outreach_contacts', 'license_codes', 'agent_tasks', 'agent_outputs', 'employees', 'job_openings', 'job_candidates', 'contact_inbox_messages', 'hardware_stock', 'hardware_units', 'service_schedules', 'service_bookings', 'finance_transactions', 'admin_notifications', 'sync_status', 'help_articles']);
+      const DELETE_ALLOWED = new Set(['clients', 'referral_partners', 'social_posts', 'products', 'ide_bisnis_promos', 'content_materials', 'outreach_contacts', 'license_codes', 'agent_tasks', 'agent_outputs', 'employees', 'job_openings', 'job_candidates', 'contact_inbox_messages', 'hardware_stock', 'hardware_units', 'service_schedules', 'service_bookings', 'finance_transactions', 'admin_notifications', 'sync_status', 'help_articles']);
       if (requestedMethod === 'DELETE' && !DELETE_ALLOWED.has(table)) return json(res, 403, { error: 'delete_not_allowed' });
     } else if (targetPath.startsWith('/functions/v1/')) {
       const fn = targetPath.slice(14).split('?')[0].split('/')[0];
