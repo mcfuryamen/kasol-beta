@@ -4353,7 +4353,16 @@ h1.sec, h3.sec { font-size: clamp(20px, 2.3vw, 26px); margin: 8px 0 6px; }
 .btn-sm { padding: 6px 13px; font-size: 12.5px; }
 
 /* Hero + pencarian + kartu Blueprint Saya */
-.hero { gap: 18px; margin-top: 14px; padding: 22px 24px 20px; border-radius: 20px; }
+/* Jarak vertikal hero proporsional (2026-12-13): padding atas-bawah
+   sama, kolom kiri flex dengan ritme tetap eyebrow→judul→deskripsi
+   12px dan deskripsi→pencarian 16px; sisa tinggi terhadap kartu
+   kanan dibagi rata (space-evenly), tidak menumpuk di atas-bawah. */
+.hero { gap: 18px; margin-top: 14px; padding: 24px; border-radius: 20px; align-items: stretch; }
+.hero > div:first-child { display: flex; flex-direction: column; justify-content: space-evenly; gap: 12px; }
+.hero .eyebrow { align-self: flex-start; }
+.hero h1.big { margin: 0; line-height: 1.12; }
+.hero .lead { margin: 0; }
+.hero .searchbar { margin-top: 4px; }
 .searchbar { margin-top: 16px; padding: 4px 4px 4px 14px; }
 .chips { margin-top: 10px; }
 .chip { padding: 6px 11px; font-size: 12.5px; }

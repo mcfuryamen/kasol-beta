@@ -215,7 +215,7 @@ function dynamicBlueprintFromCatalog(
     bepLabel: entry.estimate?.bepLabel ?? "Estimasi di materi",
     balikModal: entry.estimate?.balikModal ?? "—",
     tempat: place,
-    waktuMulai: "—",
+    waktuMulai: entry.estimate?.waktuMulai ?? "—",
     appName: entry.bundleApp || "kaki5",
     appDesc: `Aplikasi bundle ${entry.bundleApp || "Kasol"} pendukung usaha ini.`,
     pelanggan: "—",
@@ -2882,7 +2882,7 @@ function BlueprintCard({
       </div>
       <div className="card-meta">
         <span>{b.tempat}</span>
-        <span>Mulai {b.waktuMulai}</span>
+        <span>Mulai {estimateFor(b).waktuMulai}</span>
       </div>
       <h4>
         <button
@@ -4023,7 +4023,7 @@ function CompareModal({
   }[] = [
     { label: "Kategori", key: (b) => normKey(b.category), value: (b) => b.category },
     { label: "Tempat usaha", key: (b) => normKey(b.tempat), value: (b) => b.tempat },
-    { label: "Waktu mulai", key: (b) => normKey(b.waktuMulai), value: (b) => b.waktuMulai },
+    { label: "Waktu mulai", key: (b) => normKey(estimateFor(b).waktuMulai), value: (b) => estimateFor(b).waktuMulai },
     { label: "Modal (estimasi)", key: (b) => normKey(modalLabel(b)), value: (b) => modalLabel(b) },
     { label: "Margin kotor (estimasi)", key: (b) => normKey(estimateFor(b).margin), value: (b) => estimateFor(b).margin },
     {
