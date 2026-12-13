@@ -4727,14 +4727,14 @@ function Detail({
           {chapters.map((c, i) => {
             const prerequisite = gate.prerequisiteFor(i);
             const guideDocs = chapterTemplateDocuments(b.slug, c.documents);
-            /* Gembok menyesuaikan paket terpilih, tidak dipukul rata
-               (keputusan pemilik 2026-12-13): hak Materi dan hak
-               dokumen panduan SOP dipisah. Blueprint gratis/paket
-               terverifikasi membuka bab, tetapi dokumen selain
-               contoh hanya terbuka oleh paket +Template
-               terverifikasi — memilih paket +Template menampilkan
-               dua gembok berlabel Materi/SOP, paket lain hanya
-               gembok Materi. */
+            /* SATU gembok per kartu bab, menyesuaikan paket
+               terpilih, tidak dipukul rata (keputusan pemilik
+               2026-12-13): status tunggalnya gabungan hak materi
+               bab dan — khusus paket +Template — hak dokumen
+               panduan bab itu. Materi gratis tetapi SOP belum
+               terverifikasi pada paket +Template tampil terkunci
+               magenta; paket Blueprint Saja gratis yang sama
+               tampil terbuka hijau. Tanpa label Materi/SOP. */
             const open = i < 2 || active;
             const materialStatus: { kind: ChapterStatusKind; label: string } =
               gate.chapterFull[i]
@@ -4778,6 +4778,30 @@ function Detail({
                           kind: "locked",
                           label: "Dokumen panduan terkunci · paket +Template",
                         };
+            const status: { kind: ChapterStatusKind; label: string } =
+              !guideStatus
+                ? materialStatus
+                : materialStatus.kind === "locked" || guideStatus.kind === "locked"
+                  ? {
+                      kind: "locked",
+                      label:
+                        materialStatus.kind === "locked" &&
+                        guideStatus.kind === "locked"
+                          ? "Terkunci · sesudah beli paket +Template"
+                          : guideStatus.kind === "locked"
+                            ? guideStatus.label
+                            : materialStatus.label,
+                    }
+                  : materialStatus.kind === "pending" ||
+                      guideStatus.kind === "pending"
+                    ? {
+                        kind: "pending",
+                        label:
+                          guideStatus.kind === "pending"
+                            ? guideStatus.label
+                            : materialStatus.label,
+                      }
+                    : materialStatus;
             return (
               <button
                 key={c.title}
@@ -4797,18 +4821,7 @@ function Detail({
                     </span>
                   )}
                 </span>
-                <span className="chapter-status-stack" aria-hidden="true">
-                  <span className="chapter-status-pair">
-                    <span>Materi</span>
-                    <ChapterStatusBadge status={materialStatus} size={24} />
-                  </span>
-                  {guideStatus && (
-                    <span className="chapter-status-pair">
-                      <span>SOP</span>
-                      <ChapterStatusBadge status={guideStatus} size={24} />
-                    </span>
-                  )}
-                </span>
+                <ChapterStatusBadge status={status} />
               </button>
             );
           })}

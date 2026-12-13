@@ -918,18 +918,6 @@ h1.sec, h3.sec { font-weight: 800; font-size: clamp(26px, 3vw, 36px); line-heigh
   display: grid; place-items: center; line-height: 0;
   color: var(--accent-ink);
 }
-/* Kartu bab detail: hak Materi dan dokumen panduan SOP terpisah,
-   label kecilnya mencegah satu gembok dibaca untuk dua paket. */
-.chapter-status-stack {
-  flex: 0 0 auto; margin-left: auto; align-self: center;
-  display: grid; gap: 5px; justify-items: end;
-}
-.chapter-status-pair {
-  display: flex; align-items: center; gap: 5px;
-  color: var(--muted); font-size: 10.5px; font-weight: 800;
-  line-height: 1; letter-spacing: .04em; text-transform: uppercase;
-}
-.chapter-status-pair .chapter-status-icon { margin-left: 0; }
 .chapter-status-icon.is-locked { color: color-mix(in srgb, var(--cta) 76%, var(--muted)); }
 [data-theme="dark"] .chapter-status-icon.is-locked {
   color: color-mix(in srgb, var(--cta-2) 80%, var(--muted));
