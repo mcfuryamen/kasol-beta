@@ -76,6 +76,7 @@ const eyeSvg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strok
           </label>
         </div>
         <button class="btn btn-primary btn-block" type="submit" style="min-height:46px">Buat akun</button>
+        <p class="field-help" style="text-align:center">Dengan membuat akun, kamu menyetujui <a href="/syarat">Syarat &amp; Ketentuan</a> dan <a href="/privasi">Kebijakan Privasi</a>.</p>
         <p class="field-help">Kode referralmu langsung aktif setelah daftar dan berlaku untuk semua produk dan jasa Kasir Solo.</p>
       </form>
 
@@ -141,7 +142,7 @@ const eyeSvg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strok
           </div>
           <div class="stat-grid">
             <div class="card stat-card"><span class="n" id="statFeeReady">—</span><span class="l">Fee siap dicairkan</span></div>
-            <div class="card stat-card"><span class="n" id="statSales">—</span><span class="l">Penjualan terverifikasi</span></div>
+            <div class="card stat-card"><span class="n" id="statSales">—</span><span class="l">Item terverifikasi bulan ini</span></div>
             <div class="card stat-card"><span class="n" id="statReferral">—</span><span class="l">Referral</span></div>
             <div class="card stat-card"><span class="n" id="statLisensi">—</span><span class="l">Lisensi aktif</span></div>
           </div>
@@ -175,7 +176,7 @@ const eyeSvg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strok
               <h3>Kode referral</h3>
               <span class="chip chip-ok" id="refBadge">Aktif</span>
             </div>
-            <p class="muted">Satu kode berlaku untuk semua produk dan jasa Kasir Solo. Temanmu dapat diskon pembelian pertama, kamu dapat fee tunai.</p>
+            <p class="muted">Satu kode berlaku untuk semua produk dan jasa Kasir Solo. Temanmu dapat diskon 5% pembelian pertama, kamu dapat fee tunai.</p>
             <div class="code-row" style="margin-top:14px">
               <code class="mono" id="refKode">—</code>
               <button class="btn btn-ghost" type="button" data-copy-kode>Salin kode</button>
@@ -194,21 +195,22 @@ const eyeSvg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strok
               <span class="tier-chip" data-tier="Gold">Gold</span>
             </div>
             <p class="muted" style="margin-top:12px">
-              Bronze 8% untuk penjualan terverifikasi 1–10, Silver 10% untuk 11–50,
-              Gold 15% untuk 51 ke atas. Fee maksimal Rp300.000 per pesanan, naik
-              tier berlaku mulai pesanan berikutnya. Beli pakai kode sendiri tidak
-              menghasilkan fee.
+              Tier bulan ini dari item terverifikasi: Bronze 8% untuk 1–10 item,
+              Silver 10% untuk 11–50 item, Gold 15% untuk 51 item ke atas.
+              Persen tier final berlaku untuk semua item bulan ini, fee maksimal
+              Rp300.000 per item, tier mulai lagi bulan berikutnya. Pengguna
+              biasa tetap Bronze 8%. Beli pakai kode sendiri tidak menghasilkan fee.
             </p>
             <div class="balance-grid" style="margin-top:16px">
-              <div><span class="l">Penjualan terverifikasi</span><span class="n" id="tierSales">—</span></div>
-              <div><span class="l">Fee terkumpul</span><span class="n" id="tierFeeTotal">—</span></div>
+              <div><span class="l">Item bulan ini</span><span class="n" id="tierSales">—</span></div>
+              <div><span class="l">Perkiraan fee bulan ini</span><span class="n" id="tierFeeTotal">—</span></div>
               <div><span class="l">Siap dicairkan</span><span class="n" id="tierFeeReady">—</span></div>
             </div>
             <p class="muted" id="tierProgress" style="margin-top:12px">—</p>
             <div class="progress" aria-hidden="true"><div id="tierBar" style="width:0%"></div></div>
           </div>
           <div class="card">
-            <div class="card-head"><h3>Penjualan dari kodemu</h3></div>
+            <div class="card-head"><h3>Item dari kodemu</h3></div>
             <div class="row-list" id="orderList"><p class="muted">Memuat…</p></div>
           </div>
           <div class="card">
@@ -249,11 +251,12 @@ const eyeSvg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strok
               <div><span class="l">Fee terkumpul</span><span class="n" id="dompetTotal">—</span></div>
               <div><span class="l">Saldo rupiah</span><span class="n" id="dompetSaldo">—</span></div>
             </div>
-            <p class="muted" style="margin-top:12px">
-              Fee siap dicairkan setelah penjualan terverifikasi dan masa refund
-              7 hari lewat. Pengajuan minimal Rp100.000 dan seluruh fee siap cair
-              diajukan sekaligus ke rekening tujuanmu.
+            <p class="muted" style="margin-top:12px" id="dompetCatatan">
+              Fee bulan ini cair bulan berikutnya — mitra maksimal tanggal 7,
+              pengguna biasa maksimal tanggal 14. Pengajuan minimal Rp100.000
+              ke rekening tujuanmu, atau saldo fee dipakai membeli lisensi.
             </p>
+            <div class="row-list" id="dompetRincian" style="margin-top:12px"></div>
             <button class="btn btn-primary" type="button" id="btnBukaPayout" style="margin-top:14px;min-height:46px">Ajukan pencairan</button>
           </div>
           <div class="card">
@@ -523,8 +526,15 @@ const eyeSvg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strok
     }
 
     function renderTier() {
-      const sales = ideData?.sales ?? 0;
-      const tier = tierDariSales(sales);
+      // Skema bulanan per item: pakai field RPC baru bila server sudah
+      // menerapkannya; bila belum, tampilkan data lama apa adanya dan
+      // tandai tier bulan ini belum terhubung (jangan mengarang angka).
+      const bulanan = ideData?.itemsThisMonth != null;
+      const items = bulanan ? (ideData!.itemsThisMonth as number) : (ideData?.sales ?? 0);
+      const isMitra = ideData?.isMitra;
+      const tier = isMitra === false
+        ? { name: 'Bronze', pct: 8, nextAt: null as number | null, nextName: '' }
+        : tierDariSales(items);
       const label = `${tier.name} · ${tier.pct}%`;
       $('idTier')!.textContent = 'Tier ' + label;
       $('miniTierChip')!.textContent = label;
@@ -532,22 +542,40 @@ const eyeSvg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strok
       $('dompetTier')!.textContent = 'Tier ' + label;
       renderTierChips('miniTierChips', tier.name);
       renderTierChips('tierChips', tier.name);
-      const nextAt = ideData?.nextTierAt ?? tier.nextAt;
-      const catatan = !nextAt
-        ? 'Sudah Gold, tier tertinggi. Fee 15% untuk setiap penjualan terverifikasi.'
-        : `${sales} penjualan terverifikasi. ${tier.nextName} mulai penjualan ke-${nextAt}, masih ${nextAt - sales} lagi.`;
-      $('miniTierNote')!.textContent = catatan;
-      $('tierProgress')!.textContent = catatan;
-      const persen = !nextAt ? 100 : Math.min(100, Math.round((sales / nextAt) * 100));
+      const cair = ideData?.payoutDueDate
+        ? ` Cair bulan berikutnya maksimal ${tgl(ideData.payoutDueDate)}.`
+        : isMitra === false
+          ? ' Cair bulan berikutnya maksimal tanggal 14.'
+          : ' Cair bulan berikutnya maksimal tanggal 7.';
+      const catatan = !bulanan
+        ? `${items} item terverifikasi tercatat. Tier bulanan per item belum terhubung ke server; angka tier di atas mengikuti data server saat ini.`
+        : isMitra === false
+          ? `${items} item terverifikasi bulan ini. Pengguna biasa tetap Bronze 8% per item; daftar jadi mitra untuk ikut tier Silver/Gold.${cair}`
+          : !tier.nextAt
+            ? `${items} item terverifikasi bulan ini. Sudah Gold, fee 15% berlaku untuk semua item bulan ini.${cair}`
+            : `${items} item terverifikasi bulan ini. ${tier.nextName} mulai ${tier.nextAt} item, masih ${(tier.nextAt as number) - items} lagi; persen final berlaku untuk semua item bulan ini.${cair}`;
+      const catatanTes = (ideData?.feeTestThisMonth ?? 0) > 0
+        ? `${catatan} Termasuk fee TES ${rp(ideData!.feeTestThisMonth)} yang tidak bisa dicairkan.`
+        : catatan;
+      $('miniTierNote')!.textContent = catatanTes;
+      $('tierProgress')!.textContent = catatanTes;
+      const persen = !tier.nextAt ? 100 : Math.min(100, Math.round((items / (tier.nextAt as number)) * 100));
       $('miniTierBar')!.style.width = persen + '%';
       $('tierBar')!.style.width = persen + '%';
-      $('tierSales')!.textContent = String(sales);
-      $('tierFeeTotal')!.textContent = rp(ideData?.feeTotal ?? 0);
+      $('tierSales')!.textContent = String(items);
+      $('tierFeeTotal')!.textContent = rp(ideData?.feeEstimateThisMonth ?? ideData?.feeTotal ?? 0);
       $('tierFeeReady')!.textContent = rp(ideData?.feeReady ?? 0);
-      $('statSales')!.textContent = String(sales);
+      $('statSales')!.textContent = String(items);
       $('statFeeReady')!.textContent = rp(ideData?.feeReady ?? 0);
       $('dompetReady')!.textContent = rp(ideData?.feeReady ?? 0);
-      $('dompetTotal')!.textContent = rp(ideData?.feeTotal ?? 0);
+      $('dompetTotal')!.textContent = rp(ideData?.feeEstimateThisMonth ?? ideData?.feeTotal ?? 0);
+      const feeTes = ideData?.feeTestThisMonth ?? 0;
+      const feeBulan = ideData?.feeEstimateThisMonth ?? 0;
+      const jadwal = ideData?.payoutDueDate ? tgl(ideData.payoutDueDate) : (isMitra === false ? 'tanggal 14 bulan berikutnya' : 'tanggal 7 bulan berikutnya');
+      $('dompetCatatan')!.textContent = feeTes > 0 && (ideData?.feeReady ?? 0) === 0
+        ? `Fee bulan ini ${rp(feeBulan)} seluruhnya fee TES, jadi siap dicairkan Rp0 — fee TES tidak bisa dicairkan. Fee asli bulan ini cair maksimal ${jadwal}, pengajuan minimal Rp100.000 atau saldo dipakai membeli lisensi.`
+        : `Fee bulan ini ${rp(feeBulan)} cair maksimal ${jadwal}. Pengajuan minimal Rp100.000 ke rekening tujuanmu, atau saldo fee dipakai membeli lisensi.`;
+      $('dompetRincian')!.innerHTML = (ideData?.orders ?? []).map((o) => `<div class="row-item"><div class="row-main"><strong>${esc(o.blueprint)}</strong><span>Item ke-${o.saleNo} · ${rp(o.amount)} · tier ${o.tierPct}%${o.verifiedAt ? ' · terverifikasi ' + tgl(o.verifiedAt) : ''}</span></div><strong>${rp(o.fee)}</strong></div>`).join('') || '<p class="muted">Belum ada item bulan ini.</p>';
       $('payoutAmount')!.textContent = rp(ideData?.feeReady ?? 0);
     }
 
@@ -562,7 +590,7 @@ const eyeSvg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strok
       const share = $<HTMLAnchorElement>('refShareWa')!;
       share.href = link
         ? `https://wa.me/?text=${encodeURIComponent(
-            `Halo! Pakai kode referral saya ${kodeSaya} buat beli produk atau jasa Kasir Solo, kamu dapat diskon pembelian pertama. Pilih aplikasinya di ${link} lalu masukkan kodenya di form kode referral aplikasi pilihanmu.`
+            `Halo! Pakai kode referral saya ${kodeSaya} buat beli produk atau jasa Kasir Solo, kamu dapat diskon 5% pembelian pertama. Pilih aplikasinya di ${link} lalu masukkan kodenya di form kode referral aplikasi pilihanmu.`
           )}`
         : '#';
     }
@@ -581,7 +609,7 @@ const eyeSvg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strok
       const el = $('orderList')!;
       const orders = ideData?.orders ?? [];
       if (!orders.length) {
-        el.innerHTML = '<p class="muted">Belum ada penjualan dari kodemu. Bagikan kodemu ke teman yang butuh aplikasi kasir.</p>';
+        el.innerHTML = '<p class="muted">Belum ada item terverifikasi dari kodemu. Bagikan kodemu ke teman yang butuh aplikasi kasir.</p>';
         return;
       }
       const kini = Date.now();
@@ -591,11 +619,11 @@ const eyeSvg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strok
             ? '<span class="chip chip-ok">Sudah dibayar</span>'
             : o.readyAt && new Date(o.readyAt).getTime() <= kini
               ? '<span class="chip chip-ok">Siap dicairkan</span>'
-              : '<span class="chip">Menunggu masa refund</span>';
+              : '<span class="chip">Menunggu jadwal cair</span>';
           return `<div class="row-item">
             <div class="row-main">
               <strong>Produk/Jasa: ${esc(o.blueprint || 'Kasir Solo')}</strong>
-              <span>Penjualan ke-${o.saleNo} · ${rp(o.amount)} · tier ${o.tierPct}%${o.readyAt ? ' · siap ' + tgl(o.readyAt) : ''}</span>
+              <span>Item ke-${o.saleNo} · ${rp(o.amount)} · tier ${o.tierPct}%${o.verifiedAt ? ' · terverifikasi ' + tgl(o.verifiedAt) : ''}${o.readyAt ? ' · siap ' + tgl(o.readyAt) : ''}</span>
             </div>
             <strong>${rp(o.fee)}</strong>${status}
           </div>`;

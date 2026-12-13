@@ -14,7 +14,7 @@ interface Props {
 const {
   title = `Program Mitra — ${site.legalName}`,
   description =
-    'Jadi mitra Kasir Solo: rekomendasikan produk dan jasa Kasir Solo, temanmu dapat diskon pembelian pertama, kamu dapat fee tunai rupiah. Tanpa modal, tanpa stok.',
+    'Jadi mitra Kasir Solo: rekomendasikan produk dan jasa Kasir Solo, temanmu dapat diskon 5% pembelian pertama, kamu dapat fee tunai rupiah. Tanpa modal, tanpa stok.',
   bare = false,
 } = Astro.props;
 
@@ -94,13 +94,162 @@ const ogImage = new URL('/icon-512.png', Astro.site);
 
     {!bare && (
       <>
+                <button class="asisten-btn" id="asistenBtn" type="button" aria-label="Buka Asisten Mitra" aria-expanded="false">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v2"/><circle cx="12" cy="2.4" r="1" fill="currentColor" stroke="none"/><path d="M9.2 4.6 7 3.2v2.6zM14.8 4.6 17 3.2v2.6z" fill="currentColor" stroke="none"/><rect x="4.5" y="6" width="15" height="12" rx="4"/><path d="M4.5 11H3M21 11h-1.5"/><circle cx="9.3" cy="11.4" r="1.15" fill="currentColor" stroke="none"/><circle cx="14.7" cy="11.4" r="1.15" fill="currentColor" stroke="none"/><path d="M7.6 9.6 6.8 8.9M16.4 9.6l.8-.7"/><path d="M9.8 15c.7.7 3.7.7 4.4 0"/><circle cx="7.2" cy="14" r=".9" fill="currentColor" stroke="none" opacity=".45"/><circle cx="16.8" cy="14" r=".9" fill="currentColor" stroke="none" opacity=".45"/></svg>
+        </button>
+        <section class="asisten-panel" id="asistenPanel" hidden aria-label="Asisten Mitra">
+          <header class="asisten-head">
+            <span class="asisten-avatar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v2"/><circle cx="12" cy="2.4" r="1" fill="currentColor" stroke="none"/><path d="M9.2 4.6 7 3.2v2.6zM14.8 4.6 17 3.2v2.6z" fill="currentColor" stroke="none"/><rect x="4.5" y="6" width="15" height="12" rx="4"/><path d="M4.5 11H3M21 11h-1.5"/><circle cx="9.3" cy="11.4" r="1.15" fill="currentColor" stroke="none"/><circle cx="14.7" cy="11.4" r="1.15" fill="currentColor" stroke="none"/><path d="M7.6 9.6 6.8 8.9M16.4 9.6l.8-.7"/><path d="M9.8 15c.7.7 3.7.7 4.4 0"/><circle cx="7.2" cy="14" r=".9" fill="currentColor" stroke="none" opacity=".45"/><circle cx="16.8" cy="14" r=".9" fill="currentColor" stroke="none" opacity=".45"/></svg><i class="asisten-online" aria-hidden="true"></i></span>
+            <div class="asisten-head-text">
+              <strong>Asisten Mitra</strong>
+              <small>Tanya soal program, tier, dan pencairan</small>
+            </div>
+            <button class="asisten-close" id="asistenClose" type="button" aria-label="Tutup asisten">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            </button>
+          </header>
+          <div class="asisten-body" id="asistenBody"></div>
+          <div class="asisten-chips" id="asistenChips"></div>
+          <div class="asisten-input">
+            <input id="asistenText" type="text" placeholder="Tulis pertanyaanmu…" autocomplete="off" />
+            <button id="asistenSend" type="button" aria-label="Kirim pertanyaan">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+            </button>
+          </div>
+        </section>
         <footer class="site-footer">
           <p><strong>PT Mesin Kasir Solo</strong> · Program Mitra</p>
+          <button class="to-top" id="toTop" type="button" aria-label="Kembali ke atas">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="18 15 12 9 6 15"/></svg>
+          </button>
+          <nav class="footer-links" aria-label="Legal dan bantuan">
+            <a href="/syarat">Syarat &amp; Ketentuan</a>
+            <a href="/privasi">Privasi</a>
+            <a href="/refund">Refund</a>
+            <a class="footer-faq" href="/faq">FAQ</a>
+          </nav>
         </footer>
-        <a class="faq-fab" href="/#faq" aria-label="Ke bagian tanya jawab">FAQ</a>
       </>
     )}
 
+        <script>
+      // Asisten Mitra — menjawab dari data program (FAQ, tier, legal).
+      // Gateway AI Control belum aktif; basis pengetahuan lokal ini
+      // diganti sambungan gateway begitu siap.
+      const aBtn = document.getElementById('asistenBtn');
+      const aPanel = document.getElementById('asistenPanel');
+      const aBody = document.getElementById('asistenBody');
+      const aChips = document.getElementById('asistenChips');
+      const aText = document.getElementById('asistenText') as HTMLInputElement;
+      const rpA = (n: number) => 'Rp' + Math.round(n).toLocaleString('id-ID');
+      const KB: Array<{ k: string[]; a: string; link?: [string, string] }> = [
+        { k: ['daftar', 'jadi mitra', 'gabung', 'mulai'], a: 'Daftar cukup nama lengkap, nomor WhatsApp, dan PIN 6 digit. Nggak sampai semenit kamu langsung dapat kode referral sendiri.', link: ['Daftar jadi mitra', '/akun?mode=daftar'] },
+        { k: ['tier', 'bronze', 'silver', 'gold', 'persen', 'fee', 'komisi'], a: 'Tier mitra dari jumlah item terverifikasi sebulan: Bronze 8% untuk 1–10 item, Silver 10% untuk 11–50 item, Gold 15% untuk 51 item ke atas. Persen tier final berlaku untuk semua item bulan itu, fee maksimal Rp300.000 per item. Pengguna biasa tetap Bronze 8%.' },
+        { k: ['cair', 'pencairan', 'payout', 'tarik', 'rekening'], a: 'Fee bulan ini cair bulan berikutnya: mitra maksimal tanggal 7, pengguna biasa maksimal tanggal 14. Diajukan dari halaman Dompet, minimal Rp100.000, atau saldo fee dipakai membeli lisensi.' },
+        { k: ['kode saya', 'kode referral', 'berlaku untuk'], a: 'Satu kode berlaku untuk semua produk dan jasa Kasir Solo. Temanmu memasukkan kodemu di form kode referral pada aplikasi pilihannya saat membeli, dan dia dapat diskon 5% pembelian pertama.', link: ['Lihat katalog', '/r'] },
+        { k: ['modal', 'stok'], a: 'Tidak perlu modal atau stok. Kamu cukup membagikan kode referralmu; pembelian dan pengiriman diurus Kasir Solo.' },
+        { k: ['sendiri', 'beli sendiri'], a: 'Beli memakai kode sendiri tidak menghasilkan fee. Kode referral untuk merekomendasikan ke orang lain.' },
+        { k: ['refund', 'batal', 'kembali'], a: 'Bila item yang menghasilkan fee dibatalkan atau direfund, fee terkait dibatalkan. Fee bulan ini dicairkan bulan berikutnya, mitra maksimal tanggal 7 dan pengguna biasa maksimal tanggal 14.', link: ['Kebijakan Refund', '/refund'] },
+        { k: ['poin', 'point'], a: 'Program Mitra tidak memakai poin. Penghasilanmu fee rupiah per item terverifikasi, tercatat di dashboard, bisa dicairkan tunai atau dipakai membeli lisensi.' },
+        { k: ['privasi', 'data saya', 'data pribadi'], a: 'Data kamu tidak dijual ke pihak ketiga dan PIN tidak pernah kami minta lewat chat. Detailnya di Kebijakan Privasi.', link: ['Kebijakan Privasi', '/privasi'] },
+        { k: ['syarat', 'ketentuan', 'aturan'], a: 'Aturan main program ada di Syarat & Ketentuan, termasuk tier fee, pencairan, dan larangan spam.', link: ['Syarat & Ketentuan', '/syarat'] },
+        { k: ['diskon', 'teman'], a: 'Teman yang memakai kodemu dapat diskon 5% pembelian pertama, dan kamu dapat fee per item yang terverifikasi.' },
+        // Konteks ekosistem kasol (dari repo proyek ekosistem Kasir Solo)
+        { k: ['aplikasi apa', 'produk apa', 'jual apa', 'katalog'], a: 'Ekosistem Kasir Solo punya aplikasi untuk berbagai usaha: Kasir Rosok, Kasir Kaki5, Kasir Retail, Minimarket, Kasir Laundry, TPA, Masjid, Ide Bisnis, KamarKos, dan Kadesa. Di portal ini katalog hanya menampilkan aplikasi yang sudah tayang, lengkap dengan harga dan tautan belinya.', link: ['Lihat katalog', '/r'] },
+        { k: ['rosok'], a: 'Kasir Rosok aplikasi kasir untuk usaha rosok/besi tua dan barang bekas: timbang, harga per kilo, transaksi, dan laporan. Detail dan harga terkininya ada di katalog.', link: ['Lihat katalog', '/r'] },
+        { k: ['kaki5', 'kaki lima', 'warung', 'kedai'], a: 'Kasir Kaki5 aplikasi kasir untuk warung dan usaha kuliner kaki lima: menu, pesanan, pembayaran, dan laporan penjualan. Detail dan harga terkininya ada di katalog.', link: ['Lihat katalog', '/r'] },
+        { k: ['retail', 'toko', 'minimarket', 'kelontong'], a: 'Untuk toko dan minimarket ada Kasir Retail dan Minimarket Kasir Solo: produk, stok, kasir, dan laporan. Yang sudah tayang tampil di katalog beserta harganya.', link: ['Lihat katalog', '/r'] },
+        { k: ['laundry'], a: 'Kasir Laundry untuk usaha laundry: order kiloan/satuan, status cucian, pembayaran, dan laporan. Status tayang dan harganya mengikuti katalog.', link: ['Lihat katalog', '/r'] },
+        { k: ['masjid'], a: 'Aplikasi Masjid membantu pengurus mengelola kas, jadwal, jamaah, zakat, dan wakaf. Status tayang dan detailnya mengikuti katalog.', link: ['Lihat katalog', '/r'] },
+        { k: ['ide bisnis', 'blueprint'], a: 'Ide Bisnis berisi blueprint usaha siap jalan — materi langkah demi langkah, template SOP, dan kalkulator untung — bisa dibundel dengan aplikasi kasir yang cocok. Pembelian dan belajarnya di idebisnis.kasirsolo.com.' },
+        { k: ['kamarkos', 'kos'], a: 'KamarKos aplikasi kelola kos untuk pemilik dan penjaga: kamar, penghuni, tagihan, bukti pembayaran, dan komplain. Status tayangnya mengikuti katalog.' },
+        { k: ['kadesa', 'kepala desa'], a: 'Kadesa aplikasi personal untuk calon kepala desa dan tim intinya: agenda, program, dan tugas tim. Status tayangnya mengikuti katalog.' },
+        { k: ['lisensi', 'aktivasi', 'kode aktivasi', 'perangkat'], a: 'Aplikasi dan lisensimu tampil di menu Aplikasi pada dashboard sesudah masuk. Dari sana kamu juga bisa membuat kode aktivasi untuk menghubungkan perangkat ke akunmu.' },
+        { k: ['beli', 'harga', 'order', 'pesan'], a: 'Harga dan tautan beli tiap aplikasi ada di katalog — yang tampil hanya yang sudah tayang. Jangan lupa, pakai kode referral mitra untuk diskon 5% pembelian pertama.', link: ['Lihat katalog', '/r'] },
+        { k: ['akun kasol', 'satu akun', 'login aplikasi'], a: 'Satu Akun Kasol (nama lengkap, nomor WhatsApp, PIN) dipakai masuk ke semua aplikasi Kasir Solo. Nama usaha diisi di masing-masing aplikasi, bukan di nama akun.' },
+        { k: ['offline', 'internet', 'tanpa internet'], a: 'Sebagian aplikasi Kasir Solo dirancang bisa jalan offline untuk transaksi harian, sebagian berbasis cloud untuk sinkronisasi. Keterangan tiap aplikasi ada di katalog dan halaman aplikasinya.' },
+      ];
+      function aSay(text: string, me = false, link?: [string, string]) {
+        const div = document.createElement('div');
+        div.className = 'asisten-msg' + (me ? ' me' : '');
+        aBody?.appendChild(div);
+        const finish = () => {
+          if (link) {
+            const a = document.createElement('a');
+            a.href = link[1]; a.textContent = link[0]; a.className = 'asisten-link';
+            div.appendChild(document.createElement('br')); div.appendChild(a);
+          }
+          if (aBody) aBody.scrollTop = aBody.scrollHeight;
+        };
+        const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        if (me || reduced) { div.textContent = text; finish(); return; }
+        // Efek menulis: indikator mengetik, lalu teks per kata.
+        div.innerHTML = '<span class="typing"><i></i><i></i><i></i></span>';
+        if (aBody) aBody.scrollTop = aBody.scrollHeight;
+        const words = text.split(' ');
+        setTimeout(() => {
+          div.textContent = '';
+          let i = 0;
+          const step = Math.max(1, Math.ceil(words.length / 28));
+          const timer = setInterval(() => {
+            i = Math.min(words.length, i + step);
+            div.textContent = words.slice(0, i).join(' ');
+            if (aBody) aBody.scrollTop = aBody.scrollHeight;
+            if (i >= words.length) { clearInterval(timer); finish(); }
+          }, 34);
+        }, 520);
+      }
+      function aAnswer(q: string) {
+        const s = q.toLowerCase();
+        const hitung = s.match(/(\d+)\s*(item|penjualan|pesanan|order)/);
+        const nilai = s.match(/(?:rata-rata|senilai|harga|sebesar)?\s*rp?\s*([\d.,]+)\s*(ribu|rb|juta|jt)?/g);
+        if ((s.includes('hitung') || hitung) && hitung) {
+          const n = parseInt(hitung[1], 10);
+          let avg = 500000;
+          const m = s.match(/([\d.,]+)\s*(ribu|rb|juta|jt)/);
+          if (m) avg = parseFloat(m[1].replace(/\./g, '').replace(',', '.')) * (m[2].startsWith('j') ? 1000000 : 1000);
+          const pct = n <= 10 ? 8 : n <= 50 ? 10 : 15;
+          const total = n * Math.min((avg * pct) / 100, 300000);
+          aSay(`Perkiraan fee ${n} item sebulan rata-rata ${rpA(avg)}: ${rpA(total)} (tier ${pct}% berlaku untuk semua item bulan itu, fee per item maks Rp300.000, cair bulan berikutnya maksimal tanggal 7 untuk mitra). Angka pastinya mengikuti item terverifikasi.`);
+          return;
+        }
+        const found = KB.find((e) => e.k.some((k) => s.includes(k)));
+        if (found) aSay(found.a, false, found.link);
+        else aSay('Maaf, aku belum bisa menjawab itu. Coba tanya soal tier, fee, pencairan, atau kode referral — atau lihat halaman FAQ dan hubungi admin Kasir Solo.', false, ['Lihat FAQ', '/faq']);
+      }
+      if (aBtn && aPanel) {
+        let greeted = false;
+        const chips = ['Cara jadi mitra', 'Tier & fee', 'Kapan bisa cair?', 'Aplikasi apa saja?'];
+        chips.forEach((c) => {
+          const b = document.createElement('button');
+          b.type = 'button'; b.textContent = c;
+          b.addEventListener('click', () => { aSay(c, true); aAnswer(c); });
+          aChips?.appendChild(b);
+        });
+        const toggle = (open: boolean) => {
+          aPanel.hidden = !open;
+          aBtn.setAttribute('aria-expanded', String(open));
+          if (open && !greeted) { greeted = true; aSay('Halo! Aku Asisten Mitra. Tanya soal program, tier fee, atau pencairan — atau pilih pertanyaan cepat di bawah.'); }
+          if (open) aText?.focus();
+        };
+        aBtn.addEventListener('click', () => toggle(aPanel.hidden));
+        document.getElementById('asistenClose')?.addEventListener('click', () => toggle(false));
+        const send = () => { const v = aText.value.trim(); if (!v) return; aText.value = ''; aSay(v, true); aAnswer(v); };
+        document.getElementById('asistenSend')?.addEventListener('click', send);
+        aText?.addEventListener('keydown', (e) => { if (e.key === 'Enter') send(); });
+      }
+    </script>
+<script>
+      if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+      window.scrollTo(0, 0);
+      const toTop = document.getElementById('toTop');
+      if (toTop) {
+        toTop.addEventListener('click', () => {
+          const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+          window.scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' });
+        });
+      }
+    </script>
     <script>
       // Toggle tema: berlaku untuk semua tombol [data-theme-toggle]
       // (header publik + dashboard). Pilihan tersimpan.
@@ -109,6 +258,7 @@ const ogImage = new URL('/icon-512.png', Astro.site);
           const now = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
           document.documentElement.setAttribute('data-theme', now);
           try { localStorage.setItem('mitra-theme', now); } catch { /* mode privat */ }
+          try { document.cookie = 'mitra-theme=' + now + '; path=/; max-age=31536000; SameSite=Lax'; } catch { /* abaikan */ }
         });
       });
     </script>

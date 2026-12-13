@@ -5,76 +5,52 @@
  * Narasi generik: semua produk dan jasa Kasir Solo, fee tunai rupiah.
  */
 import Base from '../layouts/Base.astro';
+import { faqs } from '../data/faq';
+import { tierMitra } from '../data/tier';
 
-const faqs = [
-  {
-    q: 'Perlu modal atau stok barang?',
-    a: 'Tidak perlu. Kamu cukup membagikan kode referralmu. Temanmu membeli langsung produk atau jasa Kasir Solo, kamu menerima fee dari penjualan yang terverifikasi.',
-  },
-  {
-    q: 'Kapan komisi bisa dicairkan?',
-    a: 'Fee siap dicairkan setelah penjualan terverifikasi dan masa refund 7 hari lewat. Pencairan diajukan dari halaman Dompet, minimal Rp100.000, langsung ke rekening tujuanmu.',
-  },
-  {
-    q: 'Kalau saya beli pakai kode sendiri?',
-    a: 'Beli memakai kode sendiri tidak menghasilkan fee. Kode referral untuk merekomendasikan ke orang lain — mereka dapat diskon pembelian pertama, kamu dapat fee.',
-  },
-  {
-    q: 'Naik tier berlaku surut?',
-    a: 'Tidak. Tier mengikuti jumlah penjualan terverifikasi kumulatif: Bronze 8% untuk penjualan 1–10, Silver 10% untuk 11–50, Gold 15% untuk 51 ke atas. Naik tier berlaku mulai pesanan berikutnya.',
-  },
-  {
-    q: 'Kode saya berlaku untuk apa saja?',
-    a: 'Satu kode berlaku untuk semua produk dan jasa Kasir Solo. Temanmu memasukkan kodemu di form kode referral pada aplikasi pilihannya saat membeli.',
-  },
-];
 ---
 
 <Base>
   <section class="hero">
-    <div class="container">
+    <div class="container hero-grid">
+      <div class="hero-copy">
       <span class="kicker">Program Mitra Kasir Solo</span>
-      <h1>Rekomendasikan, mereka dapat diskon, <span class="hl">kamu dapat fee tunai</span></h1>
+      <h1>Rekomendasikan, mereka dapat diskon 5% pembelian pertama, <span class="hl">kamu dapat fee tunai</span></h1>
       <p>
         Satu kode referral untuk semua produk dan jasa Kasir Solo. Tanpa modal,
-        tanpa stok — fee sampai 15% dari setiap penjualan terverifikasi,
-        maksimal Rp300.000 per pesanan.
+        tanpa stok — fee sampai 15% dari setiap item terverifikasi,
+        maksimal Rp300.000 per item.
       </p>
       <div class="hero-cta">
         <a class="btn btn-primary" href="/akun?mode=daftar">Daftar jadi mitra</a>
         <a class="btn btn-ghost" href="/r">Lihat katalog</a>
       </div>
-    </div>
-  </section>
-
-  <section class="section" style="padding-top:8px">
-    <div class="container">
-      <div class="section-head">
-        <span class="kicker">Tier Mitra</span>
-        <h2>Makin banyak penjualan, makin besar fee-nya</h2>
       </div>
+      <div class="hero-tier">
       <div class="tier-strip">
-        <div class="tier-card">
+        <div class="tier-card" data-tier="Bronze">
+          <span class="tier-medal" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="14" r="6"/><path d="m12 11 1 2 2.2.3-1.6 1.5.4 2.2-2-1-2 1 .4-2.2L8.8 13.3 11 13z" fill="currentColor" stroke="none"/><path d="M8.5 9 6 3h4l2 4 2-4h4l-2.5 6"/></svg></span>
           <div class="tier-name">Bronze</div>
           <div class="tier-pct">8%</div>
-          <p>Fee referral, penjualan produk/jasa terverifikasi 1–10</p>
+          <p>Fee referral, 1–10 item terverifikasi sebulan</p>
         </div>
-        <div class="tier-card">
+        <div class="tier-card" data-tier="Silver">
+          <span class="tier-medal" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="14" r="6"/><path d="m12 11 1 2 2.2.3-1.6 1.5.4 2.2-2-1-2 1 .4-2.2L8.8 13.3 11 13z" fill="currentColor" stroke="none"/><path d="M8.5 9 6 3h4l2 4 2-4h4l-2.5 6"/></svg></span>
           <div class="tier-name">Silver</div>
           <div class="tier-pct">10%</div>
-          <p>Fee referral, penjualan produk/jasa terverifikasi 11–50</p>
+          <p>Fee referral, 11–50 item terverifikasi sebulan</p>
         </div>
-        <div class="tier-card">
+        <div class="tier-card" data-tier="Gold">
+          <span class="tier-medal" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="14" r="6"/><path d="m12 11 1 2 2.2.3-1.6 1.5.4 2.2-2-1-2 1 .4-2.2L8.8 13.3 11 13z" fill="currentColor" stroke="none"/><path d="M8.5 9 6 3h4l2 4 2-4h4l-2.5 6"/></svg></span>
           <div class="tier-name">Gold</div>
           <div class="tier-pct">15%</div>
-          <p>Fee referral, penjualan produk/jasa terverifikasi 51 ke atas</p>
+          <p>Fee referral, 51 item terverifikasi ke atas sebulan</p>
         </div>
       </div>
       <p class="tier-note">
-        Fee maksimal Rp300.000 per pesanan. Naik tier berlaku mulai pesanan
-        berikutnya. Cair setelah verifikasi + masa refund 7 hari, minimal
-        payout Rp100.000.
+        Tier dari item terverifikasi sebulan, persen finalnya berlaku untuk semua item bulan itu. Fee maksimal Rp300.000 per item. Cair bulan berikutnya maksimal tanggal 7, minimal payout Rp100.000.
       </p>
+      </div>
     </div>
   </section>
 
@@ -93,12 +69,12 @@ const faqs = [
         <div class="card step-card">
           <div class="step-num">2</div>
           <h3>Bagikan ke temanmu</h3>
-          <p>Temanmu memasukkan kodemu di form kode referral pada aplikasi pilihannya dan mendapat diskon pembelian pertama.</p>
+          <p>Temanmu memasukkan kodemu di form kode referral pada aplikasi pilihannya dan mendapat diskon 5% pembelian pertama.</p>
         </div>
         <div class="card step-card">
           <div class="step-num">3</div>
           <h3>Fee masuk, cairkan</h3>
-          <p>Setiap penjualan terverifikasi memberimu fee tunai mengikuti tiermu, tercatat di dashboard dan bisa dicairkan ke rekeningmu.</p>
+          <p>Setiap item terverifikasi memberimu fee mengikuti tier bulananmu, tercatat di dashboard dan cair bulan berikutnya ke rekeningmu atau untuk membeli lisensi.</p>
         </div>
       </div>
     </div>
@@ -109,38 +85,42 @@ const faqs = [
       <div class="section-head">
         <span class="kicker">Kalkulator Komisi</span>
         <h2>Simulasikan fee kamu</h2>
-        <p>Geser jumlah penjualan dan rata-rata nilai pesanan. Fee per pesanan maksimal Rp300.000.</p>
+        <p>Geser jumlah item sebulan dan rata-rata harga item. Fee per item maksimal Rp300.000.</p>
       </div>
       <div class="card calc-card">
         <div class="calc-grid">
           <div class="calc-form">
             <label class="field">
-              <span>Jumlah penjualan terverifikasi</span>
+              <span>Jumlah item terverifikasi sebulan</span>
               <input id="calcSales" type="number" inputmode="numeric" min="0" max="100000" step="1" value="10" />
             </label>
-            <div class="calc-presets" role="group" aria-label="Pilihan cepat jumlah penjualan">
-              <button class="preset-btn" type="button" data-sales="5">5 penjualan</button>
-              <button class="preset-btn" type="button" data-sales="10">10 penjualan</button>
-              <button class="preset-btn" type="button" data-sales="25">25 penjualan</button>
-              <button class="preset-btn" type="button" data-sales="51">51 penjualan</button>
+            <div class="calc-presets" role="group" aria-label="Pilihan cepat jumlah item">
+              <button class="preset-btn" type="button" data-sales="5">5 item</button>
+              <button class="preset-btn" type="button" data-sales="10">10 item</button>
+              <button class="preset-btn" type="button" data-sales="25">25 item</button>
+              <button class="preset-btn" type="button" data-sales="51">51 item</button>
             </div>
             <label class="field">
-              <span>Rata-rata nilai pesanan (Rp)</span>
+              <span>Rata-rata harga item (Rp)</span>
               <input id="calcAvg" type="number" inputmode="numeric" min="0" step="1000" value="500000" />
             </label>
-            <p class="field-help">Simulasi mengikuti tier Bronze 8%, Silver 10%, Gold 15% dari penjualan kumulatifmu.</p>
+            <p class="field-help">Hitungan memakai tier yang dipilih di kanan (Bronze 8%, Silver 10%, Gold 15%). Tier asli ditentukan jumlah item terverifikasi sebulan: 1–10 Bronze, 11–50 Silver, 51+ Gold.</p>
           </div>
           <div class="calc-result" aria-live="polite">
             <div>
               <div class="lbl">Perkiraan fee terkumpul</div>
               <div class="big" id="calcFee">Rp0</div>
             </div>
-            <div class="tier-chips" id="calcTiers">
-              <span class="tier-chip" data-tier="Bronze">Bronze</span>
-              <span class="tier-chip" data-tier="Silver">Silver</span>
-              <span class="tier-chip" data-tier="Gold">Gold</span>
+            <div class="tier-chips" id="calcTiers" role="group" aria-label="Pilih tier">
+              {tierMitra.map((tier) => (
+                <button class="tier-chip" type="button" data-tier={tier.name}>{tier.name}</button>
+              ))}
             </div>
             <p class="sub" id="calcNote">—</p>
+            <div class="calc-narasi">
+              <p id="calcPerSale"></p>
+              <p>Cair bulan berikutnya maksimal tanggal 7 untuk mitra, minimal payout Rp100.000 — atau saldo dipakai membeli lisensi.</p>
+            </div>
           </div>
         </div>
       </div>
@@ -157,16 +137,16 @@ const faqs = [
           </div>
           <div class="card">
             <span class="chip chip-accent">Fee referral</span>
-            <h3 style="margin-top:12px;font-size:18px">Fee tunai dari penjualan produk/jasa terverifikasi</h3>
+            <h3 style="margin-top:12px;font-size:18px">Fee tunai dari item produk/jasa terverifikasi</h3>
             <p class="muted" style="margin-top:8px">
               Satu kode berlaku untuk semua produk dan jasa Kasir Solo. Setiap
-              penjualan produk/jasa yang terverifikasi lewat kodemu memberi fee
-              tunai mengikuti tier kamu — langsung dalam rupiah, tercatat di dashboard.
+              item produk/jasa yang terverifikasi lewat kodemu memberi fee
+              mengikuti tier bulanan kamu — langsung dalam rupiah, tercatat di dashboard.
             </p>
             <ul class="earn-list">
-              <li><span class="dot">✓</span><span>Temanmu dapat diskon pembelian pertama</span></li>
-              <li><span class="dot">✓</span><span>Fee 8% → 10% → 15% mengikuti jumlah penjualan produk/jasa terverifikasi, maksimal Rp300.000 per pesanan</span></li>
-              <li><span class="dot">✓</span><span>Siap dicairkan setelah verifikasi + masa refund 7 hari, minimal payout Rp100.000 ke rekening tujuanmu</span></li>
+              <li><span class="dot">✓</span><span>Temanmu dapat diskon 5% pembelian pertama</span></li>
+              <li><span class="dot">✓</span><span>Fee 8% → 10% → 15% mengikuti jumlah item terverifikasi sebulan, maksimal Rp300.000 per item</span></li>
+              <li><span class="dot">✓</span><span>Cair bulan berikutnya maksimal tanggal 7 (mitra) atau 14 (pengguna biasa), minimal Rp100.000, bisa juga untuk membeli lisensi</span></li>
             </ul>
           </div>
         </div>
@@ -176,18 +156,19 @@ const faqs = [
             <h2>Biar nggak salah paham</h2>
           </div>
           <div class="faq-list">
-            {faqs.map((f) => (
-              <div class="faq-item">
-                <button class="faq-q" type="button" aria-expanded="false">
+            {[faqs[0], faqs[1], faqs[4]].map((f, i) => (
+              <div class={i === 0 ? 'faq-item open' : 'faq-item'}>
+                <button class="faq-q" type="button" aria-expanded={i === 0 ? 'true' : 'false'}>
                   <span>{f.q}</span>
                   <span class="chev" aria-hidden="true">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
                   </span>
                 </button>
-                <div class="faq-a" hidden>{f.a}</div>
+                <div class="faq-a" hidden={i !== 0}>{f.a}</div>
               </div>
             ))}
           </div>
+          <a class="btn btn-primary" href="/faq" style="margin-top:14px">Lihat semua FAQ</a>
         </div>
       </div>
     </div>
@@ -205,18 +186,48 @@ const faqs = [
 
   <script>
     // Akordeon FAQ custom
-    document.querySelectorAll('.faq-item').forEach((item) => {
+    const faqItems = Array.from(document.querySelectorAll('.faq-item'));
+    let faqTimer: ReturnType<typeof setTimeout> | undefined;
+    const tutupSemuaFaq = () => faqItems.forEach((item) => {
+      item.classList.remove('open');
+      item.querySelector('.faq-q')?.setAttribute('aria-expanded', 'false');
+      const panel = item.querySelector('.faq-a') as HTMLElement | null;
+      if (panel) panel.hidden = true;
+    });
+    let faqTerlihat = false;
+    const jadwalTutupFaq = () => {
+      clearTimeout(faqTimer);
+      if (faqTerlihat) faqTimer = setTimeout(tutupSemuaFaq, 8000);
+    };
+    // Timer autoclose baru jalan sesudah FAQ terlihat di layar,
+    // supaya poin pertama tidak keburu tertutup sebelum dibaca.
+    const faqObserver = new IntersectionObserver((entries) => {
+      faqTerlihat = entries.some((e) => e.isIntersecting);
+      if (faqTerlihat) jadwalTutupFaq();
+      else clearTimeout(faqTimer);
+    }, { threshold: 0.25 });
+    faqItems.forEach((item) => faqObserver.observe(item));
+    faqItems.forEach((item, idx) => {
       const btn = item.querySelector('.faq-q');
-      const panel = item.querySelector('.faq-a');
+      const panel = item.querySelector('.faq-a') as HTMLElement | null;
+      const buka = () => {
+        tutupSemuaFaq();
+        item.classList.add('open');
+        btn?.setAttribute('aria-expanded', 'true');
+        if (panel) panel.hidden = false;
+        jadwalTutupFaq();
+      };
+      if (idx === 0) buka();
       btn?.addEventListener('click', () => {
-        const open = item.classList.toggle('open');
-        btn.setAttribute('aria-expanded', String(open));
-        if (panel) (panel as HTMLElement).hidden = !open;
+        if (item.classList.contains('open')) { tutupSemuaFaq(); clearTimeout(faqTimer); }
+        else buka();
       });
+      item.addEventListener('pointerenter', () => clearTimeout(faqTimer));
+      item.addEventListener('pointerleave', jadwalTutupFaq);
     });
 
-    // Kalkulator komisi — tier kumulatif Bronze 8% (1-10), Silver 10%
-    // (11-50), Gold 15% (51+), fee per pesanan maks Rp300.000.
+    // Kalkulator komisi — tier bulanan per item: Bronze 8% (1-10 item),
+    // Silver 10% (11-50), Gold 15% (51+), fee maks Rp300.000 per item.
     const salesEl = document.getElementById('calcSales') as HTMLInputElement;
     const avgEl = document.getElementById('calcAvg') as HTMLInputElement;
     const feeEl = document.getElementById('calcFee')!;
@@ -227,37 +238,48 @@ const faqs = [
     const tierOf = (saleNo: number) =>
       saleNo <= 10 ? { name: 'Bronze', pct: 8 } : saleNo <= 50 ? { name: 'Silver', pct: 10 } : { name: 'Gold', pct: 15 };
 
+    // Tombol tier berdiri sendiri: memilih konteks tier untuk narasi,
+    // tidak mengubah input jumlah item di blok kiri.
+    let tierDipilih = 'Bronze';
+    const tierInfo: Record<string, { pct: number; rentang: string }> = {
+      Bronze: { pct: 8, rentang: '1–10 item terverifikasi sebulan' },
+      Silver: { pct: 10, rentang: '11–50 item terverifikasi sebulan' },
+      Gold: { pct: 15, rentang: '51 item terverifikasi ke atas sebulan' },
+    };
+
     function hitung() {
       const sales = Math.max(0, Math.min(100000, Math.floor(Number(salesEl.value) || 0)));
       const avg = Math.max(0, Number(avgEl.value) || 0);
-      let fee = 0;
-      for (let i = 1; i <= sales; i++) {
-        fee += Math.min(300000, (avg * tierOf(i).pct) / 100);
-      }
+      // Hitungan mengikuti jumlah item DAN tier terpilih:
+      // fee = item x fee per item tier itu (maks Rp300.000/item).
+      const pctDipilih = tierInfo[tierDipilih].pct;
+      const fee = sales * Math.min(300000, (avg * pctDipilih) / 100);
       feeEl.textContent = rp(fee);
-      const tier = tierOf(Math.max(1, sales));
+      const tier = { name: tierDipilih, pct: tierInfo[tierDipilih].pct };
       chips.forEach((c) => {
-        const active = (c as HTMLElement).dataset.tier === tier.name;
+        const active = (c as HTMLElement).dataset.tier === tierDipilih;
         c.classList.toggle('active', active);
         c.textContent = (active ? '✓ ' : '') + (c as HTMLElement).dataset.tier;
       });
       presets.forEach((b) => b.classList.toggle('active', Number(b.dataset.sales) === sales));
-      noteEl.textContent =
-        sales === 0
-          ? 'Masukkan jumlah penjualan untuk melihat perkiraan fee.'
-          : tier.name === 'Gold'
-            ? `Sudah Gold, tier tertinggi — fee ${tier.pct}% per penjualan terverifikasi.`
-            : `Tier kamu ${tier.name} (${tier.pct}%). ${
-                tier.name === 'Bronze'
-                  ? `Silver mulai penjualan ke-11, masih ${11 - sales} lagi.`
-                  : `Gold mulai penjualan ke-51, masih ${51 - sales} lagi.`
-              }`;
+      const perSaleEl = document.getElementById('calcPerSale');
+      if (perSaleEl) {
+        const per = Math.min(300000, (avg * tier.pct) / 100);
+        perSaleEl.textContent = sales === 0 ? '' : `Di tier ${tier.name}, setiap item seharga ${rp(avg)} memberi fee sekitar ${rp(per)}.`;
+      }
+      noteEl.textContent = `Syarat tier ${tier.name}: ${tierInfo[tier.name].rentang}, fee ${tier.pct}% maksimal Rp300.000 per item. Persen final berlaku untuk semua item bulan itu; hitungan memakai ${sales} item simulasi.`;
     }
     salesEl.addEventListener('input', hitung);
     avgEl.addEventListener('input', hitung);
     presets.forEach((b) =>
       b.addEventListener('click', () => {
         salesEl.value = b.dataset.sales || '0';
+        hitung();
+      })
+    );
+    chips.forEach((c) =>
+      c.addEventListener('click', () => {
+        tierDipilih = (c as HTMLElement).dataset.tier || 'Bronze';
         hitung();
       })
     );

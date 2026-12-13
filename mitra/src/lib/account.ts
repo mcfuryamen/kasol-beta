@@ -619,7 +619,11 @@ export async function appLinks(): Promise<Record<string, string>> {
     return {};
   }
 }
-export interface IdeReferral { code:string; sales:number; tierPct:number; nextTierAt:number|null; feeTotal:number; feeReady:number; payoutMin:number; orders:Array<{blueprint:string;amount:number;fee:number;tierPct:number;saleNo:number;readyAt:string;paidAt:string}> }
+export interface IdeReferral { code:string; sales:number; tierPct:number; nextTierAt:number|null; feeTotal:number; feeReady:number; payoutMin:number;
+  // Skema bulanan per item (RPC baru; null bila server masih skema lama)
+  isMitra:boolean|null; itemsThisMonth:number|null; tierNameThisMonth:string|null;
+  feeEstimateThisMonth:number|null; feeTestThisMonth:number|null; payoutDueDate:string|null; balanceForLicense:number|null;
+  orders:Array<{blueprint:string;amount:number;fee:number;tierPct:number;saleNo:number;readyAt:string;paidAt:string;verifiedAt:string}> }
 export async function ideReferral(): Promise<IdeReferral|null> {
   const sb = accountClient(); if (!sb) return null;
   const { data, error } = await sb.rpc('account_my_ide_referral');
@@ -628,12 +632,27 @@ export async function ideReferral(): Promise<IdeReferral|null> {
   return { code:String(d.code||''), sales:Number(d.sales||0), tierPct:Number(d.tier_pct||8),
     nextTierAt: d.next_tier_at==null?null:Number(d.next_tier_at), feeTotal:Number(d.fee_total||0),
     feeReady:Number(d.fee_ready||0), payoutMin:Number(d.payout_min||100000),
-    orders: Array.isArray(d.orders)?(d.orders as Array<Record<string,unknown>>).map(o=>({blueprint:String(o.blueprint||''),amount:Number(o.amount||0),fee:Number(o.fee||0),tierPct:Number(o.tier_pct||0),saleNo:Number(o.sale_no||0),readyAt:String(o.ready_at||''),paidAt:String(o.paid_at||'')})):[] };
+    isMitra: d.is_mitra==null?null:Boolean(d.is_mitra),
+    itemsThisMonth: d.items_this_month==null?null:Number(d.items_this_month),
+    tierNameThisMonth: (d.tier_name_this_month ?? d.tier_name)==null?null:String(d.tier_name_this_month ?? d.tier_name),
+    feeEstimateThisMonth: (d.fee_estimate_this_month ?? d.fee_this_month)==null?null:Number(d.fee_estimate_this_month ?? d.fee_this_month),
+    feeTestThisMonth: d.fee_test_this_month==null?null:Number(d.fee_test_this_month),
+    payoutDueDate: d.payout_due_date==null?null:String(d.payout_due_date),
+    balanceForLicense: d.balance_for_license==null?null:Number(d.balance_for_license),
+    feeTestThisMonth: d.fee_test_this_month==null?null:Number(d.fee_test_this_month),
+    orders: Array.isArray(d.orders ?? d.items)?((d.orders ?? d.items) as Array<Record<string,unknown>>).map((o,i)=>{
+      const amount=Number(o.amount||o.item_price||0);
+      const tierPct=Number(o.tier_pct||d.tier_pct||0);
+      const cap=Number(d.fee_cap_per_item||300000);
+      const fee=o.fee!=null?Number(o.fee):Math.min(cap,Math.round(amount*tierPct/100));
+      return {blueprint:String(o.blueprint||o.item_ref||o.app_type||'')+(o.is_test?' (TES)':''),amount,fee,tierPct,saleNo:Number(o.sale_no||o.item_no||i+1),readyAt:String(o.ready_at||d.payout_due_date||''),paidAt:String(o.paid_at||''),verifiedAt:String(o.verified_at||'')};
+    }):[] };
 }
 
 // ── Pencairan fee referral ───────────────────────────────────────────────────
 // Seluruh fee yang siap cair diajukan sekaligus (nominal tidak dipilih user).
-// Cair sesudah verifikasi + masa refund 7 hari, minimal Rp100.000.
+// Skema bulanan: cair bulan berikutnya (mitra maks tgl 7, user biasa maks
+// tgl 14), minimal Rp100.000; saldo juga bisa dipakai membeli lisensi.
 
 export interface HasilPencairanFee {
   ok: boolean;
