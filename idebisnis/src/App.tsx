@@ -19,6 +19,7 @@ BLUEPRINTS,
 allBlueprints,
 blueprintBySlug,
 blueprintImg,
+registerCatalogEstimates,
 registerCatalogImages,
 registerDynamicBlueprints,
 PACKAGES,
@@ -26,6 +27,7 @@ SELLABLE_PACKAGES,
 applyCmsContent,
 chapterCountFor,
 chapterRationaleFor,
+estimateFor,
 chaptersFor,
 modalLabel,
 worksheetFor,
@@ -206,12 +208,12 @@ function dynamicBlueprintFromCatalog(
     desc: entry.description || entry.name,
     img: entry.imageUrl ?? blueprintPackage3d,
     imgAlt: entry.name,
-    modalMin: 0,
-    modalMax: 0,
-    margin: "—",
-    bep: "—",
-    bepLabel: "Estimasi di materi",
-    balikModal: "—",
+    modalMin: entry.estimate?.modalMin ?? 0,
+    modalMax: entry.estimate?.modalMax ?? 0,
+    margin: entry.estimate?.margin ?? "—",
+    bep: entry.estimate?.bep ?? "—",
+    bepLabel: entry.estimate?.bepLabel ?? "Estimasi di materi",
+    balikModal: entry.estimate?.balikModal ?? "—",
     tempat: place,
     waktuMulai: "—",
     appName: entry.bundleApp || "kaki5",
@@ -644,7 +646,12 @@ export function App() {
           imageUrl: entry.imageUrl,
         })),
     );
-    const signature = `${registerDynamicBlueprints(dynamic)}|${imageSignature}`;
+    const estimateSignature = registerCatalogEstimates(
+      catalogRoot.data.entries
+        .filter((entry) => entry.status === "tampil")
+        .map((entry) => ({ slug: entry.websiteSlug, estimate: entry.estimate })),
+    );
+    const signature = `${registerDynamicBlueprints(dynamic)}|${imageSignature}|${estimateSignature}`;
     if (signature !== dynamicSignatureRef.current) {
       dynamicSignatureRef.current = signature;
       setCmsRenderTick((tick) => tick + 1);
@@ -1004,7 +1011,7 @@ export function App() {
   };
 
   return (
-    <div className={`min-h-screen${compareSlugs.length > 0 ? " has-compare-tray" : ""}`}>
+    <div className={`min-h-screen${compareSlugs.length > 0 ? " has-compare-tray" : ""}${view.name === "detail" ? " has-detail-cta" : ""}`}>
       <div className="wrap">
         <div className="site-frame">
           <Header
@@ -1222,6 +1229,18 @@ export function App() {
             onClose={() => setCompareOpen(false)}
             go={go}
           />
+          {view.name !== "learn" && (
+            <AssistantAI
+              view={view}
+              account={account}
+              token={token}
+              orders={orders}
+              catalogEntries={catalogRoot.data?.entries ?? []}
+              catalogReachable={catalogRoot.data?.reachable ?? false}
+              catalogReady={catalogRoot.data !== undefined}
+              go={go}
+            />
+          )}
         </div>
       </div>
     </div>
@@ -2944,7 +2963,7 @@ function FaqPage({ go }: { go: (v: View) => void }) {
       <span className="eyebrow" style={{ marginTop: 12 }}>
         FAQ
       </span>
-      <h1 className="sec" style={{ fontSize: "clamp(24px,3.4vw,33px)" }}>
+      <h1 className="sec" style={{ fontSize: "clamp(21px,3vw,28px)" }}>
         Pertanyaan yang sering diajukan
       </h1>
       <p className="lead">
@@ -3107,7 +3126,7 @@ function Catalog({
   const filtered = catalogBlueprints.filter((b) => {
     if (q && !`${b.title} ${b.category} ${b.appName}`.toLowerCase().includes(q.toLowerCase()))
       return false;
-    if (b.modalMin > modal * 1000000) return false;
+    if (estimateFor(b).modalMin > modal * 1000000) return false;
     if (cat !== "Semua" && b.category !== cat) return false;
     if (home && b.tempat !== "Dari rumah") return false;
     return true;
@@ -3133,7 +3152,7 @@ function Catalog({
   return (
     <div className="section">
       <span className="eyebrow">Katalog blueprint</span>
-      <h1 className="sec" style={{ fontSize: "clamp(23px,3.1vw,32px)" }}>
+      <h1 className="sec" style={{ fontSize: "clamp(20px,2.7vw,27px)" }}>
         Semua blueprint ide bisnis
       </h1>
       <p className="lead">
@@ -3513,16 +3532,16 @@ function CompareModal({
     { label: "Tempat usaha", key: (b) => normKey(b.tempat), value: (b) => b.tempat },
     { label: "Waktu mulai", key: (b) => normKey(b.waktuMulai), value: (b) => b.waktuMulai },
     { label: "Modal (estimasi)", key: (b) => normKey(modalLabel(b)), value: (b) => modalLabel(b) },
-    { label: "Margin kotor (estimasi)", key: (b) => normKey(b.margin), value: (b) => b.margin },
+    { label: "Margin kotor (estimasi)", key: (b) => normKey(estimateFor(b).margin), value: (b) => estimateFor(b).margin },
     {
       label: "BEP / target sehat (estimasi)",
-      key: (b) => normKey(b.bep.replace("±", "")),
-      value: (b) => `${b.bep.replace("±", "")} · ${b.bepLabel}`,
+      key: (b) => normKey(estimateFor(b).bep.replace("±", "")),
+      value: (b) => `${estimateFor(b).bep.replace("±", "")} · ${estimateFor(b).bepLabel}`,
     },
     {
       label: "Balik modal (estimasi)",
-      key: (b) => normKey(b.balikModal),
-      value: (b) => b.balikModal,
+      key: (b) => normKey(estimateFor(b).balikModal),
+      value: (b) => estimateFor(b).balikModal,
     },
     {
       label: "Bab materi",
@@ -3908,7 +3927,7 @@ function Detail({
               {selectedPackageLabel(pkg, b)}
             </span>
           </div>
-          <h1 className="big" style={{ fontSize: "clamp(25px,3.4vw,37px)" }}>
+          <h1 className="big" style={{ fontSize: "clamp(22px,3vw,31px)" }}>
             {b.title}
           </h1>
           <p className="lead">
@@ -3920,15 +3939,15 @@ function Detail({
               <span>Modal awal (estimasi)</span>
             </div>
             <div className="stat">
-              <b>{b.margin}</b>
+              <b>{estimateFor(b).margin}</b>
               <span>Margin kotor (estimasi)</span>
             </div>
             <div className="stat">
-              <b>{b.bep.replace("±", "")}</b>
-              <span>{b.bepLabel} (estimasi)</span>
+              <b>{estimateFor(b).bep.replace("±", "")}</b>
+              <span>{estimateFor(b).bepLabel} (estimasi)</span>
             </div>
             <div className="stat">
-              <b>{b.balikModal}</b>
+              <b>{estimateFor(b).balikModal}</b>
               <span>Balik modal (estimasi)</span>
             </div>
           </div>
@@ -4158,13 +4177,13 @@ function Detail({
             /* Bab gratis (1–2) materinya selalu terbuka dibaca; gerbang
                berurutan hanya mengunci step checklist-nya dan bab
                berbayar berikutnya. */
-            const open = i < 2 || (active && prerequisite === undefined);
+            const open = i < 2 || active;
             const status: { kind: ChapterStatusKind; label: string } =
               i < 2 && !active
                 ? { kind: "preview", label: "Preview gratis" }
                 : gate.chapterFull[i]
                   ? { kind: "done", label: "Checklist penuh" }
-                  : prerequisite !== undefined && i >= 2
+                  : prerequisite !== undefined && i >= 2 && !active
                     ? {
                         kind: "locked",
                         label: `Terkunci · selesaikan Bab ${prerequisite + 1}`,
@@ -4378,13 +4397,13 @@ function Learn({
      checklist bab-bab sebelumnya penuh + sudah beli. */
   const entitled = chapter < 2 || active;
   const prerequisite = gate.prerequisiteFor(chapter);
-  const unlocked = chapter < 2 || (active && prerequisite === undefined);
+  const unlocked = chapter < 2 || active;
   const checklistLocked = prerequisite !== undefined;
   const curVerified = gate.verifiedCounts[chapter] ?? 0;
   const curFull = chapterDone(chapter);
   /* Lanjut ke bab gratis berikutnya selalu bisa (materinya terbuka);
      ke bab berbayar hanya sesudah checklist bab ini penuh. */
-  const nextChapterOpen = chapter + 1 < 2 || curFull;
+  const nextChapterOpen = chapter + 1 < 2 || active || curFull;
   const rec = BLUEPRINTS.find((x) => x.slug !== b.slug && x.appName === b.appName) ??
     BLUEPRINTS.find((x) => x.slug !== b.slug);
 
@@ -4627,8 +4646,7 @@ function Learn({
           {chapters.map((c, i) => {
             /* Bab gratis tidak pernah terkunci materinya; hanya bab
                berbayar yang terkunci gerbang berurutan / belum beli. */
-            const locked =
-              i >= 2 && (gate.prerequisiteFor(i) !== undefined || !active);
+            const locked = i >= 2 && !active;
             return (
               <button
                 key={c.title}
@@ -4742,9 +4760,9 @@ function Learn({
                       </>
                     ) : (
                       <>
-                        Bab berbayar berikutnya terkunci sampai semua
-                        checklist bab ini penuh terverifikasi ({curVerified}/
-                        {cur.checklist.length}).
+                        {active
+                          ? "Semua materi bab sudah terbuka karena pembayaranmu terverifikasi; checklist-nya saja yang tetap berurutan."
+                          : `Bab berbayar berikutnya terkunci sampai pembayaran terverifikasi dan semua checklist bab ini penuh (${curVerified}/${cur.checklist.length}).`}
                       </>
                     )}{" "}
                     Klik satu item untuk membuka detailnya dalam modal wizard
@@ -4878,7 +4896,7 @@ function Learn({
                 b={b}
                 entries={draft}
                 onJumpChapter={(target) => {
-                  if (target >= 2 && gate.prerequisiteFor(target) !== undefined) return;
+                  if (target >= 2 && !active && gate.prerequisiteFor(target) !== undefined) return;
                   setChapter(target);
                 }}
               />
@@ -5339,19 +5357,20 @@ function Learn({
 }
 
 /* Mentor Kasol halaman belajar Ide Bisnis (konsep visual +
-   arsitektur final pemilik 2026-12-12): persona asisten nempel di
-   aplikasi ini dengan konteks blueprint/bab/worksheet/SOP,
-   sedangkan otaknya satu di Pengaturan Control global (provider
-   Gemini/NVIDIA, API key, model, gateway, kuota) yang dibaca
-   server lewat gateway AI bersama. Tombol melayang beravatar 3D
-   khas Kasol di halaman
-   belajar, panel bottom-sheet di HP (di atas bottom nav, tidak
-   menutupnya) dan panel kanan di desktop. Kepala panel menampilkan
-   konteks bab aktif, worksheet terkait, dan sisa kuota per Akun
-   Kasol; pertanyaan cepat mengikuti bab; jawaban AI berangkat dari
-   isi bab/blueprint aktif lewat aksi server mentorAsk (gateway AI
-   Control di produksi, model runtime di preview ini, bukan jawaban
-   statis). Tombol aksi di
+   arsitektur final pemilik 2026-12-12, aktif semua halaman
+   2026-12-13): persona asisten nempel di aplikasi ini dengan
+   konteks blueprint/bab/worksheet/SOP, sedangkan otaknya satu
+   di Pengaturan Control global yang dibaca server lewat gateway
+   AI bersama (nama provider/model tidak ditampilkan ke
+   pengguna). Di luar halaman belajar persona yang sama berperan
+   Asisten Ide Bisnis (AssistantAI di bawah). Tombol melayang
+   beravatar 3D khas Kasol, panel bottom-sheet di HP (di atas
+   bottom nav, tidak menutupnya) dan panel kanan di desktop.
+   Kepala panel padat: chip bab + sisa kuota sebaris, chip
+   worksheet di bawahnya; pertanyaan cepat mengikuti bab;
+   jawaban AI berangkat dari isi bab/blueprint aktif lewat aksi
+   server mentorAsk (gateway AI Control, bukan jawaban statis).
+   Tombol aksi di
    bawah jawaban benar-benar bekerja: Masukkan ke worksheet
    menerapkan saran terpilih lewat saveWorksheet yang sama dengan
    wizard checklist, Buatkan SOP menyusun draf dokumen yang bisa
@@ -5554,6 +5573,7 @@ function MentorAI({
         [key]: [...(prev[key] ?? []), msg],
       }));
       queryClient.invalidateQueries({ queryKey: ["mentor-status"] });
+      queryClient.invalidateQueries({ queryKey: ["assistant-status"] });
     },
     onError: (err, payload) => {
       setError(
@@ -5563,6 +5583,7 @@ function MentorAI({
       );
       setFailedPayload(payload);
       queryClient.invalidateQueries({ queryKey: ["mentor-status"] });
+      queryClient.invalidateQueries({ queryKey: ["assistant-status"] });
     },
   });
 
@@ -5809,14 +5830,14 @@ function MentorAI({
         aria-label={
           open
             ? "Tutup Mentor Kasol"
-            : `Buka Mentor Kasol${status.data && status.data.provider !== "gateway" ? " (segera hadir)" : ""} — tanya soal Bab ${chapter + 1} ${cur.title}`
+            : `Buka Mentor Kasol${status.data?.access === "inactive" ? " (segera hadir)" : ""} — tanya soal Bab ${chapter + 1} ${cur.title}`
         }
         onClick={() => (open ? closePanel() : openPanel())}
       >
         <img src={mentorAvatar} alt="" draggable={false} />
         <span className="mentor-fab-label">
           Mentor Kasol
-          {status.data && status.data.provider !== "gateway" && (
+          {status.data?.access === "inactive" && (
             <small className="mentor-fab-soon">Segera hadir</small>
           )}
         </span>
@@ -5850,15 +5871,11 @@ function MentorAI({
               <span>
                 {status.isPending
                   ? "Memeriksa status Mentor…"
-                  : status.data?.access === "login"
-                    ? status.data?.provider === "gateway"
+                  : status.data?.access === "inactive"
+                    ? "Segera hadir · belum diaktifkan"
+                    : status.data?.access === "login"
                       ? "Aktif · masuk untuk memakai Mentor"
-                      : "Masuk untuk memakai Mentor"
-                    : status.data?.provider === "gateway"
-                      ? "Aktif · siap menemani belajarmu"
-                      : status.data?.enabled
-                        ? "Segera hadir · kamu bisa mencobanya lebih dulu"
-                        : "Segera hadir · belum diaktifkan"}
+                      : "Aktif · siap menemani belajarmu"}
               </span>
             </div>
             <button
@@ -5871,37 +5888,36 @@ function MentorAI({
               ×
             </button>
           </div>
+          {/* Kepala panel padat (keputusan pemilik 2026-12-13):
+              chip bab + sisa kuota sebaris, chip worksheet di
+              bawahnya. Nama provider/model tidak ditampilkan ke
+              pengguna. */}
           <div className="mentor-context" aria-label="Konteks Mentor Kasol">
-            <span className="mentor-chip mentor-chip-bab">
-              Bab {chapter + 1} · {cur.title}
-            </span>
-            <span className="mentor-chip">
+            <div className="mentor-context-row">
+              <span className="mentor-chip mentor-chip-bab">
+                Bab {chapter + 1} · {cur.title}
+              </span>
+              <span
+                className={`mentor-chip mentor-chip-quota${
+                  quota && quota.remaining <= Math.max(2, quota.total * 0.2)
+                    ? " mentor-chip-warn"
+                    : ""
+                }`}
+              >
+                {quota && account
+                  ? `Sisa kuota ${quota.remaining}/${quota.total}${
+                      quota.remaining <= Math.max(2, quota.total * 0.2)
+                        ? " · mendekati limit"
+                        : ""
+                    }`
+                  : "Kuota nempel Akun Kasol"}
+              </span>
+            </div>
+            <span className="mentor-chip mentor-chip-sub">
               {worksheetFields.length > 0
                 ? `Worksheet bab ini · ${filledRequired}/${requiredFields.length} kolom inti terisi`
                 : `Checklist bab ini · ${cur.checklist.length} langkah`}
             </span>
-            <span
-              className={`mentor-chip mentor-chip-quota${
-                quota && quota.remaining <= Math.max(2, quota.total * 0.2)
-                  ? " mentor-chip-warn"
-                  : ""
-              }`}
-            >
-              {quota && account
-                ? `Sisa kuota ${quota.remaining}/${quota.total}${
-                    quota.remaining <= Math.max(2, quota.total * 0.2)
-                      ? " · mendekati limit"
-                      : ""
-                  }`
-                : "Kuota nempel Akun Kasol"}
-            </span>
-            {status.data?.provider === "gateway" && status.data.aiProvider && (
-              <span className="mentor-chip">
-                Otak AI: {status.data.aiProvider}
-                {status.data.aiModel ? ` · ${status.data.aiModel}` : ""}
-                {status.data.aiTrial ? " · provider trial" : ""}
-              </span>
-            )}
           </div>
           <div className="mentor-scroll" ref={scrollRef}>
             {status.isPending ? (
@@ -5976,12 +5992,6 @@ function MentorAI({
                   {b.title}. Tanya apa saja soal bab ini, atau ketuk
                   pertanyaan cepat di bawah.
                 </p>
-                {status.data?.provider !== "gateway" && (
-                  <p className="mentor-empty-sub">
-                    Mentor Kasol resmi <b>segera hadir</b> untuk semua
-                    pembeli — di sini kamu sudah bisa mencobanya lebih dulu.
-                  </p>
-                )}
                 <p className="mentor-empty-sub">
                   Tiap pertanyaan memakai 1 kuota
                   {quota ? ` (sisa ${quota.remaining} dari ${quota.total})` : ""}.
@@ -6447,6 +6457,728 @@ function MentorAI({
           </form>
           <p className="mentor-privacy">
             Pertanyaan + konteks bab &amp; worksheet dikirim ke layanan AI
+            untuk dijawab. Jangan tulis PIN atau data sensitif.
+            {input.length > 600 &&
+              ` ${input.length}/${FIELDS.mentorAsk.question.maxLength} huruf.`}
+          </p>
+        </section>
+      )}
+    </>
+  );
+}
+
+/* Asisten Ide Bisnis di semua halaman selain belajar (keputusan
+   pemilik 2026-12-13): tombol melayang + panel yang sama dengan
+   Mentor Kasol, berperan "Asisten Ide Bisnis" dengan konteks
+   halaman yang sedang dibuka + katalog/harga/paket/estimasi
+   blueprint dari data katalog Control yang sudah dimuat app
+   (harga tidak hardcode). Di halaman belajar perannya Mentor
+   Kasol (MentorAI di atas, konteks bab + worksheet). Konteks
+   asisten umum hanya metadata publik — judul, kategori, harga
+   paket, estimasi, jumlah bab — isi bab berbayar tidak pernah
+   ikut terkirim. Wajib masuk Akun Kasol untuk bertanya karena
+   kuotanya nempel akun dan jatahnya sama dengan Mentor
+   (api.assistantStatus/assistantAsk lewat ai-gateway yang sama);
+   belum masuk tampil ajakan masuk, bukan label segera hadir. */
+interface AssistantPageContext {
+  pageLabel: string;
+  chip: string;
+  subChip: string;
+  greeting: string;
+  quickQuestions: string[];
+  lines: string[];
+}
+
+function assistantPageContext(args: {
+  view: View;
+  account: Account | null;
+  orders: Order[];
+  catalogEntries: CatalogEntry[];
+  catalogReachable: boolean;
+  catalogReady: boolean;
+}): AssistantPageContext {
+  const { view, account, orders } = args;
+  const entryFor = (slug: string) =>
+    args.catalogEntries.find(
+      (entry) => entry.websiteSlug === slug && entry.status === "tampil",
+    ) ?? null;
+  const priceLine = (b: Blueprint): string => {
+    const entry = entryFor(b.slug);
+    return PACKAGES.map((pkg) => {
+      const price = entry?.packages[pkg.id].price ?? null;
+      return `${pkg.name}: ${price !== null ? rupiah(price) : "harga belum tampil"}`;
+    }).join("; ");
+  };
+  const blueprintLine = (b: Blueprint): string => {
+    const estimate = estimateFor(b);
+    const modal = modalLabel(b);
+    const chapters = entryFor(b.slug)?.chapterCount ?? chapterCountFor(b);
+    return [
+      `${b.title} | kategori ${b.category} | tempat ${b.tempat} | ${chapters} bab`,
+      modal === "—" ? "estimasi modal belum tampil" : `estimasi modal ${modal}`,
+      estimate.margin === "—"
+        ? "margin belum tampil"
+        : `margin kotor ${estimate.margin}`,
+      `${estimate.bepLabel} ${estimate.bep}`,
+      `balik modal ${estimate.balikModal}`,
+      `paket: ${priceLine(b)}`,
+    ].join(" | ");
+  };
+  const catalogLines = !args.catalogReady
+    ? [
+        "Harga katalog sedang dimuat; jangan menyebut angka harga paket, arahkan pengguna melihat halaman detail blueprint.",
+      ]
+    : args.catalogReachable
+      ? allBlueprints().map(blueprintLine)
+      : [
+          "Harga katalog belum bisa dimuat saat ini; jangan menyebut angka harga paket, arahkan pengguna melihat halaman detail blueprint.",
+        ];
+  const generalLines = [
+    "Preview gratis: Bab 1-2 tiap blueprint bisa dibaca sebelum membayar, plus satu dokumen pertama tiap blueprint sebagai contoh Template SOP. Sesudah pembayaran terverifikasi semua materi bab terbuka dibaca; checklist dan worksheet dikerjakan berurutan.",
+    "Beda paket: Blueprint Saja = materi bab + checklist + worksheet di web. Blueprint + Aplikasi = ditambah aplikasi Kasol pendukung usahanya. Blueprint + Aplikasi + Template SOP = ditambah perpustakaan dokumen SOP khusus blueprint itu, termasuk edit dokumennya.",
+    "Cara beli: pilih blueprint dan paket, checkout dengan Akun Kasol, bayar manual QRIS/transfer ke tujuan yang tampil di halaman checkout, lalu upload bukti bayar di Blueprint Saya. Admin memverifikasi manual; status pesanan dipantau di Blueprint Saya dan akses terbuka sesudah terverifikasi.",
+    "Kode promo dan kode referral dimasukkan saat checkout; kode referral memberi diskon 5% pembelian pertama sesudah kodenya dicek.",
+    "Angka modal/margin/BEP/balik modal adalah estimasi awal, bukan janji hasil. Kalkulator Untung gratis bisa dipakai menghitung dengan angka daerah pengguna.",
+    "Kuota Asisten dan Mentor Kasol satu jatah yang sama nempel Akun Kasol; tiap pertanyaan memakai 1 kuota.",
+  ];
+  const firstName = account ? `, ${account.name.split(/\s+/)[0]}` : "";
+  const base = (
+    pageLabel: string,
+    chip: string,
+    subChip: string,
+    greeting: string,
+    quickQuestions: string[],
+    pageLines: string[],
+  ): AssistantPageContext => ({
+    pageLabel,
+    chip,
+    subChip,
+    greeting,
+    quickQuestions,
+    lines: [...pageLines, ...generalLines, "Katalog blueprint:", ...catalogLines],
+  });
+
+  switch (view.name) {
+    case "catalog":
+      return base(
+        "Katalog Ide",
+        "Katalog Ide",
+        `${allBlueprints().length} blueprint · bandingkan maks 3`,
+        `Halo${firstName}! Aku Asisten Ide Bisnis. Lagi lihat katalog — tanya blueprint mana yang cocok dengan modal dan tempatmu, atau ketuk pertanyaan cepat di bawah.`,
+        [
+          "Modal saya terbatas, blueprint mana yang paling cocok mulai dari rumah?",
+          "Blueprint mana yang estimasi modalnya paling kecil?",
+          "Apa beda paket Blueprint Saja, +Aplikasi, dan +Template?",
+          "Bisa lihat isinya dulu sebelum membeli?",
+        ],
+        ["Pengguna sedang di halaman Katalog Ide, memilih blueprint."],
+      );
+    case "detail": {
+      const b = bySlug(view.slug);
+      const chapters = entryFor(b.slug)?.chapterCount ?? chapterCountFor(b);
+      return base(
+        `Detail ${b.title}`,
+        b.title,
+        `${b.category} · ${chapters} bab · modal ${modalLabel(b)}`,
+        `Halo${firstName}! Kamu lagi lihat ${b.title}. Tanya soal kecocokan, estimasi, atau beda paketnya — atau ketuk pertanyaan cepat di bawah.`,
+        [
+          `${b.title} cocok untuk pemula yang belum pernah usaha?`,
+          `Apa beda tiga paket ${b.title} dan mana yang sebaiknya kuambil?`,
+          "Maksud estimasi modal, BEP, dan balik modal blueprint ini apa?",
+          "Isi Template SOP blueprint ini apa saja?",
+        ],
+        [
+          `Pengguna sedang di halaman detail blueprint ${b.title}.`,
+          `Blueprint yang sedang dibuka: ${blueprintLine(b)}`,
+          `Dokumen Template SOP blueprint ini: ${templateCountFor(b.slug)} dokumen; dokumen pertama terbuka sebagai contoh, set lengkap + edit dokumen termasuk paket +Template terverifikasi.`,
+        ],
+      );
+    }
+    case "templates": {
+      const b = bySlug(view.slug);
+      return base(
+        `Template SOP ${b.title}`,
+        `Template SOP · ${b.title}`,
+        `${templateCountFor(b.slug)} dokumen · contoh pertama terbuka`,
+        `Halo${firstName}! Kamu lagi lihat Template SOP ${b.title}. Tanya isi dokumennya atau paket yang membukanya — atau ketuk pertanyaan cepat di bawah.`,
+        [
+          "Dokumen Template SOP ini isinya apa saja?",
+          "Paket apa yang membuka semua dokumen Template SOP?",
+          "Dokumennya bisa kuedit dan kuunduh PDF?",
+          "Apa beda paket +Template dengan paket di bawahnya?",
+        ],
+        [
+          `Pengguna sedang di perpustakaan Template SOP blueprint ${b.title} (${templateCountFor(b.slug)} dokumen).`,
+          `Blueprint yang sedang dibuka: ${blueprintLine(b)}`,
+          "Dokumen pertama tiap blueprint terbuka sebagai contoh untuk dibaca, dipersonalisasi, disalin, dan diunduh; set lengkap dan edit isi dokumen terbuka sesudah pesanan paket +Template terverifikasi.",
+        ],
+      );
+    }
+    case "checkout": {
+      const b = bySlug(view.slug);
+      return base(
+        `Checkout ${b.title}`,
+        `Checkout · ${b.title}`,
+        `Paket ${packageName(view.pkg)}`,
+        `Halo${firstName}! Kamu lagi checkout ${b.title} paket ${packageName(view.pkg)}. Tanya cara bayar atau langkah sesudahnya — atau ketuk pertanyaan cepat di bawah.`,
+        [
+          "Cara bayarnya bagaimana, QRIS atau transfer?",
+          "Bukti bayar diupload di mana dan formatnya apa?",
+          "Kode promo atau kode referral dipakai di mana?",
+          "Sesudah bayar, kapan akses blueprint saya terbuka?",
+        ],
+        [
+          `Pengguna sedang checkout blueprint ${b.title} paket ${packageName(view.pkg)}.`,
+          `Blueprint yang sedang dibuka: ${blueprintLine(b)}`,
+          "Tujuan pembayaran (QRIS/rekening) hanya tampil di halaman checkout ini; jangan menyebut nomor atau tujuan pembayaran apa pun, arahkan pengguna membaca yang tampil di halaman.",
+        ],
+      );
+    }
+    case "mine": {
+      const orderLines = !account
+        ? ["Pengguna belum masuk Akun Kasol."]
+        : orders.length === 0
+          ? ["Pengguna sudah masuk dan belum punya pesanan tercatat."]
+          : [
+              `Pesanan pengguna ini: ${orders
+                .map(
+                  (order) =>
+                    `${blueprintBySlug(order.blueprintSlug)?.title ?? "blueprint"} paket ${packageName(order.package)} status ${statusLabel(order.status)}`,
+                )
+                .join("; ")}.`,
+            ];
+      return base(
+        "Blueprint Saya",
+        "Blueprint Saya",
+        account
+          ? orders.length > 0
+            ? `${orders.length} pesanan tercatat`
+            : "Belum ada pesanan"
+          : "Masuk Akun Kasol untuk melihat milikmu",
+        `Halo${firstName}! Ini halaman Blueprint Saya. Tanya soal pesanan, bukti bayar, atau lanjut belajar — atau ketuk pertanyaan cepat di bawah.`,
+        [
+          "Status pesanan saya bagaimana dan aksesnya kapan terbuka?",
+          "Bukti bayar saya upload di mana?",
+          "Sesudah terverifikasi, saya mulai belajar dari mana?",
+          "Kode referral saya lihat dan bagikan dari mana?",
+        ],
+        ["Pengguna sedang di halaman Blueprint Saya.", ...orderLines],
+      );
+    }
+    case "faq":
+      return base(
+        "FAQ",
+        "FAQ Ide Bisnis",
+        "Paket · bayar · refund · belajar",
+        `Halo${firstName}! Lagi baca FAQ — tanya apa saja soal paket, pembayaran, refund, atau belajar, atau ketuk pertanyaan cepat di bawah.`,
+        [
+          "Kalau ternyata tidak cocok, bisa refund?",
+          "Saya gaptek dan belum pernah usaha, bisa ikut?",
+          "Saya lupa PIN Akun Kasol, bagaimana?",
+          "Kuota Asisten dan Mentor itu bagaimana hitungannya?",
+        ],
+        ["Pengguna sedang di halaman FAQ Ide Bisnis."],
+      );
+    case "legal": {
+      const label =
+        LEGAL_PAGES.find((item) => item.id === view.page)?.label ?? "Legal";
+      return base(
+        label,
+        label,
+        "Ringkasan bahasa sederhana, isi resmi di halaman ini",
+        `Halo${firstName}! Kamu lagi baca ${label}. Aku bisa bantu merangkumnya dengan bahasa sederhana — isi resminya tetap yang tertulis di halaman ini.`,
+        [
+          `Rangkum halaman ${label} ini dengan bahasa sederhana`,
+          "Dalam keadaan apa refund bisa diajukan?",
+          "Data saya dipakai untuk apa saja?",
+          "Kalau mau bertanya ke admin, lewat mana?",
+        ],
+        [
+          `Pengguna sedang membaca halaman legal ${label}; jawabanmu ringkasan bahasa sederhana, bukan pengganti isi resmi halaman itu.`,
+          "Refund produk digital sesudah akses terbuka pada dasarnya tidak dapat dikembalikan; keadaan seperti pembayaran dobel, akses gagal dibuka, atau kesalahan penagihan dapat diajukan lewat WhatsApp admin dan ditinjau per kasus.",
+          "Data pribadi tidak dijual; pertanyaan ke Asisten/Mentor beserta konteksnya dipakai untuk menjawab, isi tanya-jawab tidak disimpan sebagai riwayat, yang dicatat hanya hitungan kuota.",
+        ],
+      );
+    }
+    case "home":
+    default:
+      return base(
+        "Beranda Ide Bisnis",
+        "Beranda Ide Bisnis",
+        "Katalog blueprint · preview gratis Bab 1–2",
+        `Halo${firstName}! Aku Asisten Ide Bisnis. Tanya blueprint mana yang cocok untukmu, beda paketnya, atau cara belinya — atau ketuk pertanyaan cepat di bawah.`,
+        [
+          "Saya baru mau mulai usaha dari rumah, blueprint mana yang cocok?",
+          "Apa beda paket Blueprint Saja, +Aplikasi, dan +Template?",
+          "Cara beli dan bayarnya bagaimana?",
+          "Preview gratisnya bisa lihat apa saja?",
+        ],
+        ["Pengguna sedang di Beranda Ide Bisnis."],
+      );
+  }
+}
+
+function AssistantAI({
+  view,
+  account,
+  token,
+  orders,
+  catalogEntries,
+  catalogReachable,
+  catalogReady,
+  go,
+}: {
+  view: View;
+  account: Account | null;
+  token: string;
+  orders: Order[];
+  catalogEntries: CatalogEntry[];
+  catalogReachable: boolean;
+  catalogReady: boolean;
+  go: (v: View) => void;
+}) {
+  const queryClient = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [input, setInput] = useState("");
+  const [messagesByPage, setMessagesByPage] = useState<
+    Record<string, MentorMsg[]>
+  >({});
+  const [error, setError] = useState("");
+  const [failedQuestion, setFailedQuestion] = useState("");
+  const [quotaOverride, setQuotaOverride] = useState<{
+    total: number;
+    used: number;
+    remaining: number;
+    at: number;
+    token: string;
+  } | null>(null);
+  const idRef = useRef(0);
+  const fabRef = useRef<HTMLButtonElement | null>(null);
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
+  const closeRef = useRef<HTMLButtonElement | null>(null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+
+  const context = assistantPageContext({
+    view,
+    account,
+    orders,
+    catalogEntries,
+    catalogReachable,
+    catalogReady,
+  });
+  const pageKey = `${view.name}-${"slug" in view ? view.slug : ""}`;
+  const messages = messagesByPage[pageKey] ?? [];
+
+  const status = useQuery({
+    queryKey: ["assistant-status", token],
+    queryFn: () => api.assistantStatus({ sessionToken: token }),
+    staleTime: 30_000,
+  });
+  const quota =
+    quotaOverride &&
+    quotaOverride.token === token &&
+    quotaOverride.at >= status.dataUpdatedAt
+      ? quotaOverride
+      : (status.data?.quota ?? null);
+  const access = status.data?.access;
+  const canAsk = access === "ok";
+
+  useEffect(() => {
+    setError("");
+    setFailedQuestion("");
+    setQuotaOverride(null);
+  }, [token]);
+
+  const ask = useMutation({
+    mutationFn: async (vars: { question: string; pageKey: string }) =>
+      api.assistantAsk({
+        sessionToken: token,
+        question: vars.question,
+        context: { pageLabel: context.pageLabel, lines: context.lines },
+        history: (messagesByPage[vars.pageKey] ?? [])
+          .slice(-4)
+          .map((msg) => ({ role: msg.role, text: msg.text.slice(0, 1200) })),
+      }),
+    onSuccess: (data, vars) => {
+      setError("");
+      setFailedQuestion("");
+      setQuotaOverride({ ...data.quota, at: Date.now(), token });
+      idRef.current += 1;
+      const msg: MentorMsg = {
+        id: idRef.current,
+        role: "mentor",
+        text: data.answer,
+        nextStep: data.nextStep,
+        followUps: data.followUps,
+      };
+      setMessagesByPage((prev) => ({
+        ...prev,
+        [vars.pageKey]: [...(prev[vars.pageKey] ?? []), msg],
+      }));
+      queryClient.invalidateQueries({ queryKey: ["assistant-status"] });
+      queryClient.invalidateQueries({ queryKey: ["mentor-status"] });
+    },
+    onError: (err, vars) => {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Asisten Ide Bisnis lagi nggak bisa menjawab. Coba lagi sebentar ya.",
+      );
+      setFailedQuestion(vars.question);
+      queryClient.invalidateQueries({ queryKey: ["assistant-status"] });
+      queryClient.invalidateQueries({ queryKey: ["mentor-status"] });
+    },
+  });
+
+  const send = (question: string) => {
+    const trimmed = question.trim();
+    if (!trimmed || !canAsk || ask.isPending) return;
+    idRef.current += 1;
+    const userMsg: MentorMsg = { id: idRef.current, role: "user", text: trimmed };
+    setMessagesByPage((prev) => ({
+      ...prev,
+      [pageKey]: [...(prev[pageKey] ?? []), userMsg],
+    }));
+    setError("");
+    setFailedQuestion("");
+    ask.mutate({ question: trimmed, pageKey });
+  };
+
+  const lastAssistantId = [...messages]
+    .reverse()
+    .find((msg) => msg.role === "mentor")?.id;
+  const closePanel = () => {
+    setOpen(false);
+    window.requestAnimationFrame(() => fabRef.current?.focus());
+  };
+
+  useEffect(() => {
+    if (!open) return;
+    const target = canAsk ? inputRef.current : closeRef.current;
+    window.requestAnimationFrame(() => target?.focus());
+    // Fokus hanya saat panel dibuka, bukan tiap status berubah.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (el && open && (messages.length > 0 || ask.isPending)) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [messages.length, ask.isPending, open, pageKey]);
+
+  return (
+    <>
+      <button
+        ref={fabRef}
+        type="button"
+        className="mentor-fab"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-label={
+          open
+            ? "Tutup Asisten Ide Bisnis"
+            : `Buka Asisten Ide Bisnis${access === "inactive" ? " (segera hadir)" : ""} — tanya soal ${context.pageLabel}`
+        }
+        onClick={() => (open ? closePanel() : setOpen(true))}
+      >
+        <img src={mentorAvatar} alt="" draggable={false} />
+        <span className="mentor-fab-label">
+          Asisten Ide Bisnis
+          {access === "inactive" && (
+            <small className="mentor-fab-soon">Segera hadir</small>
+          )}
+        </span>
+        {quota && account && (
+          <span
+            className="mentor-fab-quota"
+            aria-label={`Sisa kuota ${quota.remaining} dari ${quota.total}`}
+          >
+            {quota.remaining}
+          </span>
+        )}
+      </button>
+      {open && (
+        <section
+          className="mentor-panel"
+          role="dialog"
+          aria-label={`Asisten Ide Bisnis — ${context.pageLabel}`}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") closePanel();
+          }}
+        >
+          <div className="mentor-head">
+            <img
+              className="mentor-head-avatar"
+              src={mentorAvatar}
+              alt="Avatar Asisten Ide Bisnis"
+              draggable={false}
+            />
+            <div className="mentor-head-main">
+              <b>Asisten Ide Bisnis</b>
+              <span>
+                {status.isPending
+                  ? "Memeriksa status Asisten…"
+                  : access === "inactive"
+                    ? "Segera hadir · belum diaktifkan"
+                    : access === "login"
+                      ? "Aktif · masuk untuk bertanya"
+                      : "Aktif · siap bantu pilih blueprint"}
+              </span>
+            </div>
+            <button
+              ref={closeRef}
+              type="button"
+              className="mentor-close"
+              aria-label="Tutup Asisten Ide Bisnis"
+              onClick={closePanel}
+            >
+              ×
+            </button>
+          </div>
+          {/* Kepala panel padat: chip konteks halaman + sisa kuota
+              sebaris, chip keterangan halaman di bawahnya. */}
+          <div className="mentor-context" aria-label="Konteks Asisten Ide Bisnis">
+            <div className="mentor-context-row">
+              <span className="mentor-chip mentor-chip-bab">{context.chip}</span>
+              <span
+                className={`mentor-chip mentor-chip-quota${
+                  quota && quota.remaining <= Math.max(2, quota.total * 0.2)
+                    ? " mentor-chip-warn"
+                    : ""
+                }`}
+              >
+                {quota && account
+                  ? `Sisa kuota ${quota.remaining}/${quota.total}${
+                      quota.remaining <= Math.max(2, quota.total * 0.2)
+                        ? " · mendekati limit"
+                        : ""
+                    }`
+                  : "Kuota nempel Akun Kasol"}
+              </span>
+            </div>
+            <span className="mentor-chip mentor-chip-sub">{context.subChip}</span>
+          </div>
+          <div className="mentor-scroll" ref={scrollRef}>
+            {status.isPending ? (
+              <p className="mentor-note" role="status">
+                Memeriksa status Asisten dan kuotamu…
+              </p>
+            ) : status.error ? (
+              <div className="mentor-gate" role="alert">
+                <b>Asisten lagi belum bisa dibuka</b>
+                <p>Coba lagi sebentar ya — halaman ini tetap bisa kamu pakai.</p>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => status.refetch()}
+                >
+                  Coba lagi
+                </button>
+              </div>
+            ) : access !== "ok" ? (
+              <div className="mentor-gate">
+                <b>
+                  {access === "inactive"
+                    ? "Asisten Ide Bisnis — Segera hadir"
+                    : access === "login"
+                      ? "Masuk dulu ya"
+                      : "Kuota Asisten habis"}
+                </b>
+                <p>{status.data?.message}</p>
+                {access === "login" && (
+                  <div className="mentor-gate-actions">
+                    <button
+                      type="button"
+                      className="btn btn-lime btn-sm"
+                      onClick={() => {
+                        setOpen(false);
+                        go({ name: "mine" });
+                      }}
+                    >
+                      Masuk · Akun Kasol
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : messages.length === 0 ? (
+              <div className="mentor-empty">
+                <p>{context.greeting}</p>
+                <p className="mentor-empty-sub">
+                  Tiap pertanyaan memakai 1 kuota
+                  {quota ? ` (sisa ${quota.remaining} dari ${quota.total})` : ""},
+                  jatah yang sama dengan Mentor Kasol di halaman belajar.
+                </p>
+              </div>
+            ) : null}
+
+            {messages.length === 0 && canAsk && (
+              <div
+                className="mentor-quick"
+                role="group"
+                aria-label={`Pertanyaan cepat ${context.pageLabel}`}
+              >
+                {context.quickQuestions.map((quick) => (
+                  <button
+                    key={quick}
+                    type="button"
+                    className="mentor-quick-btn"
+                    disabled={!canAsk || ask.isPending}
+                    onClick={() => send(quick)}
+                  >
+                    {quick}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <div
+              className="mentor-messages"
+              role="log"
+              aria-live="polite"
+              aria-label="Percakapan dengan Asisten Ide Bisnis"
+            >
+              {messages.map((msg) =>
+                msg.role === "user" ? (
+                  <div key={msg.id} className="mentor-msg user">
+                    <p>{msg.text}</p>
+                  </div>
+                ) : (
+                  <div key={msg.id} className="mentor-msg mentor">
+                    <MentorText text={msg.text} />
+                    {msg.nextStep && (
+                      <p className="mentor-next">
+                        <b>Langkah berikutnya:</b> {msg.nextStep}
+                      </p>
+                    )}
+                    {msg.id === lastAssistantId && (
+                      <>
+                        <div
+                          className="mentor-actions"
+                          role="group"
+                          aria-label="Aksi dari jawaban Asisten"
+                        >
+                          <button
+                            type="button"
+                            className="mentor-action-btn"
+                            disabled={!canAsk || ask.isPending}
+                            onClick={() =>
+                              send(
+                                "Jelaskan jawaban terakhirmu lebih sederhana dengan bahasa sehari-hari.",
+                              )
+                            }
+                          >
+                            Jelaskan lebih sederhana
+                            <small>1 kuota</small>
+                          </button>
+                        </div>
+                        {msg.followUps && msg.followUps.length > 0 && (
+                          <div
+                            className="mentor-quick mentor-followups"
+                            role="group"
+                            aria-label="Pertanyaan lanjutan dari Asisten"
+                          >
+                            {msg.followUps.map((followUp) => (
+                              <button
+                                key={followUp}
+                                type="button"
+                                className="mentor-quick-btn"
+                                disabled={!canAsk || ask.isPending}
+                                onClick={() => send(followUp)}
+                              >
+                                {followUp}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </div>
+                ),
+              )}
+              {ask.isPending && (
+                <div className="mentor-msg mentor mentor-thinking" role="status">
+                  <span>Asisten lagi mikir</span>
+                  <span className="mentor-dots" aria-hidden="true">
+                    <i />
+                    <i />
+                    <i />
+                  </span>
+                </div>
+              )}
+            </div>
+            {error && (
+              <div className="mentor-error" role="alert">
+                <p>{error}</p>
+                {failedQuestion && (
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    disabled={ask.isPending}
+                    onClick={() => {
+                      const question = failedQuestion;
+                      setError("");
+                      setFailedQuestion("");
+                      ask.mutate({ question, pageKey });
+                    }}
+                  >
+                    Coba lagi
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+          <form
+            className="mentor-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!input.trim()) return;
+              send(input);
+              setInput("");
+            }}
+          >
+            <label className="mentor-sr" htmlFor="assistant-question">
+              Tanya Asisten Ide Bisnis soal {context.pageLabel}
+            </label>
+            <textarea
+              ref={inputRef}
+              id="assistant-question"
+              className="mentor-input"
+              rows={2}
+              placeholder={
+                canAsk
+                  ? `Tanya soal ${context.chip}…`
+                  : access === "inactive"
+                    ? "Asisten Ide Bisnis segera hadir"
+                    : access === "kuota_habis"
+                      ? "Kuota Asisten habis"
+                      : "Masuk Akun Kasol dulu ya"
+              }
+              value={input}
+              disabled={!canAsk || ask.isPending}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  if (input.trim() && canAsk && !ask.isPending) {
+                    send(input);
+                    setInput("");
+                  }
+                }
+              }}
+              maxLength={FIELDS.mentorAsk.question.maxLength}
+            />
+            <button
+              type="submit"
+              className="mentor-send"
+              aria-label="Kirim pertanyaan ke Asisten Ide Bisnis"
+              disabled={!canAsk || ask.isPending || !input.trim()}
+            >
+              {ask.isPending ? "…" : "Kirim"}
+            </button>
+          </form>
+          <p className="mentor-privacy">
+            Pertanyaan + konteks halaman &amp; katalog dikirim ke layanan AI
             untuk dijawab. Jangan tulis PIN atau data sensitif.
             {input.length > 600 &&
               ` ${input.length}/${FIELDS.mentorAsk.question.maxLength} huruf.`}
@@ -7176,7 +7908,7 @@ function CalculatorModal({
             ×
           </button>
         </div>
-        <h3 className="sec" style={{ fontSize: "clamp(26px,3.2vw,34px)" }}>
+        <h3 className="sec" style={{ fontSize: "clamp(22px,2.8vw,29px)" }}>
           Kalkulator Untung
         </h3>
         <p className="lead">
@@ -8266,7 +8998,7 @@ function TemplateLibrary({
           Template SOP · {b.title} · {templateSet.documents.length} dokumen
         </span>
       </div>
-      <h3 className="sec" style={{ fontSize: "clamp(23px,3.1vw,32px)" }}>
+      <h3 className="sec" style={{ fontSize: "clamp(20px,2.7vw,27px)" }}>
         {templateSet.headline}
       </h3>
       <p className="lead">{templateSet.intro}</p>
@@ -9264,7 +9996,7 @@ function Checkout({
           Admin memverifikasi manual sesudah bukti bayarmu terupload — kami belum
           menjanjikan batas waktu verifikasi tertentu, statusnya bisa kamu pantau
           di Blueprint Saya. Sesudah terverifikasi, bab berbayarnya
-          terbuka berurutan di Blueprint Saya sesudah checklist tiap bab penuh terverifikasi
+          terbuka semua di Blueprint Saya; checklist-nya saja yang dikerjakan berurutan
           {pkg === "blueprint_app_template"
             ? `, dan ${templateCountFor(b.slug)} template SOP khusus ${b.title} terbuka penuh di perpustakaan templatenya — termasuk fitur edit dokumennya untuk menyimpan versi sendiri`
             : ""}
@@ -9303,7 +10035,7 @@ function Checkout({
         {/* Halaman masuk checkout ikut kolom sempit account-page
             (keputusan pemilik 2026-12-13), sama dengan login
             Blueprint Saya. */}
-        <h1 className="sec" style={{ fontSize: "clamp(23px,3.1vw,32px)" }}>
+        <h1 className="sec" style={{ fontSize: "clamp(20px,2.7vw,27px)" }}>
           Masuk dulu, blueprintnya nempel ke akunmu
         </h1>
         <p className="lead" style={{ marginBottom: 26 }}>
@@ -9356,7 +10088,7 @@ function Checkout({
       <div style={{ marginTop: 8 }}>
         <span className="eyebrow">Checkout</span>
       </div>
-      <h1 className="sec" style={{ fontSize: "clamp(23px,3.1vw,32px)" }}>
+      <h1 className="sec" style={{ fontSize: "clamp(20px,2.7vw,27px)" }}>
         Selesaikan pembelian
       </h1>
       <div className="flow">
@@ -10617,7 +11349,7 @@ function Mine({
         <div className="mine-login-grid">
           <div className="mine-login-intro">
             <span className="eyebrow">Blueprint Saya · Akun Kasol</span>
-            <h3 className="sec" style={{ fontSize: "clamp(23px,3.1vw,32px)" }}>
+            <h3 className="sec" style={{ fontSize: "clamp(20px,2.7vw,27px)" }}>
               Masuk untuk membuka blueprintmu
             </h3>
             <p className="lead">
