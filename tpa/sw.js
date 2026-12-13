@@ -3,7 +3,7 @@
    Cache: HTML asli (self-contained) + Dexie CDN + Google Fonts
    ========================================================================== */
 
-const CACHE_NAME = "tpa-alhikmah-v11";
+const CACHE_NAME = "tpa-alhikmah-v12";
 
 // HTML pages (self-contained, inline CSS+JS)
 const HTML_ASSETS = [
@@ -34,6 +34,7 @@ const ESM_ASSETS = [
   "/pages/wali/wali.js",
   "/pages/guru/guru.js",
   "/pages/admin/admin.js",
+  "/kode-referral-form.js",
 ];
 
 // Install: cache HTML + PWA + ESM assets

@@ -27,6 +27,7 @@ export const TUTORIALS = [
   { icon: '🖨️', title: 'Printer Nota Bluetooth', body: 'Hubungkan printer thermal di Pengaturan → Perangkat → <b>Hubungkan Printer</b> (Chrome Android). Setelah tersambung, tombol <b>🖨️ Cetak Nota</b> muncul di detail order dan ditawarkan otomatis setiap order tersimpan.' },
   { icon: '💾', title: 'Backup & Pulihkan', body: 'Pengaturan → Data &amp; Cadangan: simpan ke file HP, atau <b>Cadangan Cloud</b> (khusus lisensi aktif) agar aman walau HP hilang. Pulihkan Cloud mengambil cadangan terakhir dari server.' },
   { icon: '🎟️', title: 'Lisensi & Kuota Gratis', body: 'Gratis dapat <b>100 transaksi/bulan</b>, segar tiap awal bulan. Butuh tanpa batas? Beli lisensi di aplikasi (QRIS/transfer → upload bukti → admin verifikasi → aktif otomatis).' },
+  { icon: '🏷️', title: 'Kode Referral & Promo', body: 'Punya <b>kode referral</b>? Isi di form pada sheet <b>Beli Lisensi</b> sebelum bayar — diskon <b>5%</b> untuk <b>pembelian pertama</b> berlaku sesudah kode terverifikasi. <b>Kode promo/diskon</b> berlaku sesuai ketentuan kode itu. Harga tidak dipotong sebelum kode terverifikasi, jadi transfer sesuai nominal yang tampil.' },
   { icon: '📲', title: 'Pasang Aplikasi di HP', body: 'Pengaturan → Perangkat → <b>Pasang Aplikasi</b> (atau menu browser ⋮ → Install app) supaya terbuka seperti aplikasi asli dan bisa dipakai luring.' },
 ];
 

@@ -182,6 +182,10 @@ export async function openPurchaseSheet() {
     </div>
 
     ${priceRow}
+    <!-- Form kode referral/promo/diskon universal (shared/kode-referral-form.js,
+         salinan identik di js/). Validator server belum terhubung: form
+         menampilkan keadaan itu apa adanya dan TIDAK memotong harga. -->
+    <div data-kode-referral-form data-app="laundry" data-amount="${parsePriceToNumber(payInfo.priceLabel) || ''}" class="kmb16" style="--krf-text:var(--ink);--krf-surface:var(--surface);--krf-border:var(--border);--krf-accent:var(--brand-orange-dark)"></div>
     <div class="kcenter kmb16">${qrisHtml}</div>
     ${bankHtml}
 
@@ -195,9 +199,10 @@ export async function openPurchaseSheet() {
     <div style="padding:12px;background:rgba(250,204,21,0.15);border-radius:8px;font-size:13px;color:var(--text2)">
       <strong>📋 Cara Pembayaran:</strong><br>
       1. Scan QRIS di atas atau transfer ke rekening yang tertera<br>
-      2. Transfer sesuai nominal (${escapeHtml(payInfo.priceLabel) || 'lihat info harga'})<br>
+      2. Transfer sesuai nominal (<b id="purchaseNominalVal">${escapeHtml(payInfo.priceLabel) || 'lihat info harga'}</b>)<br>
       3. Klik "Lampirkan Bukti Pembayaran" untuk memilih foto, lalu klik "Kirim Sekarang" untuk mengirim<br>
-      4. Admin akan memverifikasi & mengaktifkan lisensi Anda
+      4. Admin akan memverifikasi & mengaktifkan lisensi Anda<br><br>
+      🏷️ Punya kode referral/promo? Isi di form di atas sebelum bayar. Diskon referral 5% untuk pembelian pertama berlaku sesudah kode terverifikasi — sebelum terverifikasi, transfer sesuai nominal yang tampil.
     </div>
 
     <div id="purchaseUploadStep" class="kmt16">
@@ -226,6 +231,9 @@ export async function openPurchaseSheet() {
   window._ksr_purchaseUnitId = unit_id;
   window._ksr_purchaseDeviceCode = device_code;
   window._ksr_currentPrice = parsePriceToNumber(payInfo.priceLabel) || null;
+  // Sheet dirender dinamis: mount form kode referral yang baru masuk DOM
+  // (script komponen dimuat sekali di index.html).
+  if (window.KasolKodeReferralForm) window.KasolKodeReferralForm.init();
 
   // Tampilkan sheet via modal system (focus trap + a11y)
   await openModal('sheetPurchase');

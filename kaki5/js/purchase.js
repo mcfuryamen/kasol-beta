@@ -177,6 +177,10 @@ export async function openPurchaseSheet() {
     </div>
 
     <div id="purchasePriceBox">${priceRow}</div>
+    <!-- Form kode referral/promo/diskon universal (shared/kode-referral-form.js,
+         salinan identik di js/). Validator server belum terhubung: form
+         menampilkan keadaan itu apa adanya dan TIDAK memotong harga. -->
+    <div data-kode-referral-form data-app="kaki5" data-amount="${parsePriceToNumber(payInfo.priceLabel) || ''}" class="kmb16" style="--krf-text:var(--text);--krf-surface:var(--card);--krf-border:var(--border);--krf-accent:var(--primary)"></div>
     <div class="kcenter kmb16">${qrisHtml}</div>
     ${bankHtml}
 
@@ -185,13 +189,13 @@ export async function openPurchaseSheet() {
          dipakai polling realtime (window._ksr_purchaseUnitId). -->
 
     <!-- Blok "Cara Pembayaran" dipindah ke bawah info rekening (permintaan
-         pemilik 2026-10-27). Urutan sheet kini: intro → harga → kode diskon →
+         pemilik 2026-10-27). Urutan sheet kini: intro → harga → kode referral/promo/diskon →
          QRIS → rekening → cara pembayaran → kirim bukti. Jarak antar blok
          16px konsisten (margin-bottom bankHtml) — proporsional. -->
     <div class="kpay-warn">
       <strong>📋 Cara Pembayaran:</strong><br>
       1. Scan QRIS di atas atau transfer ke rekening yang tertera<br>
-      2. Transfer sesuai nominal (<b id="purchaseNominalVal">${escapeHtml(payInfo.priceLabel) || 'lihat info harga'}</b>)<br>
+      2. Transfer sesuai nominal (<b id="purchaseNominalVal">${escapeHtml(payInfo.priceLabel) || 'lihat info harga'}</b>) — kode referral/promo/diskon belum memotong nominal sebelum terverifikasi server<br>
       3. Klik "Lampirkan Bukti Pembayaran" untuk memilih foto, lalu klik "Kirim Sekarang" untuk mengirim<br>
       4. Admin akan memverifikasi & mengaktifkan lisensi Anda
     </div>
@@ -223,6 +227,9 @@ export async function openPurchaseSheet() {
   window._ksr_purchaseUnitId = unit_id;
   window._ksr_purchaseDeviceCode = device_code;
   window._ksr_currentPrice = parsePriceToNumber(payInfo.priceLabel) || null;
+  // Sheet dirender dinamis: mount form kode referral yang baru masuk DOM
+  // (script komponen dimuat sekali di index.html).
+  if (window.KasolKodeReferralForm) window.KasolKodeReferralForm.init();
   // Tampilkan sheet via modal system (focus trap + a11y)
   await openModal('sheetPurchase');
 }
@@ -358,11 +365,12 @@ export async function submitPurchase(unitId, deviceCode) {
     showToast('✅ Bukti pembayaran dikirim! Tunggu verifikasi admin.', 'success', 3000);
     closeModal('sheetPurchase');
 
-    // Fase 3: pembelian selesai dikirim → kode diskon lokal dibuang supaya
-    // sheet berikutnya nggak memulihkan kode lama secara otomatis.
-    lsDel('ksrDiscountCode:' + unitId);
-    window._ksr_purchaseDiscount = null;
-    window._ksr_purchaseFinalPrice = null;
+    // Kode referral/promo/diskon (form universal) SENGAJA tidak dibuang dan
+    // tidak memotong harga di client: validasi + pencatatan kode pada
+    // pembelian menunggu backend. Sisa jalur "kode diskon lokal" lama
+    // (ksrDiscountCode/_ksr_purchaseDiscount) dihapus 2026-12-13 — ia
+    // memanggil lsDel yang tidak terdefinisi, sehingga submit yang sudah
+    // berhasil ikut jatuh ke toast gagal dan polling tidak pernah jalan.
 
     // Refresh status card langsung → jadi "Menunggu Verifikasi Admin"
     try {

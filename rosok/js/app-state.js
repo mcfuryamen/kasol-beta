@@ -115,12 +115,23 @@ export async function loadKategori(){
 }
 
 export async function seedPlatformMessagesIfEmpty(){
-  const count = await db.platformMessages.count();
-  if(count > 0) return;
+  // Seed lama "Promo Akhir Bulan!" (diskon 5% pembelian berikutnya ≥50 kg)
+  // adalah janji promo tanpa mekanisme tebus dan tidak sesuai skema kode
+  // referral (diskon 5% pembelian PERTAMA sesudah kode terverifikasi) —
+  // ganti di tempat untuk instalasi yang sudah ter-seed (sidik persis
+  // title+body seed, pesan admin lain tidak disentuh). 2026-12-13.
+  const referralSlide = {emoji:'🎟️', title:'Kode Referral 5%', body:'Punya kode referral? Pakai saat pembelian lisensi pertama untuk diskon 5% sesudah kode terverifikasi. Kode promo/diskon berlaku sesuai ketentuan kode itu.'};
+  const existing = await db.platformMessages.toArray();
+  for(const m of existing){
+    if(m.title === 'Promo Akhir Bulan!' && m.body === 'Setiap pembelian ≥ 50 kg, dapatkan diskon 5% untuk pembelian berikutnya. Berlaku sampai akhir bulan ini.'){
+      await db.platformMessages.update(m.id, referralSlide);
+    }
+  }
+  if(existing.length > 0) return;
   const now = new Date().toISOString();
   const farFuture = new Date(Date.now() + 365*24*3600*1000).toISOString();
   const defaults = [
-    {order:1, visibleFrom: now, visibleUntil: farFuture, emoji:'🔥', title:'Promo Akhir Bulan!', body:'Setiap pembelian ≥ 50 kg, dapatkan diskon 5% untuk pembelian berikutnya. Berlaku sampai akhir bulan ini.', gradient:'linear-gradient(135deg, #E85D04 0%, #FF8C42 100%)'},
+    {order:1, visibleFrom: now, visibleUntil: farFuture, ...referralSlide, gradient:'linear-gradient(135deg, #E85D04 0%, #FF8C42 100%)'},
     {order:2, visibleFrom: now, visibleUntil: farFuture, emoji:'📱', title:'Info Penting', body:'Jangan lupa buka kas setiap pagi sebelum mulai transaksi. Tutup kas saat selesai kerja untuk menjaga keamanan.', gradient:'linear-gradient(135deg, #1982C4 0%, #2EABCA 100%)'},
     {order:3, visibleFrom: now, visibleUntil: farFuture, emoji:'🎁', title:'Kuota Transaksi Gratis', body:'Setiap bulan kamu dapat 100 transaksi gratis tanpa batas waktu — kuota segar lagi di awal bulan. Aktifkan lisensi untuk tanpa batas.', gradient:'linear-gradient(135deg, #70117E 0%, #B5368D 100%)'},
   ];

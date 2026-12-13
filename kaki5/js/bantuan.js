@@ -544,6 +544,7 @@ const TUTORIALS = [
         <p class="kmt16"><b>Beli Lisensi (4 tahapan: 1 Gratis · 2 Beli · 3 Proses · 4 Aktif):</b></p>
         <ol class="kpl20 kmy8">
           <li>Tekan chip status → <b>"💳 Beli Lisensi"</b> → terbuka sheet <b>"💳 Beli Lisensi"</b></li>
+          <li>Punya kode? Isi di <b>"Kode referral / promo / diskon"</b> lalu tekan <b>"Pakai kode"</b> — kode referral memberi <b>diskon 5% pembelian pertama</b> sesudah kode terverifikasi; kode promo/diskon berlaku sesuai ketentuan kode itu. Sebelum terverifikasi, harga dan nominal yang dibayar <b>belum dipotong</b></li>
           <li>Ikuti <b>"📋 Cara Pembayaran:"</b> (QRIS / rekening beserta nominalnya)</li>
           <li>Tekan <b>"📎 Lampirkan Bukti Pembayaran"</b> dan pilih foto struk transfer — atau <b>"Pembayaran belum siap"</b> kalau belum bayar</li>
           <li>Tekan <b>"🚀 Kirim Sekarang"</b> → statusnya <b>"⏳ Aktivasi sedang diproses"</b> dengan badge <b>"Menunggu admin"</b></li>

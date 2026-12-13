@@ -100,6 +100,10 @@ export async function openPurchaseSheet(){
   body.innerHTML = `
     <p style="font-size:14px;color:var(--ink-soft);margin-bottom:12px">Transfer sesuai nominal, lalu kirim bukti pembayaran. Admin akan memverifikasi &amp; mengaktifkan lisensi otomatis.</p>
     ${priceRow}
+    <!-- Form kode referral/promo/diskon universal (shared/kode-referral-form.js,
+         salinan identik di js/). Validator server belum terhubung: form
+         menampilkan keadaan itu apa adanya dan TIDAK memotong harga. -->
+    <div data-kode-referral-form data-app="rosok" data-amount="${Number(String(pay.priceLabel).replace(/[^0-9]/g, '')) || ''}" style="margin-bottom:12px;--krf-text:var(--ink);--krf-surface:var(--surface);--krf-border:var(--line);--krf-accent:var(--brand-dark)"></div>
     <div style="text-align:center;margin-bottom:12px">${qrisHtml}</div>
     ${bankHtml}
     <!-- "Cara Pembayaran" pindah ke bawah info rekening (permintaan pemilik
@@ -108,7 +112,7 @@ export async function openPurchaseSheet(){
     <div style="padding:10px 12px;background:#FFF3E3;border-radius:10px;font-size:12.5px;color:var(--ink);margin-bottom:12px">
       <b>📋 Cara Pembayaran:</b><br>
       1. Scan QRIS di atas atau transfer ke rekening yang tertera<br>
-      2. Transfer sesuai nominal (${escapeHtml(pay.priceLabel) || 'lihat info harga'})<br>
+      2. Transfer sesuai nominal (<b id="purchaseNominalVal">${escapeHtml(pay.priceLabel) || 'lihat info harga'}</b>) — kode referral/promo/diskon belum memotong nominal sebelum terverifikasi server<br>
       3. Klik "Lampirkan Bukti Pembayaran" untuk memilih foto, lalu klik "Kirim Sekarang"<br>
       4. Admin akan memverifikasi & mengaktifkan lisensi Anda
     </div>
@@ -127,6 +131,9 @@ export async function openPurchaseSheet(){
       </div>
     </div>`;
 
+  // Sheet dirender dinamis: mount form kode referral yang baru masuk DOM
+  // (script komponen dimuat sekali di index.html).
+  if(window.KasolKodeReferralForm) window.KasolKodeReferralForm.init();
   window._ksr_currentBuktiFile = null;
   const { unit_id, device_code } = await getUnitIdWithDevice();
   window._ksr_purchaseUnitId = unit_id;

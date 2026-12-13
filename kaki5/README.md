@@ -72,7 +72,7 @@ kaki5/
     │                         └─ license.sync.js   ← aktivasi/verify cloud
     ├── sync.js · sync.health.js ← push/pull profil + diagnosa sinkronisasi
     ├── account.js · account.ui.js ← Akun Kasol: sesi, peran/izin, RPC `app_*`, gerbang login
-    ├── purchase.js           ← beli lisensi (QRIS/transfer + realtime)
+    ├── purchase.js           ← beli lisensi (QRIS/transfer + realtime; form kode referral/promo/diskon universal `js/kode-referral-form.js` — kode referral = diskon 5% pembelian pertama sesudah terverifikasi server, client tidak memotong harga sendiri; validator backend belum terhubung)
     ├── app-link.js           ← tautan resmi dari cloud `products.store_url`
     ├── nomor.js              ← penomoran TRX/MSK/BLJ
     ├── beranda.js · menu.js · laporan.js · pengeluaran.js · bantuan.js

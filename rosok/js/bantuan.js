@@ -223,10 +223,11 @@ const TUTORIALS = [
       <p class="tut-mt"><b>Beli Lisensi (satu jalur — terpusat di Control Center):</b> tekan badge → <b>"Status Lisensi"</b> menampilkan tahapan <b>1 Gratis → 2 Beli → 3 Proses → 4 Aktif</b>:</p>
       <ol>
         <li>Tekan <b>"💳 Beli Lisensi"</b> → terbuka <b>"💳 Beli Lisensi"</b> berisi QRIS / nomor rekening + nominal dari admin, plus <b>"📋 Cara Pembayaran"</b></li>
+        <li>Punya kode? Isi di <b>"Kode referral / promo / diskon"</b> lalu tekan <b>"Pakai kode"</b> — kode referral memberi <b>diskon 5% pembelian pertama</b> sesudah kode terverifikasi; kode promo/diskon berlaku sesuai ketentuan kode itu. Sebelum terverifikasi, harga dan nominal yang dibayar <b>belum dipotong</b></li>
         <li>Bayar sesuai nominal, lalu <b>"📎 Lampirkan Bukti Pembayaran"</b> (pilih/foto struk) → tombol berubah jadi <b>"Kirim Sekarang"</b></li>
         <li>Status menjadi <b>⏳ menunggu verifikasi admin</b> — aplikasi mengecek sendiri secara berkala, lisensi aktif sendiri begitu admin menyetujui (bisa juga dipacu dengan <b>"🔄 Refresh Status"</b> di kartu lisensi)</li>
       </ol>
-      <p class="tut-note">🔐 Tidak ada lagi kolom "kode lisensi manual" atau tombol WA lisensi — semua proses lewat jalur beli di atas dan diverifikasi admin. Bila perlu bantuan, hubungi kami lewat blok Tentang Aplikasi.</p>
+      <p class="tut-note">🔐 Tidak ada lagi kolom "kode lisensi manual" atau tombol WA lisensi — semua proses lewat jalur beli di atas dan diverifikasi admin. Kolom "Kode referral / promo / diskon" di sheet beli bukan aktivasi lisensi, melainkan kode potongan harga pembelian. Bila perlu bantuan, hubungi kami lewat blok Tentang Aplikasi.</p>
       <p class="tut-note">🎟️ Lisensi menempel ke <b>akun</b> yang login, bukan ke satu perangkat — jadi boleh dipakai di berapa pun HP. Yang dibatasi justru <b>jumlah pengguna</b> (pemilik + pegawai); detailnya di tutorial <b>🔐 Akun Kasol &amp; Pegawai</b>.</p>
     `
   },
@@ -285,6 +286,9 @@ const TUTORIALS = [
 // PERAWATAN: setiap rilis baru (bump 4-slot), tambah entri di PALING ATAS.
 // Bahasa user singkat — cermin poin-poin CHANGELOG.md untuk pemilik aplikasi.
 const CHANGELOGS = [
+  { versi: '1.4.31', items: [
+    'Punya kode referral, promo, atau diskon? Sekarang bisa dimasukkan saat membeli lisensi — kode referral memberi diskon 5% untuk pembelian pertama.'
+  ]},
   { versi: '1.4.30', items: [
     'Nama pemilik dan nomor telepon di profil usaha sekarang terisi sendiri dari akun Kasol kamu. Kalau memang mau beda, tinggal diubah.',
     'Aplikasi yang sudah kamu pakai kini muncul di dashboard Akun Kasol (situs mitra) — termasuk aplikasi yang lisensinya belum dibeli.',

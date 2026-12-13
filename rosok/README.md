@@ -66,7 +66,7 @@ unregister SW + reload dulu (lihat checklist QA).
 ### Lisensi & Kuota (model kaki5 — TERPUSAT di Control Center sejak 1.4.12)
 - **Gratis = kuota transaksi per bulan** (default 100; angka dari cloud `products.tx_quota` + bonus admin `clients.tx_adjust`), kuota segar tiap awal bulan, TANPA batas waktu
 - Kuota habis → banner bisa ditutup + transaksi terkunci; eksplorasi tetap bebas
-- **Satu jalur beli**: sheet Beli Lisensi — QRIS/rekening live dari Supabase (dikelola Control Center), upload bukti → `menunggu_verifikasi` → diverifikasi admin → aktif otomatis (realtime `license:<unitId>` + polling 30 dtk × 60), stepper 1 Gratis → 2 Beli → 3 Proses → 4 Aktif
+- **Satu jalur beli**: sheet Beli Lisensi — QRIS/rekening live dari Supabase (dikelola Control Center), upload bukti → `menunggu_verifikasi` → diverifikasi admin → aktif otomatis (realtime `license:<unitId>` + polling 30 dtk × 60), stepper 1 Gratis → 2 Beli → 3 Proses → 4 Aktif. Sheet yang sama memuat form kode referral/promo/diskon universal (`js/kode-referral-form.js`) — kode referral = diskon 5% pembelian pertama sesudah terverifikasi server, client tidak memotong harga sendiri; validator backend belum terhubung
 - **TIDAK ADA lagi** kolom aktivasi kode manual & tombol WhatsApp lisensi (dihapus 1.4.12) — semua proses lisensi lewat admin/Control; kartu lisensi tetap punya tombol Refresh Status
 - **Cloud = sumber kebenaran mutlak**: adopsi assignment admin, downgrade bila dicabut, anti-rollback jam (`clockAnchor`)
 

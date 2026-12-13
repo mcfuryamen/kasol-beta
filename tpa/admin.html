@@ -13,6 +13,8 @@
   --brand:#ea580c;--brand-light:#fff7ed;--brand-dark:#c2410c;
   --surface:#ffffff;--surface-dim:#f8fafc;--surface-container:#f1f5f9;--surface-variant:#e2e8f0;
   --on-surface:#0f172a;--on-surface-variant:#475569;--outline:#cbd5e1;--outline-variant:#e2e8f0;
+  /* Form kode referral/promo/diskon universal: tema ikut variabel TPA */
+  --krf-text:var(--on-surface);--krf-surface:var(--surface);--krf-border:var(--outline-variant);--krf-accent:var(--brand);--krf-input:var(--surface);
   --error:#dc2626;--error-bg:#fef2f2;--success:#16a34a;--success-bg:#f0fdf4;
   --info:#2563eb;--info-bg:#eff6ff;--warning:#d97706;--warning-bg:#fffbeb;
   --nav-h:64px;--bar-h:56px;--radius:12px;--radius-full:9999px;
@@ -196,6 +198,7 @@ textarea.fi{resize:vertical;min-height:70px}
 <div class="bs-ov" id="bs-ov" onclick="closeSheet()"></div>
 <div class="bs" id="bs"><div class="bs-handle"></div><div class="bs-head" id="bs-head"><h3 id="bs-title"></h3><button class="btn-icon" onclick="closeSheet()">✕</button></div><div class="bs-body" id="bs-body"></div><div class="bs-foot hidden" id="bs-foot"></div></div>
 
+<script src="kode-referral-form.js"></script>
 <script type="module">
   import { getAppReady } from './app-boot.js';
   import { initAdmin } from './pages/admin/admin.js';

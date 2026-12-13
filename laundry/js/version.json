@@ -1,8 +1,7 @@
 {
-  "version": "1.0.2",
-  "cacheBust": "v3",
+  "version": "1.0.3",
+  "cacheBust": "v4",
   "notes": [
-    "Aplikasi kini bisa dipasang di layar utama HP — Pengaturan → Perangkat → Pasang Aplikasi, lengkap dengan panduan pemasangan.",
-    "Aplikasi tetap bisa dibuka saat luring dan pembaruan versi kini muncul tepat waktu lewat overlay versi baru."
+    "Punya kode referral, promo, atau diskon? Sekarang bisa dimasukkan saat membeli lisensi — kode referral memberi diskon 5% untuk pembelian pertama."
   ]
 }

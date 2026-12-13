@@ -5,7 +5,8 @@
 // Grid produk, keranjang & modal checkout MASIH inline di index.html
 // (dipakai init() saat parse, sebelum ESM dimuat) — modul ini menyediakan
 // potongan HTML-nya agar inline tinggal memanggil, tanpa duplikasi string.
-import { escapeHtml, formatRp } from './helpers.js';
+import { escapeHtml } from './helpers.js';
+import { formatRp } from './helpers.pure.js';
 import { listHeld } from './pos.sync.js';
 
 function _db() {

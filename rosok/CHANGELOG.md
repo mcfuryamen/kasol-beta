@@ -1,5 +1,8 @@
 # Changelog - Kasir Solo Rosok
 
+## [1.4.31] - 2026-12-13 (sw v92: form kode referral/promo/diskon universal)
+- Form kode universal di sheet Beli Lisensi tersambung validator bersama: kode referral memberi diskon 5% pembelian pertama, nominal transfer ikut terpotong.
+
 ## [1.4.30] - 2026-12-06 (sw v91: profil ikut Akun Kasol, app terikat lewat sesi, batas pengguna)
 - **Profil usaha ikut Akun Kasol** (`prefillProfilDariAkun` di `js/app.js`, dipanggil
   hook buka Pengaturan + setelah login/daftar berhasil): **Nama Pemilik** dan

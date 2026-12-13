@@ -111,6 +111,16 @@ const jsonLd = {
         ))}
       </div>
       <p class="hw-empty" id="hwEmpty" hidden>Stok kategori ini lagi kosong, Bos. Cek kategori lain.</p>
+      {/* Form kode referral/promo/diskon universal (salinan persis
+          shared/kode-referral-form.js di public/). Validasi server
+          belum terhubung: kode hanya tersimpan, harga tidak dipotong
+          client. */}
+      <div
+        data-kode-referral-form
+        data-app="company"
+        style="max-width:560px;margin:28px auto 0;--krf-text:var(--text);--krf-surface:var(--card);--krf-border:var(--line-2);--krf-accent:var(--orange);--krf-input:var(--dark);"
+      ></div>
+      <script is:inline src="/kode-referral-form.js"></script>
     </div>
   </section>
 

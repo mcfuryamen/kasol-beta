@@ -693,7 +693,7 @@ hr.sep{border:none;border-top:1px solid var(--border);margin:12px 0;}
       <div class="card">
         <img src="assets/logo-kasirsolo.png" alt="Logo Kasir Solo" style="width:64px;height:64px;border-radius:50%;display:block;margin:0 auto;object-fit:cover;">
         <div style="font-weight:800;font-size:18px;text-align:center;margin-top:10px;">Kasir Solo - Laundry</div>
-        <button type="button" data-action="open-changelog-sheet" style="display:block;margin:6px auto 10px;background:none;border:none;color:var(--ink-soft);font-size:13px;cursor:pointer;">Versi <span id="aboutVersionLabel">1.0.2</span> · 🕓 riwayat versi ›</button>
+        <button type="button" data-action="open-changelog-sheet" style="display:block;margin:6px auto 10px;background:none;border:none;color:var(--ink-soft);font-size:13px;cursor:pointer;">Versi <span id="aboutVersionLabel">1.0.3</span> · 🕓 riwayat versi ›</button>
         <div class="muted" style="font-size:12px;text-align:center;">PT Mesin Kasir Solo</div>
         <div style="margin-top:8px;display:flex;gap:14px;justify-content:center;flex-wrap:wrap;">
           <a href="https://wa.me/628816566935" style="color:var(--success);font-weight:600;font-size:12px;text-decoration:none;">📱 0881-6566-935</a>
@@ -761,7 +761,7 @@ hr.sep{border:none;border-top:1px solid var(--border);margin:12px 0;}
       <div class="syarat-body muted" style="font-size:12px;line-height:1.65;">
         <p><b>1. Penggunaan.</b> Aplikasi Kasir Solo - Laundry disediakan oleh PT Mesin Kasir Solo untuk membantu operasional usaha laundry Anda.</p>
         <p><b>2. Data Anda.</b> Semua data usaha tersimpan di perangkat ini (offline). Jaga perangkat Anda dan lakukan Backup rutin dari menu Pengaturan.</p>
-        <p><b>3. Gratis &amp; Lisensi.</b> Masa gratis memberi 100 transaksi per bulan. Untuk pemakaian tanpa batas kuota, beli lisensi langsung dari aplikasi (QRIS/transfer) — diverifikasi admin PT Mesin Kasir Solo.</p>
+        <p><b>3. Gratis &amp; Lisensi.</b> Masa gratis memberi 100 transaksi per bulan. Untuk pemakaian tanpa batas kuota, beli lisensi langsung dari aplikasi (QRIS/transfer) — diverifikasi admin PT Mesin Kasir Solo. Kode referral memberi diskon 5% untuk pembelian pertama sesudah kode terverifikasi; kode promo/diskon berlaku sesuai ketentuan kode itu. Harga tidak dipotong sebelum kode terverifikasi.</p>
         <p><b>4. Larangan.</b> Dilarang menjual, menyebarkan, atau membongkar aplikasi tanpa izin tertulis dari PT Mesin Kasir Solo.</p>
         <p><b>5. Dukungan.</b> Bantuan teknis via WhatsApp 08816566935.</p>
       </div>
@@ -900,6 +900,7 @@ hr.sep{border:none;border-top:1px solid var(--border);margin:12px 0;}
      (fallback aman di js/db.js); setelah ditempatkan, Dexie aktif. -->
 <script src="js/supabase.min.js"></script>
 <script src="js/supabase-config.js"></script>
+<script src="js/kode-referral-form.js"></script>
 <script>
 /* =========================================================
    KASIR SOLO — LAUNDRY
@@ -1008,11 +1009,23 @@ function seedIfEmpty(){
 
 /* ---------- SEED BANNER (platform messages — port rosok seedPlatformMessagesIfEmpty) ---------- */
 function seedPlatformMessagesIfEmpty(){
+  // Migrasi banner seed lama (promo order fiktif tanpa mekanisme, tampil
+  // seolah promo nyata): ganti persis entri seed itu dengan info kode
+  // referral yang sesuai skema. Entri lain tidak disentuh.
+  let migrated = false;
+  (DB.platformMessages || []).forEach(m => {
+    if (m && m.title === 'Promo Spesial!' && /diskon 5% untuk order berikutnya/.test(m.body || '')) {
+      m.emoji = '🏷️'; m.title = 'Kode Referral';
+      m.body = 'Punya kode referral? Pakai saat pembelian lisensi pertama untuk diskon 5% sesudah kode terverifikasi. Kode promo/diskon berlaku sesuai ketentuan kode itu.';
+      migrated = true;
+    }
+  });
+  if (migrated) saveDB();
   if ((DB.platformMessages || []).length) return;
   const now = new Date().toISOString();
   const far = new Date(Date.now() + 365*24*3600*1000).toISOString();
   DB.platformMessages = [
-    {order:1, visibleFrom: now, visibleUntil: far, emoji:'🔥', title:'Promo Spesial!', body:'Setiap order ≥ 10 kg, dapatkan diskon 5% untuk order berikutnya. Berlaku sampai akhir bulan ini.', gradient:'linear-gradient(135deg, #E85D04 0%, #FF8C42 100%)'},
+    {order:1, visibleFrom: now, visibleUntil: far, emoji:'🏷️', title:'Kode Referral', body:'Punya kode referral? Pakai saat pembelian lisensi pertama untuk diskon 5% sesudah kode terverifikasi. Kode promo/diskon berlaku sesuai ketentuan kode itu.', gradient:'linear-gradient(135deg, #E85D04 0%, #FF8C42 100%)'},
     {order:2, visibleFrom: now, visibleUntil: far, emoji:'📱', title:'Info Penting', body:'Perbarui status cucian di setiap tahap supaya pelanggan selalu tahu cucian mereka siap diambil.', gradient:'linear-gradient(135deg, #1982C4 0%, #2EABCA 100%)'},
     {order:3, visibleFrom: now, visibleUntil: far, emoji:'🎁', title:'Kuota Transaksi Gratis', body:'Setiap bulan kamu dapat 100 transaksi gratis tanpa batas waktu — kuota segar lagi di awal bulan. Aktifkan lisensi untuk tanpa batas.', gradient:'linear-gradient(135deg, #70117E 0%, #B5368D 100%)'},
   ];
@@ -2678,7 +2691,7 @@ window.printNotaOrder = printNotaOrder;
 
 /* ── Changelog (pola kaki5/rosok): entri TERBARU di paling atas ── */
 const CHANGELOGS = [
-  { version: '1.0.2', notes: ['PWA lengkap: pasang di layar utama HP + panduan pemasangan (iOS/Android)', 'Aplikasi bisa dibuka saat luring; pembaruan versi muncul tepat waktu lewat overlay versi baru'] },
+  { version: '1.0.3', notes: ['PWA lengkap: pasang di layar utama HP + panduan pemasangan (iOS/Android)', 'Aplikasi bisa dibuka saat luring; pembaruan versi muncul tepat waktu lewat overlay versi baru'] },
   { version: '1.0.1', notes: ['Pengaturan gaya kaki5: profil, fitur, perangkat, data & cadangan, lisensi, tentang', 'Cadangan cloud & diagnosa koneksi', 'Halaman Bantuan 3 tab (Tutorial/Video/S&K)', 'Banner promo + sapaan beranda', 'Logo baru (mesin cuci) di seluruh branding'] },
   { version: '1.0.0', notes: ['Rilis perdana Kasir Solo Laundry', 'Order kiloan/satuan, antrian 5 status, DP/piutang', 'Lisensi terpusat & kuota 100 transaksi/bulan'] },
 ];
@@ -2816,10 +2829,10 @@ function init(){
 init();
 hideBootSplash();
 </script>
-<script type="module" src="js/printer.js?v=3"></script>
-<script type="module" src="js/laundry-license.js?v=3"></script>
-<script type="module" src="js/app.js?v=3"></script>
-<script type="module" src="js/region-loader.js?v=3"></script>
+<script type="module" src="js/printer.js?v=4"></script>
+<script type="module" src="js/laundry-license.js?v=4"></script>
+<script type="module" src="js/app.js?v=4"></script>
+<script type="module" src="js/region-loader.js?v=4"></script>
 <script type="module">
   import { startUpdateWatcher } from './js/update.js';
   import { APP_VERSION, CACHE_BUST } from './js/version.js';

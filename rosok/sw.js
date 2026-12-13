@@ -2,10 +2,10 @@
    KASIR SOLO - ROSOK
    Service Worker — SPA fallback + network-first untuk semua aset
    ========================================================================= */
-const CACHE_VERSION = 'v91';
+const CACHE_VERSION = 'v92';
 const CACHE_NAME = `kasir-solo-rosok-${CACHE_VERSION}`;
 const CORE_ASSETS = [
-  "./", "./index.html", "./style.css?v=91", "./dexie.min.js",   // ?v= di sini WAJIB = CACHE_VERSION (tanpa 'v') & index.html — slot ke-5, jangan drift
+  "./", "./index.html", "./style.css?v=92", "./dexie.min.js",   // ?v= di sini WAJIB = CACHE_VERSION (tanpa 'v') & index.html — slot ke-5, jangan drift
   "./js/supabase.min.js", "./js/supabase-config.js",
   "./js/app.js?v=91", "./js/confirm.js", "./js/db.js", "./js/app-state.js", "./js/utils.js",
   "./js/version.js", "./js/update.js",
@@ -13,7 +13,7 @@ const CORE_ASSETS = [
   "./js/riwayat.js", "./js/laporan.js", "./js/kas.js",
   "./js/carousel.js", "./js/license.js", "./js/license.sync.js", "./js/onboard.js", "./js/bantuan.js",
   "./js/region.js", "./assets/region/provinces.json",
-  "./js/settings-x.js", "./js/app-link.js", "./js/printer.js", "./js/backup.js", "./js/purchase.js",
+  "./js/settings-x.js", "./js/app-link.js", "./js/printer.js", "./js/backup.js", "./js/purchase.js", "./js/kode-referral-form.js",
   "./js/quota.offline.js",
   "./js/dashboard.js",
   "./manifest.json",
