@@ -3546,16 +3546,11 @@ function Catalog({
     if (freeOnly && !isFreeBlueprint(entryFor(b.slug))) return false;
     return true;
   });
-  /* Halaman katalog dikelompokkan per konteks (keputusan pemilik
-     2026-12-11): kepala halaman, satu baris kontrol langsung di latar
-     halaman tanpa panel pembungkus dan tanpa info jumlah hasil —
-     kotak pencarian fleksibel mengisi sisa lebar, tombol filter rata
-     kanan — lalu hasil terpisah per kategori usaha dan catatan
-     estimasi & harga. */
-  const groups = [...new Set(filtered.map((b) => b.category))].map((c) => ({
-    category: c,
-    items: filtered.filter((b) => b.category === c),
-  }));
+  /* Hasil katalog satu grid rata mengikuti urutan default gratis
+     dulu lalu termurah (keputusan pemilik 2026-12-13) — TIDAK
+     dikelompokkan per kategori, karena grup kategori mengacak
+     urutan harga itu (gratis/termurah harus benar-benar di atas).
+     Kategori tetap jadi filter + badge foto kartu. */
   /* Tombol besar Reset pencarian & filter dihapus (keputusan
      pemilik 2026-12-13): tiap filter aktif punya X kecil sendiri
      dan pencarian punya X sendiri. resetFilters hanya tersisa di
@@ -3783,16 +3778,8 @@ function Catalog({
           </div>
         </div>
       ) : (
-        groups.map((g) => (
-          <section key={g.category} className="catalog-group" aria-label={`Blueprint ${g.category}`}>
-            <div className="catalog-group-head">
-              <h4>{g.category}</h4>
-              <span>
-                {g.items.length} blueprint
-              </span>
-            </div>
-            <div className="grid3">
-              {g.items.map((b) => (
+        <div className="grid3">
+              {filtered.map((b) => (
                 <BlueprintCard
                   key={b.slug}
                   b={b}
@@ -3807,9 +3794,7 @@ function Catalog({
                   onShare={onShare}
                 />
               ))}
-            </div>
-          </section>
-        ))
+        </div>
       )}
       <div className="catalog-note">
         <p style={{ margin: 0 }}>
@@ -4740,51 +4725,90 @@ function Detail({
           aria-labelledby="detail-tab-materi"
         >
           {chapters.map((c, i) => {
-            const entitled = i < 2 || active;
             const prerequisite = gate.prerequisiteFor(i);
-            /* Bab gratis (1–2) materinya selalu terbuka dibaca; gerbang
-               berurutan hanya mengunci step checklist-nya dan bab
-               berbayar berikutnya. */
+            const guideDocs = chapterTemplateDocuments(b.slug, c.documents);
+            /* Gembok menyesuaikan paket terpilih, tidak dipukul rata
+               (keputusan pemilik 2026-12-13): hak Materi dan hak
+               dokumen panduan SOP dipisah. Blueprint gratis/paket
+               terverifikasi membuka bab, tetapi dokumen selain
+               contoh hanya terbuka oleh paket +Template
+               terverifikasi — memilih paket +Template menampilkan
+               dua gembok berlabel Materi/SOP, paket lain hanya
+               gembok Materi. */
             const open = i < 2 || active;
-            const status: { kind: ChapterStatusKind; label: string } =
-              i < 2 && !active
-                ? { kind: "preview", label: "Preview gratis" }
-                : gate.chapterFull[i]
-                  ? { kind: "done", label: "Checklist penuh" }
-                  : prerequisite !== undefined && i >= 2 && !active
+            const materialStatus: { kind: ChapterStatusKind; label: string } =
+              gate.chapterFull[i]
+                ? { kind: "done", label: "Materi terbuka · checklist penuh" }
+                : i < 2 && !active
+                  ? { kind: "preview", label: "Materi preview gratis terbuka" }
+                  : active
                     ? {
-                        kind: "locked",
-                        label: `Terkunci · selesaikan Bab ${prerequisite + 1}`,
+                        kind: "open",
+                        label: freeBlueprint
+                          ? "Materi gratis terbuka"
+                          : "Materi terbuka · paket terverifikasi",
                       }
-                    : !entitled
-                      ? { kind: "locked", label: "Sesudah beli" }
-                      : { kind: "open", label: "Terbuka" };
+                    : pending
+                      ? {
+                          kind: "pending",
+                          label: "Materi menunggu verifikasi paket",
+                        }
+                      : prerequisite !== undefined
+                        ? {
+                            kind: "locked",
+                            label: `Materi terkunci · selesaikan Bab ${prerequisite + 1}`,
+                          }
+                        : { kind: "locked", label: "Materi terkunci · sesudah beli paket" };
+            const guideStatus: { kind: ChapterStatusKind; label: string } | null =
+              pkg !== "blueprint_app_template" || guideDocs.length === 0
+                ? null
+                : templateActive
+                  ? {
+                      kind: "open",
+                      label: "Dokumen panduan terbuka · paket +Template terverifikasi",
+                    }
+                  : guideDocs.every(({ index }) => index === 0)
+                    ? { kind: "preview", label: "Dokumen panduan contoh terbuka" }
+                    : pendingTemplate
+                      ? {
+                          kind: "pending",
+                          label: "Dokumen panduan menunggu verifikasi paket +Template",
+                        }
+                      : {
+                          kind: "locked",
+                          label: "Dokumen panduan terkunci · paket +Template",
+                        };
             return (
               <button
                 key={c.title}
                 type="button"
                 className="chapter"
                 onClick={() => go({ name: "learn", slug: b.slug, chapter: i })}
-                aria-label={
-                  open
-                    ? `Buka bab ${i + 1}: ${c.title} — ${status.label}`
-                    : `Bab ${i + 1}: ${c.title} — ${status.label}`
-                }
+                aria-label={`${open ? "Buka bab" : "Bab"} ${i + 1}: ${c.title} — ${materialStatus.label}${guideStatus ? `; ${guideStatus.label}` : ""}`}
               >
                 <span className="no">{i + 1}</span>
                 <span className="grow">
                   <b>{c.title}</b>
                   <span className="sub">{c.subtitle}</span>
-                  {chapterTemplateDocuments(b.slug, c.documents).length > 0 && (
+                  {guideDocs.length > 0 && (
                     <span className="chapter-docs">
                       Dokumen panduan:{" "}
-                      {chapterTemplateDocuments(b.slug, c.documents)
-                        .map(({ doc }) => doc.title)
-                        .join(" · ")}
+                      {guideDocs.map(({ doc }) => doc.title).join(" · ")}
                     </span>
                   )}
                 </span>
-                <ChapterStatusBadge status={status} />
+                <span className="chapter-status-stack" aria-hidden="true">
+                  <span className="chapter-status-pair">
+                    <span>Materi</span>
+                    <ChapterStatusBadge status={materialStatus} size={24} />
+                  </span>
+                  {guideStatus && (
+                    <span className="chapter-status-pair">
+                      <span>SOP</span>
+                      <ChapterStatusBadge status={guideStatus} size={24} />
+                    </span>
+                  )}
+                </span>
               </button>
             );
           })}
