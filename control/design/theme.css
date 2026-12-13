@@ -98,6 +98,53 @@ code,pre,kbd,samp{font-family:inherit}
 .kpi .k-note.warn{background:var(--amber-soft);color:var(--amber)}
 .kpi .k-note.info{background:var(--blue-soft);color:var(--blue)}
 .grid-2{display:grid;grid-template-columns:1.65fr 1fr;gap:16px;align-items:start}
+.settings-profile-grid{align-items:start}
+.settings-profile-stack{display:flex;flex-direction:column;gap:16px;min-width:0}
+.settings-profile-stack>.card,.company-links-card{margin-bottom:0}
+.company-links-card{min-width:0}
+.company-profile-layout{display:grid;grid-template-columns:132px minmax(0,1fr);gap:18px;align-items:start}
+.company-logo-panel{display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center}
+.company-logo{width:80px;height:80px;object-fit:contain;border-radius:18px;background:var(--surface);
+  box-shadow:var(--shadow)}
+.company-profile-kv{padding-top:2px}
+.company-logo-button{border:0;background:none;padding:0;cursor:zoom-in;border-radius:18px}
+.company-logo-button:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.company-logo-panel .custom-file{justify-content:center}
+.company-logo-panel .custom-file-name,.qris-actions .custom-file-name{display:none}
+.payment-account-list{display:flex;flex-direction:column;gap:12px}
+.payment-account{border:1px solid var(--line);border-radius:14px;padding:12px 14px;background:var(--surface2)}
+.payment-account-head{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.payment-account-head .spacer{margin-left:auto}
+.payment-delete{color:var(--red)}
+.payment-confirm{display:inline-flex;align-items:center;gap:7px;flex-wrap:wrap;font-size:12.5px;font-weight:700}
+.payment-draft-grid{display:grid;grid-template-columns:1fr 1.2fr 1.2fr;gap:10px}
+.payment-draft-grid label{display:flex;flex-direction:column;gap:5px;font-size:12.5px;font-weight:700;color:var(--muted)}
+.qris-layout{display:flex;gap:14px;align-items:flex-start}
+.qris-thumb{flex:0 0 auto;width:88px;height:88px;padding:6px;border:1px solid var(--line);
+  border-radius:14px;background:#fff;display:grid;place-items:center;cursor:zoom-in}
+.qris-thumb img{width:100%;height:100%;object-fit:contain}
+.qris-thumb.empty{background:var(--surface2);color:var(--muted);cursor:default}
+.qris-thumb:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.qris-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:8px;align-items:flex-start}
+.qris-main .kv{width:100%}
+.qris-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.crud-image-field{display:flex;gap:14px;align-items:flex-start}
+.crud-image-preview{display:flex;flex-direction:column;align-items:center;gap:6px;flex:0 0 auto;
+  width:104px;padding:10px;border:1px solid var(--line);border-radius:14px;background:var(--surface2);
+  color:var(--muted);font-size:11.5px;font-weight:700;text-align:center}
+.crud-image-preview img{width:72px;height:72px;object-fit:contain;border-radius:16px;background:var(--surface)}
+.crud-image-controls{display:flex;flex:1;min-width:0;flex-direction:column;align-items:flex-start;gap:10px}
+.crud-image-controls .form-input{width:100%}
+@media(max-width:640px){
+  .company-profile-layout{grid-template-columns:1fr;gap:14px}
+  .company-logo-panel{align-items:flex-start;text-align:left}
+  .company-logo{width:72px;height:72px;border-radius:16px}
+  .crud-image-field{flex-direction:column}
+  .crud-image-controls{width:100%}
+  .payment-draft-grid{grid-template-columns:1fr}
+  .qris-layout{flex-direction:column}
+  .qris-thumb{width:80px;height:80px}
+}
 .card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);
   box-shadow:var(--shadow);padding:18px;margin-bottom:16px}
 .card h2{font-size:16.5px;margin:0;font-weight:800}
@@ -511,17 +558,72 @@ textarea.form-input{resize:vertical;min-height:82px}
 .cd-row dt{color:var(--muted);font-size:13px;font-weight:600}
 .cd-row dd{margin:0;font-size:13.5px;font-weight:650;overflow-wrap:anywhere;line-height:1.5}
 
-/* Field gambar modal detail blueprint: pratinjau rasio tetap
-   anti-gepeng, field URL custom di bawahnya. */
-.blueprint-image-card{margin-top:14px}
-.blueprint-image-preview{display:block;width:100%;aspect-ratio:16/9;
-  object-fit:cover;border:1px solid var(--line);border-radius:14px;
-  background:var(--surface2)}
-.blueprint-image-empty{display:flex;align-items:center;justify-content:center;
-  min-height:132px;border:1.5px dashed var(--line);border-radius:14px;
-  color:var(--muted);font-size:13.5px;font-weight:650;text-align:center;padding:16px}
-.blueprint-image-actions{display:flex;justify-content:flex-end;margin-top:12px}
-.blueprint-image-actions .btn{min-height:44px}
+/* Baris info edit langsung (kategori, gambar, estimasi, harga blueprint):
+   diamnya persis baris info biasa, pensil samar di kanan nilai;
+   diklik jadi input segaris + centang/×, tanpa kotak form. */
+.inline-edit-value{display:inline-flex;align-items:center;gap:7px;max-width:100%;
+  padding:2px 4px;margin:-2px -4px;border:0;border-radius:8px;background:none;
+  font:inherit;color:inherit;text-align:left;cursor:pointer;overflow-wrap:anywhere}
+.inline-edit-value:hover{background:var(--surface2)}
+.inline-edit-value:disabled{cursor:default;opacity:.55}
+.inline-edit-value:disabled:hover{background:none}
+.inline-edit-value:focus-visible{outline:2px solid var(--blue);outline-offset:1px}
+.inline-edit-value .icon,.inline-edit-value svg{flex:0 0 auto;color:var(--muted);opacity:.55}
+.inline-edit-value:hover svg{opacity:1;color:var(--accent2)}
+.inline-edit-empty{color:var(--muted);font-weight:600}
+.inline-edit-box{display:flex;flex-direction:column;gap:7px;min-width:0}
+.inline-edit-line{display:flex;align-items:center;gap:6px;min-width:0}
+.inline-edit-input{flex:1 1 auto;min-width:0;min-height:38px}
+.inline-edit-btn{flex:0 0 auto;width:36px;height:36px;display:inline-grid;place-items:center;
+  border:1px solid var(--line);border-radius:10px;background:var(--surface);
+  color:var(--muted);cursor:pointer}
+.inline-edit-btn:hover{color:var(--ink);border-color:var(--accent2)}
+.inline-edit-btn.save{color:var(--green);border-color:var(--green)}
+.inline-edit-btn:disabled{opacity:.5;cursor:default}
+.inline-edit-btn:focus-visible{outline:2px solid var(--blue);outline-offset:1px}
+.inline-edit-saving{font-size:12px;font-weight:650;color:var(--muted)}
+.inline-edit-error{font-size:12px;font-weight:650;color:var(--red);overflow-wrap:anywhere}
+.inline-edit-chips{display:flex;flex-wrap:wrap;gap:6px}
+.inline-edit-chip{border:1px solid var(--line);border-radius:99px;background:var(--surface);
+  color:var(--ink);font-size:12px;font-weight:650;padding:5px 11px;cursor:pointer}
+.inline-edit-chip:hover{border-color:var(--accent2)}
+.inline-edit-chip.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.inline-edit-chip:focus-visible{outline:2px solid var(--blue);outline-offset:1px}
+/* Baris harga paket: harga coret dan harga jual edit langsung
+   segaris seperti baris info lain, tanpa form/sub-modal. */
+.blueprint-price-inline{display:flex;align-items:center;flex-wrap:wrap;gap:6px;min-width:0}
+.blueprint-price-inline .inline-edit-box{flex:1 1 150px}
+.blueprint-price-before{color:var(--muted);font-weight:600;text-decoration:line-through}
+/* Baris Gambar: thumbnail kecil di kiri nama file; diklik baru
+   gambar ukuran asli tampil di overlay. */
+.blueprint-image-inline{display:flex;align-items:center;gap:11px;min-width:0}
+.blueprint-image-thumb{position:relative;flex:0 0 auto;width:48px;height:64px;
+  padding:0;border:1px solid var(--line);border-radius:10px;overflow:hidden;
+  background:var(--surface2);cursor:zoom-in}
+.blueprint-image-thumb img{display:block;width:100%;height:100%;object-fit:cover}
+.blueprint-image-thumb:hover{border-color:var(--accent2)}
+.blueprint-image-thumb:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.blueprint-image-thumb.empty{display:flex;align-items:center;justify-content:center;
+  border:1.5px dashed var(--line);color:var(--muted);cursor:default}
+.blueprint-image-thumb-hint{position:absolute;right:4px;bottom:4px;display:inline-flex;
+  align-items:center;background:var(--surface);color:var(--ink);
+  border:1px solid var(--line);border-radius:99px;padding:2px 5px;
+  box-shadow:var(--shadow)}
+.blueprint-image-main{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:5px}
+/* Tombol sinkron di header modal: ringkas, hasil terakhir menetap
+   di labelnya, titik kuning = masih perlu sinkron. */
+.blueprint-sync-btn{flex:0 0 auto;display:inline-flex;align-items:center;gap:7px;
+  min-height:40px;padding:0 14px;border:1px solid var(--line);border-radius:12px;
+  background:var(--surface);color:var(--ink);font-size:13px;font-weight:750;cursor:pointer}
+.blueprint-sync-btn:hover{border-color:var(--accent2)}
+.blueprint-sync-btn:disabled{opacity:.55;cursor:default}
+.blueprint-sync-btn:focus-visible{outline:2px solid var(--blue);outline-offset:1px}
+.blueprint-sync-btn.success{color:var(--green);border-color:var(--green)}
+.blueprint-sync-btn.error{color:var(--red);border-color:var(--red)}
+.blueprint-sync-dot{flex:0 0 auto;width:8px;height:8px;border-radius:99px;background:var(--amber)}
+@media(max-width:640px){
+  .blueprint-sync-btn{padding:0 10px;font-size:12.5px}
+}
 /* Thumbnail kartu blueprint: poster rasio 3:4 anti-gepeng,
    ukuran tetap supaya baris kartu seragam. */
 .blueprint-thumb{width:48px;height:64px;flex:0 0 auto;object-fit:cover;
@@ -1008,3 +1110,43 @@ textarea{resize:none}
   .legal-editor{grid-template-columns:1fr}
   .legal-editor-area{height:420px!important}
 }
+
+/* Editor blueprint ringan: pola editor legal, daftar bab/SOP kiri. */
+.cms-light-head{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:4px}
+.cms-light-title{flex:1 1 260px;min-width:0}
+.cms-light-status{flex:0 0 auto}
+.cms-light-status button{min-width:104px}
+.cms-light-editor{margin-top:16px}
+.cms-light-list{max-height:640px;overflow:auto;padding-right:2px;position:sticky;top:0}
+.cms-light-group{font-size:11.5px;font-weight:800;letter-spacing:.06em;
+  text-transform:uppercase;color:var(--muted);margin:10px 2px 0}
+.cms-light-group:first-child{margin-top:0}
+.cms-light-add{width:100%;justify-content:center}
+@media (max-width:900px){
+  .cms-light-list{position:static;max-height:280px}
+  .cms-light-status{width:100%}
+  .cms-light-status button{flex:1}
+}
+
+/* Estimasi usaha modal blueprint: 4 field padat sebaris,
+   menyusut 2 kolom di layar sempit. */
+/* Tombol aksi di bawah field form (Ambil model / Test model AI). */
+.crud-field-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:9px}
+.crud-field-actions .btn{min-height:40px}
+/* Otak AI Global padat: kartu provider 2 kolom, kv ringkas,
+   model panjang dipotong rapi, strip tidak makan tempat. */
+.ai-strip{padding:11px 14px;margin-bottom:12px}
+.ai-provider-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px;margin-bottom:12px}
+.ai-provider-card{padding:14px 16px;margin-bottom:0;height:100%}
+.ai-provider-card .card-head{margin-bottom:10px}
+.ai-provider-card h2{font-size:15px}
+.ai-kv{grid-template-columns:92px 1fr;gap:6px 12px;font-size:13px}
+.ai-models{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.ai-usage-card{padding:14px 16px}
+.ai-assistant-card{margin-top:12px}
+.ai-assistant-row{display:flex;gap:8px;align-items:center}
+.ai-assistant-row .form-input{flex:1;min-width:0}
+.ai-assistant-chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:9px}
+.ai-assistant-chips .chip{cursor:pointer;border:0;font:inherit}
+.ai-assistant-answer{margin:11px 0 6px;font-size:13.5px;line-height:1.55;white-space:pre-wrap}
+@media(max-width:640px){.ai-provider-grid{grid-template-columns:1fr}}

@@ -56,7 +56,7 @@ function inline(text: string): ReactNode[] {
   });
 }
 
-function LegalBody({ markdown }: { markdown: string }) {
+export function LegalBody({ markdown }: { markdown: string }) {
   const blocks: ReactNode[] = [];
   const lines = markdown.split("\n");
   let paragraph: string[] = [];

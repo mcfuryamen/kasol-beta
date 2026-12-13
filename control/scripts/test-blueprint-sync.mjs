@@ -5,7 +5,9 @@
  */
 import assert from "node:assert";
 import {
+  activeCatalogDuplicateCount,
   blueprintCategory,
+  blueprintEstimate,
   blueprintChapterCount,
   blueprintImageUrl,
   blueprintSyncIssues,
@@ -13,6 +15,7 @@ import {
   revisionBaseSlug,
   syncCatalogEntries,
   withBlueprintCategory,
+  withBlueprintEstimate,
   withBlueprintImage,
 } from "../design-src/blueprint-sync.ts";
 
@@ -156,3 +159,50 @@ assert.deepEqual(withBlueprintCategory({ slug: "x" }, " Kuliner "),
   { slug: "x", category: "Kuliner", kategori: "Kuliner" });
 assert.deepEqual(withBlueprintCategory({ slug: "x", category: "Kuliner", kategori: "Kuliner" }, ""),
   { slug: "x" });
+
+// Dobel yang sudah disembunyikan sinkron bukan masalah lagi:
+// badge "Perlu sinkron" harus hilang sesudah sinkron berhasil.
+assert.equal(activeCatalogDuplicateCount([
+  { slug: "es-teh-jumbo", status: "draft", visible: false, duplicateOf: "es-teh-jumbo" },
+]), 0);
+assert.equal(activeCatalogDuplicateCount([
+  { slug: "es-teh-jumbo-optimasi-1", status: "tampil", visible: true },
+  { slug: "es-teh-jumbo", status: "draft", visible: false, duplicateOf: "es-teh-jumbo" },
+]), 1);
+console.log("blueprint-sync: dobel tersembunyi tidak lagi memicu badge");
+
+// Estimasi: meta.estimate kanonis, katalog fallback per field, kosong jujur.
+assert.deepEqual(
+  blueprintEstimate({ estimate: { modal: "Rp2 jt", margin: "30%" } }, { estimate: { modal: "Rp9 jt", bep: "85/bln", balikModal: "4 bln" } }),
+  { modal: "Rp2 jt", margin: "30%", bep: "85/bln", balikModal: "4 bln" },
+);
+assert.deepEqual(blueprintEstimate({}, {}),
+  { modal: null, margin: null, bep: null, balikModal: null });
+assert.deepEqual(
+  withBlueprintEstimate({ slug: "x" }, { modal: " Rp2 jt ", margin: null, bep: null, balikModal: null }),
+  { slug: "x", modalLabel: "Rp2 jt", estimate: { modal: "Rp2 jt", margin: null, bep: null, balikModal: null }, estimates: { modalLabel: "Rp2 jt", margin: null, bep: null, balikModal: null } },
+);
+assert.deepEqual(
+  withBlueprintEstimate({ slug: "x", estimate: { modal: "a" } },
+    { modal: null, margin: null, bep: null, balikModal: null }),
+  { slug: "x" },
+);
+assert.deepEqual(
+  blueprintEstimate({ estimates: { modalMin: 4000000, modalMax: 12000000, modalLabel: "Rp4–12 jt", margin: "73–80%", bep: "±13 motor/hari", balikModal: "2–5 bulan" } }),
+  { modal: "Rp4–12 jt", margin: "73–80%", bep: "±13 motor/hari", balikModal: "2–5 bulan" },
+);
+assert.deepEqual(
+  withBlueprintEstimate(
+    { slug: "x", estimates: { modalMin: 4000000, modalMax: 12000000, modalLabel: "lama" } },
+    { modal: "Rp4–12 jt", margin: "73–80%", bep: null, balikModal: null },
+  ).estimates,
+  { modalMin: 4000000, modalMax: 12000000, modalLabel: "Rp4–12 jt", margin: "73–80%", bep: null, balikModal: null },
+);
+assert.deepEqual(
+  withBlueprintEstimate(
+    { slug: "x", estimate: { modal: "a" }, estimates: { modalLabel: "a" }, modalLabel: "a", modalEstimate: "a", marginEstimate: "30%" },
+    { modal: null, margin: null, bep: null, balikModal: null },
+  ),
+  { slug: "x" },
+);
+console.log("blueprint-sync: estimasi lolos");

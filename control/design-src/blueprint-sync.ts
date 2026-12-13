@@ -81,6 +81,81 @@ export function withBlueprintCategory<T extends BlueprintRow>(entry: T, category
   return next as T;
 }
 
+/** Estimasi usaha blueprint (modal, margin, BEP, balik modal).
+    Kanonis di meta.estimate dokumen CMS, disalin ke estimate entri
+    katalog + terbitan web. Nilai teks tampilan (mis. "Rp1,85–4 jt",
+    "30%", "85 box/bln", "3–6 bulan") supaya rentang tidak dipaksa
+    jadi satu angka karangan. Kosong jujur null per field. */
+export type BlueprintEstimate = {
+  modal: string | null;
+  margin: string | null;
+  bep: string | null;
+  balikModal: string | null;
+};
+export const EMPTY_BLUEPRINT_ESTIMATE: BlueprintEstimate = {
+  modal: null, margin: null, bep: null, balikModal: null,
+};
+const estimateText = (v: unknown): string | null => text(v) || null;
+export function normalizeBlueprintEstimate(v: unknown): BlueprintEstimate {
+  const r = row(v);
+  /* Bentuk rinci estimates {modalMin,modalMax,modalLabel,...} yang
+     ditulis tim konten sama sahnya dengan estimate kanonis; tanpa
+     ini modal/balik modal tampil "Belum diisi" padahal datanya ada. */
+  const d = row(r.estimates);
+  const pick = (...values: unknown[]) => {
+    for (const value of values) { const t = estimateText(value); if (t) return t; }
+    return null;
+  };
+  return {
+    modal: pick(r.modal, d.modal, r.modalLabel, d.modalLabel, r.modalEstimate, r.modal_estimate, r.capital, r.modalAwal),
+    margin: pick(r.margin, d.margin, r.marginEstimate, r.margin_estimate, r.marginPct, r.marginPersen),
+    bep: pick(r.bep, d.bep, r.bepEstimate, r.bep_estimate, r.breakEven, r.titikImpas),
+    balikModal: pick(r.balikModal, d.balikModal, r.balikModalEstimate, r.balik_modal_estimate, r.payback, r.balik_modal),
+  };
+}
+export function blueprintEstimate(...sources: unknown[]): BlueprintEstimate {
+  const out = { ...EMPTY_BLUEPRINT_ESTIMATE };
+  for (const source of sources) {
+    const r = row(source);
+    const found = normalizeBlueprintEstimate(r.estimate ?? r.estimates ?? r.estimasi ?? r);
+    (Object.keys(out) as (keyof BlueprintEstimate)[]).forEach((k) => {
+      if (!out[k] && found[k]) out[k] = found[k];
+    });
+  }
+  return out;
+}
+export function hasBlueprintEstimate(e: BlueprintEstimate): boolean {
+  return Boolean(e.modal || e.margin || e.bep || e.balikModal);
+}
+/** Tulis estimasi ke entri katalog/terbitan; semua kosong menghapus
+    field estimate, bukan menyimpan objek kosong. */
+export function withBlueprintEstimate<T extends BlueprintRow>(
+  entry: T, estimate: BlueprintEstimate,
+): T {
+  const next = { ...entry } as BlueprintRow;
+  const clean = normalizeBlueprintEstimate(estimate);
+  if (hasBlueprintEstimate(clean)) {
+    next.estimate = clean;
+    /* Salinan rinci estimates (modalMin/modalMax untuk filter web)
+       ikut diselaraskan teksnya, angkanya dipertahankan. */
+    const detailed = row(next.estimates);
+    next.estimates = {
+      ...detailed,
+      modalLabel: clean.modal ?? detailed.modalLabel ?? null,
+      margin: clean.margin ?? detailed.margin ?? null,
+      bep: clean.bep ?? detailed.bep ?? null,
+      balikModal: clean.balikModal ?? detailed.balikModal ?? null,
+    };
+    if (clean.modal) next.modalLabel = clean.modal;
+  } else {
+    delete next.estimate; delete next.estimates; delete next.estimasi;
+    delete next.modalLabel; delete next.modalEstimate;
+    delete next.marginEstimate; delete next.bepEstimate;
+    delete next.balikModalEstimate;
+  }
+  return next as T;
+}
+
 function chaptersOf(content: unknown): unknown[] {
   const outer = row(content);
   const inner = row(outer.content);
@@ -184,6 +259,20 @@ export const BLUEPRINT_SYNC_ISSUE_LABEL: Record<BlueprintSyncIssue, string> = {
   katalog_dobel: "Entri katalog dobel",
   revisi_published_dobel: "Revisi ikut Tayang sebagai blueprint terpisah",
 };
+
+/**
+ * Entri dobel yang MASIH aktif tampil. Entri yang sudah disembunyikan
+ * sinkron (draft, tidak visible, berpenanda duplicateOf) bukan masalah
+ * lagi — menghitungnya membuat badge "Perlu sinkron" tidak pernah
+ * hilang walau sinkronisasi berhasil.
+ */
+export function activeCatalogDuplicateCount(entries: unknown[]): number {
+  return entries.filter((entry) => {
+    const e = row(entry);
+    const hidden = text(e.status).toLowerCase() === "draft" && e.visible === false && Boolean(text(e.duplicateOf));
+    return !hidden && (e.visible === true || text(e.status).toLowerCase() === "tampil");
+  }).length;
+}
 
 export function blueprintSyncIssues(args: {
   status: "tayang" | "draf" | "belum";

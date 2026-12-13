@@ -6,6 +6,9 @@ import { createHmac, randomUUID } from 'node:crypto';
 import { makeSocialFbCore } from './api/_social-fb-core.js';
 import { makeSocialOauthCore, oauthCallbackHtml } from './api/_social-oauth-core.js';
 import { makeAiVariasiCore } from './api/_ai-variasi-core.js';
+import { askAssistant } from './api/_ai-core.js';
+import { maskBankInfo, mergeBankInfo, mergeQrisInfo, validateQrisUpload } from './api/_payment-settings.js';
+import { handleAiAsisten } from './api/ai-asisten.js';
 import { buktiObjectPath, buktiPathForUnit, buktiPathForIdeOrder } from './api/_receipt-path.js';
 import { mintSessionToken, validateSessionToken } from './api/_token.js';
 import { checkAdminPassword, adminPasswordConfigured, mintAdminSession, sessionCookieHeader, clearCookieHeader, checkSessionCookie, originAllowed, loginRateLimited, loginSucceeded } from './api/_auth.js';
@@ -114,6 +117,14 @@ function validateProviderBaseUrl(raw) {
   if (/^169\.254\./.test(host) || host === '100.100.100.200' || host === 'fd00:ec2::254') return null;
   if (/^fe[89ab][0-9a-f]:/i.test(host)) return null;
   u.pathname = u.pathname.replace(/\/(?:models|chat\/completions)\/?$/i, '').replace(/\/$/, '');
+  // Gemini native (/v1beta) menolak API key Bearer dan meminta OAuth;
+  // jalur OpenAI-compatible yang dipakai Control adalah /v1beta/openai.
+  // Lengkapi alamat Gemini yang belum ada /openai-nya agar Ambil/Test
+  // model dan chat tidak jatuh 401, termasuk data lama yang tersimpan.
+  if (host === 'generativelanguage.googleapis.com'
+      && /^\/?(?:v1beta(?:\/openai)?|v1)?$/i.test(u.pathname)) {
+    u.pathname = '/v1beta/openai';
+  }
   return u.toString().replace(/\/$/, '');
 }
 function scrubSecret(text, apiKey) {
@@ -135,18 +146,11 @@ function maskAiProviders(value) {
     return { ...rest, apiKey: '', apiKeySet: Boolean(apiKey), apiKeyLast4: apiKey ? secretLast4(apiKey) : '', apiKeyMasked: secretMasked(apiKey) };
   });
 }
-function maskBankInfo(value) {
-  const v = parseMaybeJson(value);
-  if (!v || typeof v !== 'object' || Array.isArray(v)) return value;
-  const num = v.account_number ?? v.accountNumber ?? '';
-  const { accountNumber, ...rest } = v;
-  return { ...rest, account_number: '', account_number_set: Boolean(num), account_number_last4: num ? secretLast4(num) : '', account_number_masked: secretMasked(num) };
-}
 function maskSettingsRow(row) {
   if (!row || typeof row !== 'object' || !('value' in row)) return row;
   const value = parseMaybeJson(row.value);
   const looksAi = Array.isArray(value) && value.some((p) => p && typeof p === 'object' && 'apiKey' in p);
-  const looksBank = value && typeof value === 'object' && !Array.isArray(value) && ('account_number' in value || 'accountNumber' in value);
+  const looksBank = value && typeof value === 'object' && !Array.isArray(value) && ('account_number' in value || 'accountNumber' in value || Array.isArray(value.accounts));
   if (row.key === 'ai_providers' || (!row.key && looksAi)) return { ...row, value: maskAiProviders(value) };
   if (row.key === 'bank_info' || (!row.key && looksBank)) return { ...row, value: maskBankInfo(value) };
   return row;
@@ -185,17 +189,6 @@ function mergeAiProviders(incoming, existing) {
     };
   });
 }
-function mergeBankInfo(incoming, existing) {
-  const v = parseMaybeJson(incoming);
-  if (!v || typeof v !== 'object' || Array.isArray(v)) throw Object.assign(new Error('invalid_bank_info'), { status: 400 });
-  const old = parseMaybeJson(existing);
-  const base = old && typeof old === 'object' && !Array.isArray(old) ? { ...old } : {};
-  const { account_number_last4, account_number_masked, account_number_set, clear_account_number, accountNumber, ...rest } = v;
-  const typed = String(v.account_number ?? accountNumber ?? '').trim();
-  const keep = String(base.account_number ?? base.accountNumber ?? '');
-  delete base.accountNumber;
-  return { ...base, ...rest, account_number: clear_account_number ? '' : (!typed || isMaskedSecret(typed) ? keep : typed) };
-}
 async function fetchExistingSecretSettings(base, svc) {
   const r = await fetch(`${base}/rest/v1/settings?key=in.(ai_providers,bank_info)&select=key,value`, {
     headers: { apikey: svc, Authorization: `Bearer ${svc}` },
@@ -218,7 +211,7 @@ async function prepareSettingsWrite({ method, path: reqPath, data, base, svc }) 
   })();
   const rows = Array.isArray(data) ? data : [data];
   const touches = rows.some((row) => row && typeof row === 'object' && 'value' in row
-    && SECRET_SETTINGS_KEYS.has(row.key || queryKey));
+    && (SECRET_SETTINGS_KEYS.has(row.key || queryKey) || (row.key || queryKey) === 'qris_url'));
   if (!touches) return data;
   const existing = await fetchExistingSecretSettings(base, svc);
   const merged = rows.map((row) => {
@@ -226,6 +219,7 @@ async function prepareSettingsWrite({ method, path: reqPath, data, base, svc }) 
     const key = row.key || queryKey;
     if (key === 'ai_providers') return { ...row, value: mergeAiProviders(row.value, existing.get(key)) };
     if (key === 'bank_info') return { ...row, value: mergeBankInfo(row.value, existing.get(key)) };
+    if (key === 'qris_url') return { ...row, value: mergeQrisInfo(row.value) };
     return row;
   });
   return Array.isArray(data) ? merged : merged[0];
@@ -326,6 +320,30 @@ async function proxy(req, res) {
     } catch (e) { return json(res, e.status || 502, { error: e.message || 'ai_test_failed' }); }
   }
 
+  /* Asisten AI: sama persis api/rest.js (gateway server-side, persona
+     agent_config, gate sesi admin di atas). */
+  if (body.aiChat === true) {
+    try {
+      let persona = '';
+      try {
+        const r = await fetch(`${base}/rest/v1/settings?key=eq.agent_config&select=value&limit=1`, {
+          headers: { apikey: svc, Authorization: `Bearer ${svc}` },
+          signal: AbortSignal.timeout(10000),
+        });
+        if (r.ok) {
+          const rows = await r.json().catch(() => []);
+          let v = rows?.[0]?.value;
+          if (typeof v === 'string') { try { v = JSON.parse(v); } catch { v = null; } }
+          persona = String(v?.persona || '');
+        }
+      } catch { /* persona opsional */ }
+      const out = await askAssistant({ supabaseUrl: base, serviceKey: svc, question: body.question, persona });
+      return json(res, 200, out.ok
+        ? { ok: true, answer: out.answer, provider: out.provider, model: out.model, ms: out.ms, usage: out.usage ?? null }
+        : { ok: false, error: out.error || 'ai_chat_failed', detail: out.message || '', ms: out.ms ?? null });
+    } catch (e) { return json(res, 502, { error: 'ai_chat_failed', detail: String((e && e.message) || e).slice(0, 200) }); }
+  }
+
   let target;
   let options;
   let restTable = '';
@@ -390,11 +408,10 @@ async function proxy(req, res) {
   }
 
   if (body.storage === true) {
-    const bucket = String(body.bucket || '');
-    const filename = String(body.filename || '');
-    if (bucket !== 'qris' || !/^merchant-qris\.(png|jpe?g|webp)$/i.test(filename)) return json(res, 400, { error: 'invalid_storage_upload' });
-    target = `${base}/storage/v1/object/${bucket}/${filename}`;
-    options = { method: 'POST', headers: { apikey: svc, Authorization: `Bearer ${svc}`, 'Content-Type': body.contentType, 'x-upsert': 'true' }, body: Buffer.from(String(body.data || ''), 'base64') };
+    const upload = validateQrisUpload(body);
+    if (!upload) return json(res, 400, { error: 'invalid_storage_upload' });
+    target = `${base}/storage/v1/object/${upload.bucket}/${upload.filename}`;
+    options = { method: 'POST', headers: { apikey: svc, Authorization: `Bearer ${svc}`, 'Content-Type': upload.contentType, 'x-upsert': 'true' }, body: Buffer.from(upload.encoded, 'base64') };
   } else {
     const targetPath = String(body.path || '');
     if (targetPath.startsWith('/rest/v1/rpc/')) {
@@ -513,6 +530,20 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (urlPath === '/api/rest') return await proxy(req, res);
+
+    // POST /api/ai-asisten — endpoint publik widget mitra (dev local;
+    // SATU SUMBER logika dgn api/ai-asisten.js: CORS mitra, rate limit,
+    // pertanyaan maks 1000 karakter, otak settings server-side).
+    if (urlPath === '/api/ai-asisten') {
+      let body = {};
+      if (req.method === 'POST') {
+        try { body = await readBody(req); } catch { body = '__bad_json__'; }
+      }
+      const ip = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'unknown').split(',')[0].trim();
+      const out = await handleAiAsisten({ method: req.method, origin: req.headers.origin, ip, body });
+      res.writeHead(out.status, { 'Content-Type': 'application/json', ...out.headers });
+      return res.end(out.json === null ? '' : JSON.stringify(out.json));
+    }
 
     // POST /api/ai-test — uji koneksi provider AI (dev local; mirror api/ai-test.js)
     if (req.method === 'POST' && urlPath === '/api/ai-test') {

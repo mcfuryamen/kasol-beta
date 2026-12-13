@@ -1,9 +1,10 @@
-import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { Fragment, useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type ApiResponse } from "./api";
 import { BlueprintCms } from "./KopiCms";
 import {
 CustomDatePicker,
+CustomFileInput,
 CustomNumberInput,
 CustomPasswordInput,
 CustomSearchBox,
@@ -15,8 +16,12 @@ import { pushToast } from "./toast";
 import { SheetFooter, SheetFooterSlotContext } from "./sheet-footer";
 import { LegalEditor } from "./legal";
 import {
+  activeCatalogDuplicateCount,
   BLUEPRINT_SYNC_ISSUE_LABEL,
   blueprintCategory,
+  blueprintEstimate,
+  EMPTY_BLUEPRINT_ESTIMATE,
+  type BlueprintEstimate,
   blueprintChapterCount,
   blueprintImageUrl,
   blueprintPublicKey,
@@ -239,6 +244,9 @@ type SheetRender = {
   title: string; sub?: string; avatarText?: string; avatarTone?: string; body: ReactNode;
   /** Tombol aksi modal: tinggal di footer (dasar sheet), bukan di konten. */
   footer?: ReactNode;
+  /** Aksi ringkas di header modal, di kiri tombol tutup
+      (mis. tombol Sinkronkan detail blueprint). */
+  headerActions?: ReactNode;
 };
 
 /* Aturan tetap modal Kasol Control:
@@ -281,7 +289,7 @@ type CrudEntity =
 type CrudField = {
   key: string;
   label: string;
-  type?: "text" | "textarea" | "number" | "select" | "checkbox" | "checkboxes" | "date" | "password";
+  type?: "text" | "textarea" | "number" | "select" | "checkbox" | "checkboxes" | "date" | "password" | "image";
   format?: "lines" | "comma" | "json" | "tutorials";
   options?: { value: string; label: string }[];
   placeholder?: string;
@@ -290,6 +298,16 @@ type CrudField = {
   wide?: boolean;
   rows?: number;
   disabledOnEdit?: boolean;
+  /* Tombol aksi di bawah field (mis. Ambil model / Test model AI);
+     run menerima nilai form + setter, toast diurus run sendiri. */
+  actions?: {
+    label: string;
+    busyLabel: string;
+    run: (
+      values: Record<string, unknown>,
+      setValue: (key: string, value: unknown) => void,
+    ) => Promise<void>;
+  }[];
 };
 
 type CrudConfig = {
@@ -338,6 +356,121 @@ function fieldInitialValue(field: CrudField, row: Row | null, defaults?: Row): u
   return raw === null || raw === undefined ? "" : s(raw);
 }
 
+const COMPANY_NAME = "PT Mesin Kasir Solo";
+const COMPANY_LOGO_FALLBACK = "assets/logo.png";
+
+const isValidLogoValue = (value: string): boolean =>
+  !value ||
+  /^https?:\/\/\S+$/i.test(value) ||
+  /^data:image\/(?:png|jpe?g|webp);base64,[a-z0-9+/=]+$/i.test(value);
+
+async function readLogoFile(file: File): Promise<string> {
+  if (!/^image\/(?:png|jpe?g|webp)$/i.test(file.type)) {
+    throw new Error("Logo harus berupa gambar PNG, JPG, atau WebP.");
+  }
+  if (file.size > 5 * 1024 * 1024) {
+    throw new Error("Logo terlalu besar. Pilih gambar maksimal 5 MB.");
+  }
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const image = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => reject(new Error("Gambar logo belum bisa dibaca."));
+      img.src = objectUrl;
+    });
+    for (const maxSize of [512, 384, 256]) {
+      const scale = Math.min(1, maxSize / Math.max(image.naturalWidth, image.naturalHeight));
+      const width = Math.max(1, Math.round(image.naturalWidth * scale));
+      const height = Math.max(1, Math.round(image.naturalHeight * scale));
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      const context = canvas.getContext("2d");
+      if (!context) throw new Error("Gambar logo belum bisa disiapkan.");
+      context.drawImage(image, 0, 0, width, height);
+      const dataUrl = canvas.toDataURL("image/webp", 0.9);
+      if (dataUrl.length <= 600_000 || maxSize === 256) return dataUrl;
+    }
+    throw new Error("Gambar logo belum bisa disiapkan.");
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
+function CrudImageField({
+  field,
+  value,
+  disabled,
+  onChange,
+}: {
+  field: CrudField;
+  value: string;
+  disabled?: boolean;
+  onChange: (value: string) => void;
+}) {
+  const [file, setFile] = useState<File | null>(null);
+  const [busy, setBusy] = useState(false);
+  const isUpload = value.startsWith("data:image/");
+  return (
+    <div className="crud-image-field">
+      <div className="crud-image-preview">
+        <img src={value || COMPANY_LOGO_FALLBACK} alt={`Logo ${COMPANY_NAME}`} />
+        <span>{value ? (isUpload ? "Logo unggahan" : "Logo dari tautan") : "Logo bawaan"}</span>
+      </div>
+      <div className="crud-image-controls">
+        <CustomFileInput
+          ariaLabel={field.label}
+          accept="image/png,image/jpeg,image/webp"
+          file={file}
+          disabled={disabled || busy}
+          buttonLabel={busy ? "Menyiapkan…" : "Unggah logo"}
+          onChange={(nextFile) => {
+            setFile(nextFile);
+            if (!nextFile) return;
+            setBusy(true);
+            void readLogoFile(nextFile)
+              .then((dataUrl) => {
+                onChange(dataUrl);
+                pushToast("success", "Logo siap disimpan.");
+              })
+              .catch((error: unknown) => {
+                setFile(null);
+                pushToast("error", error instanceof Error ? error.message : "Logo belum bisa dibaca.");
+              })
+              .finally(() => setBusy(false));
+          }}
+        />
+        <CustomTextInput
+          id={`crud-setting-${field.key}`}
+          className="form-input"
+          aria-label={`Tautan ${field.label.toLowerCase()}`}
+          value={isUpload ? "" : value}
+          placeholder={isUpload ? "Logo unggahan tersimpan" : "Atau tempel tautan gambar logo"}
+          disabled={disabled || busy}
+          onChange={(e) => {
+            setFile(null);
+            onChange(e.target.value);
+          }}
+        />
+        {value && (
+          <button
+            type="button"
+            className="mini-btn"
+            disabled={disabled || busy}
+            onClick={() => {
+              setFile(null);
+              onChange("");
+            }}
+          >
+            Pakai logo bawaan
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function CrudForm({
   config,
   row,
@@ -371,6 +504,11 @@ function CrudForm({
 
   const save = useMutation({
     mutationFn: async (): Promise<string> => {
+      for (const field of config.fields) {
+        if (field.type === "image" && !isValidLogoValue(s(values[field.key]).trim())) {
+          throw new Error(`${field.label} harus berupa unggahan PNG, JPG, WebP, atau tautan gambar yang valid.`);
+        }
+      }
       if (config.remoteSave) {
         for (const field of config.fields) {
           const value = values[field.key];
@@ -584,6 +722,13 @@ function CrudForm({
                   disabled={disabled}
                   onChange={(v) => setValue(field.key, v)}
                 />
+              ) : field.type === "image" ? (
+                <CrudImageField
+                  field={field}
+                  value={s(value)}
+                  disabled={disabled}
+                  onChange={(v) => setValue(field.key, v)}
+                />
               ) : field.type === "password" ? (
                 <CustomPasswordInput
                   id={`crud-${config.entity}-${field.key}`}
@@ -607,6 +752,31 @@ function CrudForm({
                 />
               )}
               {field.hint && <span className="crud-hint">{field.hint}</span>}
+              {field.actions && field.actions.length > 0 && (
+                <span className="crud-field-actions">
+                  {field.actions.map((action) => (
+                    <button
+                      key={action.label}
+                      type="button"
+                      className="btn ghost small"
+                      onClick={async (e) => {
+                        const btn = e.currentTarget;
+                        const label = btn.textContent;
+                        btn.disabled = true;
+                        btn.textContent = action.busyLabel;
+                        try {
+                          await action.run(values, setValue);
+                        } finally {
+                          btn.disabled = false;
+                          btn.textContent = label;
+                        }
+                      }}
+                    >
+                      {action.label}
+                    </button>
+                  ))}
+                </span>
+              )}
             </div>
           );
         };
@@ -1060,7 +1230,7 @@ export function App() {
     retry: 1,
   });
   const data = boot.data;
-  const refresh = () => void queryClient.invalidateQueries({ queryKey: ["control-bootstrap"] });
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ["control-bootstrap"] });
   const logout = useMutation({
     mutationFn: () => api.controlLogout({}),
     onSuccess: () => { setSheetStack([]); refresh(); },
@@ -1390,6 +1560,7 @@ function SheetModal({
             <h2>{view.title}</h2>
             {view.sub && <div className="sub">{view.sub}</div>}
           </div>
+          {view.headerActions}
           <button className="icon-btn" aria-label="Tutup" onClick={onClose}>
             <Icon name="x" size={18} />
           </button>
@@ -1409,7 +1580,7 @@ type Ctx = {
   data: Bootstrap;
   go: (v: View) => void;
   open: (sheet: Sheet) => void;
-  refresh: () => void;
+  refresh: () => Promise<void>;
   badge: (id: View) => number;
   crud: (config: CrudConfig, row?: Row | null) => void;
   close: () => void;
@@ -3868,6 +4039,9 @@ type BlueprintItem = {
      jualan, fallback meta.category dokumen CMS. Kosong = belum
      diatur, filter kategori web tidak mengenalnya. */
   category: string;
+  /* Estimasi usaha dari Supabase: meta.estimate dokumen CMS,
+     fallback estimate entri katalog. */
+  estimate: BlueprintEstimate;
   packages: Record<string, Row>;
   catalog: Row | null;
   cms: Row | null;
@@ -3903,10 +4077,6 @@ const packageEntries = (packages: Record<string, Row>): [string, Row][] => {
   ];
   return keys.map((k) => [k, packages[k] ?? {}]);
 };
-const packagePriceLabel = (pkg: Row): string =>
-  pkg.price === null || pkg.price === undefined || s(pkg.price) === ""
-    ? "Harga belum diatur"
-    : rp(pkg.price);
 const blueprintPriceSummary = (item: BlueprintItem): string => {
   const prices = packageEntries(item.packages)
     .map(([, pkg]) => pkg.price)
@@ -3939,6 +4109,7 @@ function buildBlueprintItems(d: Bootstrap): BlueprintItem[] {
     bundleApp: "",
     imageUrl: "",
     category: "",
+    estimate: { ...EMPTY_BLUEPRINT_ESTIMATE },
     packages: {},
     catalog: null,
     cms: null,
@@ -3994,6 +4165,7 @@ function buildBlueprintItems(d: Bootstrap): BlueprintItem[] {
     item.bundleApp = s(primary.bundleApp);
     item.imageUrl = blueprintImageUrl(primary);
     item.category = blueprintCategory(primary);
+    item.estimate = blueprintEstimate(primary);
     item.packages = (primary.packages ?? {}) as Record<string, Row>;
     item.catalog = primary;
     item.inCatalog = true;
@@ -4054,6 +4226,7 @@ function buildBlueprintItems(d: Bootstrap): BlueprintItem[] {
       existing.chapterCount = blueprintChapterCount(meta, doc, existing.catalog);
       existing.imageUrl = blueprintImageUrl(meta, existing.catalog);
       existing.category = blueprintCategory(meta, existing.catalog);
+      existing.estimate = blueprintEstimate(meta, existing.catalog);
       if (!existing.key) existing.key = s(meta.key);
     } else {
       const item = ensure(slug);
@@ -4063,6 +4236,7 @@ function buildBlueprintItems(d: Bootstrap): BlueprintItem[] {
       item.bundleApp = s(pricing.bundleApp ?? meta.bundleApp);
       item.imageUrl = blueprintImageUrl(meta);
       item.category = blueprintCategory(meta);
+      item.estimate = blueprintEstimate(meta);
       item.packages = pricingPackages;
       item.cms = doc;
       item.status = status;
@@ -4081,7 +4255,7 @@ function buildBlueprintItems(d: Bootstrap): BlueprintItem[] {
       inCatalog: item.inCatalog,
       catalogStatus: s(item.catalog?.status).toLowerCase(),
       catalogVisible: item.catalog?.visible === true,
-      catalogDuplicates: item.duplicateCatalog.length,
+      catalogDuplicates: activeCatalogDuplicateCount(item.duplicateCatalog),
       publicStatus: item.publicStatus,
       publicChapters: item.publicChapters,
       publishedRevisions: item.revisions.filter((r) => docStatusOf(r) === "tayang").length,
@@ -4119,220 +4293,731 @@ function openBlueprintEditor(ctx: Ctx, item: BlueprintItem) {
   });
 }
 
-function BlueprintPriceEditor({
+/** Nilai baris info yang bisa diedit langsung di tempatnya:
+    tampilan diamnya persis baris info biasa (teks tebal + pensil
+    samar), diklik berubah jadi input segaris tanpa kotak form.
+    Enter / klik luar / tombol centang menyimpan, Esc / tombol ×
+    membatalkan, kosongkan lalu simpan untuk menghapus nilai. */
+function InlineEditText({
+  value,
+  display,
+  displayClassName,
+  emptyLabel = "Belum diisi",
+  placeholder,
+  ariaLabel,
+  maxLength,
+  inputMode,
+  suggestions,
+  collapseSpaces = true,
+  disabled = false,
+  onSave,
+}: {
+  value: string;
+  /** Teks diam bila beda dari nilai aslinya (mis. nama file gambar). */
+  display?: string;
+  displayClassName?: string;
+  emptyLabel?: string;
+  placeholder?: string;
+  ariaLabel: string;
+  maxLength?: number;
+  inputMode?: "text" | "numeric" | "decimal" | "url";
+  /** Pilihan cepat saat mengedit; diklik langsung tersimpan. */
+  suggestions?: { value: string; label: string }[];
+  collapseSpaces?: boolean;
+  disabled?: boolean;
+  onSave: (next: string) => Promise<void>;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(value);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const skipBlurRef = useRef(false);
+
+  const commit = async (raw: string) => {
+    if (saving) return;
+    const next = collapseSpaces ? raw.replace(/\s+/g, " ").trim() : raw.trim();
+    if (next === value) {
+      setEditing(false);
+      setError("");
+      return;
+    }
+    setSaving(true);
+    setError("");
+    try {
+      await onSave(next);
+      setEditing(false);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Belum bisa disimpan. Coba lagi.");
+    } finally {
+      setSaving(false);
+    }
+  };
+  const cancel = () => {
+    skipBlurRef.current = true;
+    setEditing(false);
+    setError("");
+  };
+
+  if (!editing) {
+    return (
+      <button
+        type="button"
+        className="inline-edit-value"
+        aria-label={`Ubah ${ariaLabel}: ${value || emptyLabel}`}
+        title="Klik untuk mengubah"
+        disabled={disabled}
+        onClick={() => {
+          setDraft(value);
+          setError("");
+          skipBlurRef.current = false;
+          setEditing(true);
+        }}
+      >
+        <span className={value ? displayClassName : "inline-edit-empty"}>
+          {value ? (display ?? value) : emptyLabel}
+        </span>
+        <Icon name="pencil" size={12} />
+      </button>
+    );
+  }
+  return (
+    <span className="inline-edit-box">
+      <span className="inline-edit-line">
+        <CustomTextInput
+          className="inline-edit-input"
+          aria-label={ariaLabel}
+          placeholder={placeholder}
+          maxLength={maxLength}
+          inputMode={inputMode}
+          value={draft}
+          autoFocus
+          autoComplete="off"
+          disabled={saving}
+          onFocus={(e) => e.currentTarget.select()}
+          onChange={(e) => {
+            setDraft(e.target.value);
+            setError("");
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              void commit(draft);
+            } else if (e.key === "Escape") {
+              e.preventDefault();
+              e.stopPropagation();
+              cancel();
+            }
+          }}
+          onBlur={() => {
+            if (skipBlurRef.current) {
+              skipBlurRef.current = false;
+              return;
+            }
+            void commit(draft);
+          }}
+        />
+        <button
+          type="button"
+          className="inline-edit-btn save"
+          aria-label={`Simpan ${ariaLabel}`}
+          disabled={saving}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => void commit(draft)}
+        >
+          <Icon name="check" size={15} />
+        </button>
+        <button
+          type="button"
+          className="inline-edit-btn"
+          aria-label={`Batal mengubah ${ariaLabel}`}
+          disabled={saving}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={cancel}
+        >
+          <Icon name="x" size={14} />
+        </button>
+      </span>
+      {saving && <span className="inline-edit-saving" role="status">Menyimpan…</span>}
+      {suggestions && suggestions.length > 0 && !saving && (
+        <span className="inline-edit-chips">
+          {suggestions.map((option) => (
+            <button
+              key={option.value || "__kosong"}
+              type="button"
+              className={`inline-edit-chip${option.value === value ? " on" : ""}`}
+              aria-label={`Pakai ${ariaLabel} ${option.label}`}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => void commit(option.value)}
+            >
+              {option.label}
+            </button>
+          ))}
+        </span>
+      )}
+      {error && <span className="inline-edit-error" role="alert">{error}</span>}
+    </span>
+  );
+}
+
+/** Harga paket sebagai baris info senyap di kartu Katalog & harga:
+    harga coret (bila ada, atau label samar untuk menambahnya) dan
+    harga jual sama-sama diklik lalu diedit langsung di baris itu,
+    tanpa sub-modal form dan tanpa tombol Ubah harga di footer.
+    Enter / klik luar menyimpan per nilai; kosongkan untuk menghapus.
+    Simpan tetap lewat api.saveBlueprintPrices dengan seluruh paket
+    supaya paket lain tidak hilang, termasuk blueprint draft yang
+    belum masuk katalog. */
+const parseBlueprintPrice = (raw: string): number | null => {
+  const text = raw.trim().replace(/^rp\s*/i, "").replace(/\s+/g, "");
+  if (!text) return null;
+  if (!/^\d+$/.test(text) && !/^\d{1,3}(\.\d{3})+$/.test(text)) {
+    throw new Error("Harga harus angka rupiah, contohnya 79000 atau 79.000.");
+  }
+  const value = Number(text.replace(/\./g, ""));
+  if (!Number.isSafeInteger(value) || value < 0) {
+    throw new Error("Harga harus angka rupiah, contohnya 79000 atau 79.000.");
+  }
+  return value;
+};
+const storedBlueprintPrice = (value: unknown): number | null =>
+  value === null || value === undefined || s(value).trim() === "" ? null : n(value);
+
+function BlueprintPackagePriceInline({
   item,
-  onDone,
-  onCancel,
+  packageKey,
+  pkg,
+  entries,
+  savingField,
+  onSavingFieldChange,
 }: {
   item: BlueprintItem;
-  onDone: () => void;
-  onCancel: () => void;
+  packageKey: string;
+  pkg: Row;
+  entries: [string, Row][];
+  savingField: string | null;
+  onSavingFieldChange: (field: string | null) => void;
 }) {
   const queryClient = useQueryClient();
-  const entries = packageEntries(
-    Object.keys(item.packages).length > 0 ? item.packages : DEFAULT_BLUEPRINT_PACKAGES,
-  );
-  const [values, setValues] = useState<Record<string, { price: string; priceBefore: string }>>(
-    () => Object.fromEntries(entries.map(([k, pkg]) => [k, {
-      price: pkg.price === null || pkg.price === undefined ? "" : s(pkg.price),
-      priceBefore: pkg.priceBefore === null || pkg.priceBefore === undefined ? "" : s(pkg.priceBefore),
-    }])),
-  );
-  const [error, setError] = useState("");
-  const save = useMutation({
-    mutationFn: () => api.saveBlueprintPrices({
-      slug: item.slug,
-      name: item.name,
-      key: item.key,
-      chapterCount: item.chapterCount,
-      bundleApp: item.bundleApp,
-      tayang: item.status === "tayang",
-      packages: Object.fromEntries(entries.map(([k, pkg]) => [k, {
-        label: s(pkg.label) || k,
-        price: values[k]?.price.trim() ? Number(values[k]?.price) : null,
-        priceBefore: values[k]?.priceBefore.trim() ? Number(values[k]?.priceBefore) : null,
-      }])),
-    }),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["control-bootstrap"] });
-      pushToast("success", `Harga paket ${item.name} tersimpan.`);
-      onDone();
-    },
-    onError: (e) => setError(e instanceof Error ? e.message : "Harga belum bisa disimpan."),
-  });
+  const label = s(pkg.label) || titleCase(packageKey);
+  const saveField = async (field: "price" | "priceBefore", raw: string) => {
+    const nextValue = parseBlueprintPrice(raw);
+    onSavingFieldChange(`${packageKey}:${field}`);
+    try {
+      await api.saveBlueprintPrices({
+        slug: item.slug,
+        name: item.name,
+        key: item.key,
+        chapterCount: item.chapterCount,
+        bundleApp: item.bundleApp,
+        tayang: item.status === "tayang",
+        packages: Object.fromEntries(entries.map(([key, entry]) => [key, {
+          label: s(entry.label) || key,
+          price: key === packageKey && field === "price"
+            ? nextValue
+            : storedBlueprintPrice(entry.price),
+          priceBefore: key === packageKey && field === "priceBefore"
+            ? nextValue
+            : storedBlueprintPrice(entry.priceBefore),
+        }])),
+      });
+      /* Tunggu data segar sebelum baris harga lain dibuka lagi,
+         supaya edit berikutnya tidak menimpa nilai yang baru. */
+      await queryClient.invalidateQueries({ queryKey: ["control-bootstrap"] })
+        .catch(() => undefined);
+      const fieldLabel = field === "price" ? "Harga" : "Harga coret";
+      pushToast("success", nextValue === null
+        ? `${fieldLabel} ${label} ${item.name} dikosongkan.`
+        : `${fieldLabel} ${label} ${item.name} tersimpan: ${rp(nextValue)}.`);
+    } finally {
+      onSavingFieldChange(null);
+    }
+  };
+  const price = storedBlueprintPrice(pkg.price);
+  const priceBefore = storedBlueprintPrice(pkg.priceBefore);
   return (
-    <div>
-      <p className="cd-lead">
-        Harga tinggal di konten blueprint ini. Kosongkan bila paket belum dijual.
-      </p>
-      {entries.map(([k, pkg]) => (
-        <section key={k} className="cd-card" style={{ marginBottom: 12 }}>
-          <h3>{s(pkg.label) || titleCase(k)}</h3>
-          <div className="cms-field-grid">
-            <label className="cms-field">
-              <span className="cms-field-label">Harga (Rp)</span>
-              <CustomNumberInput
-                ariaLabel={`Harga ${s(pkg.label) || k}`}
-                value={values[k]?.price ?? ""}
-                onChange={(value) => setValues((v) => ({ ...v, [k]: { price: value, priceBefore: v[k]?.priceBefore ?? "" } }))}
-              />
-            </label>
-            <label className="cms-field">
-              <span className="cms-field-label">Harga coret (Rp)</span>
-              <CustomNumberInput
-                ariaLabel={`Harga coret ${s(pkg.label) || k}`}
-                value={values[k]?.priceBefore ?? ""}
-                onChange={(value) => setValues((v) => ({ ...v, [k]: { price: v[k]?.price ?? "", priceBefore: value } }))}
-              />
-            </label>
-          </div>
-        </section>
-      ))}
-      {error && <p className="cms-save-error" role="alert">{error}</p>}
-      <SheetFooter>
-        <button className="btn ghost" onClick={onCancel}>Batal</button>
-        <button className="btn" disabled={save.isPending} onClick={() => save.mutate()}>
-          {save.isPending ? "Menyimpan…" : "Simpan harga"}
-        </button>
-      </SheetFooter>
-    </div>
+    <span className="blueprint-price-inline">
+      <InlineEditText
+        value={priceBefore === null ? "" : s(priceBefore)}
+        display={priceBefore === null ? undefined : rp(priceBefore)}
+        displayClassName="blueprint-price-before"
+        emptyLabel="Harga coret"
+        placeholder="cth. 99.000"
+        ariaLabel={`harga coret ${label} ${item.name}`}
+        maxLength={20}
+        inputMode="numeric"
+        collapseSpaces={false}
+        disabled={Boolean(savingField && savingField !== `${packageKey}:priceBefore`)}
+        onSave={(next) => saveField("priceBefore", next)}
+      />
+      {priceBefore !== null && <span aria-hidden="true">→</span>}
+      <InlineEditText
+        value={price === null ? "" : s(price)}
+        display={price === null ? undefined : rp(price)}
+        emptyLabel="Harga belum diatur"
+        placeholder="cth. 79.000"
+        ariaLabel={`harga ${label} ${item.name}`}
+        maxLength={20}
+        inputMode="numeric"
+        collapseSpaces={false}
+        disabled={Boolean(savingField && savingField !== `${packageKey}:price`)}
+        onSave={(next) => saveField("price", next)}
+      />
+    </span>
   );
 }
 
-/** Field gambar di modal detail blueprint. Nilai awal dari Supabase
-    (meta.image_url dokumen CMS, fallback katalog); simpan menyamakan
-    meta + katalog + terbitan web lewat api.saveBlueprintImage. */
-function BlueprintImageField({ item }: { item: BlueprintItem }) {
-  const queryClient = useQueryClient();
-  const [value, setValue] = useState(item.imageUrl);
-  const [error, setError] = useState("");
-  const [broken, setBroken] = useState(false);
-  const trimmed = value.trim();
-  const save = useMutation({
-    mutationFn: () => api.saveBlueprintImage({
-      slug: item.slug,
-      key: item.key,
-      imageUrl: trimmed,
-    }),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["control-bootstrap"] });
-      pushToast("success", trimmed
-        ? `Gambar ${item.name} tersimpan.`
-        : `Gambar ${item.name} dikosongkan.`);
-    },
-    onError: (e) => setError(e instanceof Error ? e.message : "Gambar belum bisa disimpan."),
-  });
+/** Kartu Katalog & harga modal blueprint. State simpan harga
+    bersama mengunci baris harga lain selama satu nilai disimpan,
+    supaya edit berurutan tidak saling menimpa data lama. */
+function BlueprintCatalogCard({
+  item,
+  priceEntries,
+}: {
+  item: BlueprintItem;
+  priceEntries: [string, Row][];
+}) {
+  const [savingField, setSavingField] = useState<string | null>(null);
   return (
-    <section className="cd-card cd-card-wide blueprint-image-card">
-      <h3>Gambar blueprint</h3>
-      {trimmed && !broken ? (
-        <img
-          className="blueprint-image-preview"
-          src={trimmed}
-          alt={`Gambar ${item.name}`}
-          loading="lazy"
-          onError={() => setBroken(true)}
-        />
-      ) : (
-        <div className="blueprint-image-empty">
-          {broken ? "Gambar tidak bisa dimuat. Periksa alamat gambarnya." : "Belum ada gambar blueprint."}
+    <CdInfoCard
+      title="Katalog & harga"
+      rows={[
+        ["Katalog", item.inCatalog ? "Masuk katalog" : "Belum masuk katalog"],
+        ...priceEntries.map(([k, pkg]) => [
+          s(pkg.label) || titleCase(k),
+          <BlueprintPackagePriceInline
+            key={`harga:${k}:${s(pkg.price)}:${s(pkg.priceBefore)}`}
+            item={item}
+            packageKey={k}
+            pkg={pkg}
+            entries={priceEntries}
+            savingField={savingField}
+            onSavingFieldChange={setSavingField}
+          />,
+        ] as DetailField),
+        ["Terbitan web", item.publicStatus
+          ? `${item.publicStatus} · ${num(item.publicChapters)} bab`
+          : "Belum ada"],
+        ["Sinkronisasi", item.syncIssues.length > 0
+          ? item.syncIssues.map((issue) => BLUEPRINT_SYNC_ISSUE_LABEL[issue]).join(" ")
+          : "Katalog dan terbitan web sudah sama"],
+        ...item.revisions.map((revision) => [
+          "Revisi",
+          `${s(revision.slug)} · ${s(revision.status) === "published" ? "Tayang" : "Draft"} · ${fmtDateTime(revision.updated_at)}`,
+        ] as DetailField),
+        ...(item.duplicateCatalog.length > 0
+          ? [["Entri dobel", `${num(item.duplicateCatalog.length)} entri disembunyikan dari daftar, datanya tidak dihapus`] as DetailField]
+          : []),
+      ]}
+    />
+  );
+}
+
+/* Kategori baku filter katalog Ide Bisnis; kategori blueprint
+   lain dan kategori baru bebas ikut jadi pilihan cepat. */
+const BLUEPRINT_CATEGORY_OPTIONS = [
+  "Kuliner", "Toko & Retail", "Jasa", "Petshop",
+  "Kesehatan & Kecantikan", "Pendidikan & Kursus", "Daur Ulang", "Lainnya",
+];
+
+/** Baris Kategori di kartu Blueprint: edit langsung di barisnya,
+    tanpa kartu form terpisah. Pilihan cepat = kategori baku +
+    kategori blueprint lain; kategori baru ditulis bebas lalu Enter.
+    Simpan menyamakan meta + katalog + terbitan web di Supabase
+    lewat api.saveBlueprintCategory. */
+function BlueprintCategoryInline({
+  item,
+  knownCategories,
+}: {
+  item: BlueprintItem;
+  knownCategories: string[];
+}) {
+  const queryClient = useQueryClient();
+  const suggestions = useMemo(() => {
+    const seen = new Set<string>();
+    const list: string[] = [];
+    for (const value of [...BLUEPRINT_CATEGORY_OPTIONS, ...knownCategories, item.category]) {
+      const category = value.trim();
+      if (!category || seen.has(category.toLowerCase())) continue;
+      seen.add(category.toLowerCase());
+      list.push(category);
+    }
+    return [
+      ...list.map((category) => ({ value: category, label: category })),
+      ...(item.category ? [{ value: "", label: "Tanpa kategori" }] : []),
+    ];
+  }, [knownCategories, item.category]);
+  return (
+    <InlineEditText
+      value={item.category}
+      emptyLabel="Belum ada kategori"
+      placeholder="Tulis kategori, lalu Enter"
+      ariaLabel={`kategori ${item.name}`}
+      maxLength={60}
+      suggestions={suggestions}
+      onSave={async (category) => {
+        await api.saveBlueprintCategory({ slug: item.slug, key: item.key, category });
+        void queryClient.invalidateQueries({ queryKey: ["control-bootstrap"] });
+        pushToast("success", category
+          ? `Kategori ${item.name} tersimpan: ${category}.`
+          : `Kategori ${item.name} dikosongkan.`);
+      }}
+    />
+  );
+}
+
+/** Estimasi usaha sebagai baris info senyap: modal, margin, BEP,
+    balik modal. Nilai dari Supabase (meta dokumen CMS, fallback
+    katalog/terbitan web); teks bebas supaya bisa rentang + satuan
+    usaha masing-masing, contohnya jadi placeholder saat diedit.
+    Simpan menyamakan meta + katalog + terbitan web lewat
+    api.saveBlueprintEstimate. */
+const BLUEPRINT_ESTIMATE_FIELDS: {
+  key: keyof BlueprintEstimate;
+  label: string;
+  placeholder: string;
+}[] = [
+  { key: "modal", label: "Estimasi modal", placeholder: "cth. Rp3–6 juta" },
+  { key: "margin", label: "Margin", placeholder: "cth. 35–50%" },
+  { key: "bep", label: "BEP", placeholder: "cth. 18 box/hari" },
+  { key: "balikModal", label: "Balik modal", placeholder: "cth. 2–4 bulan" },
+];
+
+function BlueprintEstimateCard({ item }: { item: BlueprintItem }) {
+  const queryClient = useQueryClient();
+  return (
+    <CdInfoCard
+      title="Estimasi usaha"
+      rows={BLUEPRINT_ESTIMATE_FIELDS.map((field) => [
+        field.label,
+        <InlineEditText
+          key={field.key}
+          value={item.estimate[field.key] ?? ""}
+          placeholder={field.placeholder}
+          ariaLabel={`${field.label.toLowerCase()} ${item.name}`}
+          maxLength={60}
+          onSave={async (next) => {
+            await api.saveBlueprintEstimate({
+              slug: item.slug,
+              key: item.key,
+              estimate: { ...item.estimate, [field.key]: next || null },
+            });
+            void queryClient.invalidateQueries({ queryKey: ["control-bootstrap"] });
+            pushToast("success", next
+              ? `${field.label} ${item.name} tersimpan: ${next}.`
+              : `${field.label} ${item.name} dikosongkan.`);
+          }}
+        />,
+      ] as DetailField)}
+    />
+  );
+}
+
+/** Baris Gambar di kartu Blueprint: thumbnail kecil + nama file,
+    keduanya senyap seperti baris info lain. Thumbnail diklik baru
+    gambar ukuran asli tampil di overlay (pola bukti pembayaran);
+    nama file diklik untuk mengedit URL-nya langsung di baris itu.
+    Nilai dari Supabase (meta.image_url dokumen CMS, fallback
+    katalog); simpan menyamakan meta + katalog + terbitan web
+    lewat api.saveBlueprintImage. */
+function BlueprintImageInline({ item }: { item: BlueprintItem }) {
+  const queryClient = useQueryClient();
+  const [broken, setBroken] = useState(false);
+  const [overlayOpen, setOverlayOpen] = useState(false);
+  const [zoom, setZoom] = useState(1);
+  const clampZoom = (v: number) => Math.min(4, Math.max(0.5, Math.round(v * 4) / 4));
+  const fileName = useMemo(() => {
+    if (!item.imageUrl) return undefined;
+    try {
+      const segment = new URL(item.imageUrl).pathname.split("/").filter(Boolean).pop();
+      return segment ? decodeURIComponent(segment) : item.imageUrl;
+    } catch {
+      return item.imageUrl;
+    }
+  }, [item.imageUrl]);
+
+  useEffect(() => {
+    setBroken(false);
+  }, [item.imageUrl]);
+
+  useEffect(() => {
+    if (!overlayOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOverlayOpen(false);
+      if (e.key === "+" || e.key === "=") setZoom((v) => clampZoom(v + 0.25));
+      if (e.key === "-") setZoom((v) => clampZoom(v - 0.25));
+      if (e.key === "0") setZoom(1);
+    };
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [overlayOpen]);
+
+  return (
+    <>
+      <span className="blueprint-image-inline">
+        {item.imageUrl && !broken ? (
+          <button
+            type="button"
+            className="blueprint-image-thumb"
+            aria-haspopup="dialog"
+            aria-label={`Lihat gambar ${item.name} ukuran asli`}
+            onClick={() => { setZoom(1); setOverlayOpen(true); }}
+          >
+            <img
+              src={item.imageUrl}
+              alt=""
+              loading="lazy"
+              onError={() => setBroken(true)}
+            />
+            <span className="blueprint-image-thumb-hint">
+              <Icon name="expand" size={11} />
+            </span>
+          </button>
+        ) : (
+          <span className="blueprint-image-thumb empty" aria-hidden="true">
+            <Icon name="laporan" size={18} />
+          </span>
+        )}
+        <span className="blueprint-image-main">
+          <InlineEditText
+            value={item.imageUrl}
+            display={fileName}
+            emptyLabel="Belum ada gambar"
+            placeholder="https://…/gambar-blueprint.webp"
+            ariaLabel={`URL gambar ${item.name}`}
+            collapseSpaces={false}
+            onSave={async (imageUrl) => {
+              await api.saveBlueprintImage({ slug: item.slug, key: item.key, imageUrl });
+              void queryClient.invalidateQueries({ queryKey: ["control-bootstrap"] });
+              pushToast("success", imageUrl
+                ? `Gambar ${item.name} tersimpan.`
+                : `Gambar ${item.name} dikosongkan.`);
+            }}
+          />
+          {broken && (
+            <span className="inline-edit-error" role="alert">
+              Gambar tidak bisa dimuat. Periksa alamat gambarnya.
+            </span>
+          )}
+        </span>
+      </span>
+      {overlayOpen && item.imageUrl && !broken && (
+        <div
+          className="proof-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Gambar ${item.name} ukuran asli`}
+          onClick={(e) => { if (e.target === e.currentTarget) setOverlayOpen(false); }}
+        >
+          <div className="proof-overlay-head">
+            <div className="proof-overlay-title">
+              <b>Gambar {item.name}</b>
+              <span>{item.slug}</span>
+            </div>
+            <div className="proof-overlay-tools">
+              <span className="proof-zoom" role="group" aria-label="Zoom gambar blueprint">
+                <button
+                  type="button"
+                  className="proof-tool-btn"
+                  aria-label="Zoom out gambar blueprint"
+                  disabled={zoom <= 0.5}
+                  onClick={() => setZoom((v) => clampZoom(v - 0.25))}
+                >
+                  <Icon name="minus" size={16} />
+                </button>
+                <button
+                  type="button"
+                  className="proof-tool-btn proof-zoom-level"
+                  aria-label="Atur zoom gambar blueprint ke pas layar"
+                  onClick={() => setZoom(1)}
+                >
+                  {Math.round(zoom * 100)}%
+                </button>
+                <button
+                  type="button"
+                  className="proof-tool-btn"
+                  aria-label="Zoom in gambar blueprint"
+                  disabled={zoom >= 4}
+                  onClick={() => setZoom((v) => clampZoom(v + 0.25))}
+                >
+                  <Icon name="plus" size={16} />
+                </button>
+              </span>
+              <a
+                className="proof-tool-btn proof-tool-link"
+                href={item.imageUrl}
+                target="_blank"
+                rel="noreferrer"
+                aria-label={`Buka gambar ${item.name} ukuran penuh di tab baru`}
+              >
+                <Icon name="external" size={15} /> Ukuran penuh
+              </a>
+              <button
+                type="button"
+                className="proof-tool-btn"
+                aria-label="Tutup gambar ukuran asli"
+                autoFocus
+                onClick={() => setOverlayOpen(false)}
+              >
+                <Icon name="x" size={17} />
+              </button>
+            </div>
+          </div>
+          <div
+            className="proof-overlay-stage"
+            onClick={(e) => { if (e.target === e.currentTarget) setOverlayOpen(false); }}
+          >
+            <div
+              className="proof-overlay-canvas"
+              style={{ width: `${zoom * 100}%` }}
+            >
+              <img
+                src={item.imageUrl}
+                alt={`Gambar ${item.name}`}
+                className={zoom > 1 ? "zoomed" : zoom < 1 ? "shrunk" : ""}
+                onClick={() => setZoom((v) => (v === 1 ? 2 : 1))}
+              />
+            </div>
+          </div>
+          <p className="proof-overlay-note">
+            Klik gambar untuk zoom in/out, atau pakai tombol − / + di atas.
+          </p>
         </div>
       )}
-      <label className="cms-field">
-        <span className="cms-field-label">URL gambar</span>
-        <CustomTextInput
-          className="form-input"
-          aria-label={`URL gambar ${item.name}`}
-          placeholder="https://…/gambar-blueprint.webp"
-          value={value}
-          autoComplete="off"
-          autoCapitalize="off"
-          autoCorrect="off"
-          spellCheck={false}
-          onChange={(e) => {
-            setValue(e.target.value);
-            setBroken(false);
-            setError("");
-          }}
-        />
-        <span className="cms-field-hint">
-          Gambar ini tampil di katalog Ide Bisnis. Kosongkan lalu simpan bila gambarnya mau dihapus.
-        </span>
-      </label>
-      {error && <p className="cms-save-error" role="alert">{error}</p>}
-      <div className="blueprint-image-actions">
-        <button
-          className="btn ghost small"
-          disabled={save.isPending || trimmed === item.imageUrl}
-          onClick={() => save.mutate()}
-        >
-          {save.isPending ? "Menyimpan…" : "Simpan gambar"}
-        </button>
-      </div>
-    </section>
+    </>
   );
 }
 
-/** Field kategori di modal detail blueprint. Nilai awal dari
-    Supabase (category entri katalog, fallback meta.category);
-    simpan menyamakan meta + katalog + terbitan web lewat
-    api.saveBlueprintCategory. */
-function BlueprintCategoryField({ item }: { item: BlueprintItem }) {
+/* Tombol sinkron di header modal detail blueprint: selalu tampil
+   apa pun statusnya, labelnya menunjukkan proses dan hasil
+   terakhir (berhasil/gagal menetap, bukan cuma toast), titik
+   kuning menandai masih perlu sinkron. Detail statusnya tetap
+   tampil sebagai baris info di kartu Katalog & harga. Hasilnya
+   dari verifikasi baca ulang di api.syncBlueprintPublication. */
+function BlueprintSyncButton({ item }: { item: BlueprintItem }) {
   const queryClient = useQueryClient();
-  const [value, setValue] = useState(item.category);
-  const [error, setError] = useState("");
-  const trimmed = value.trim().replace(/\s+/g, " ");
-  const save = useMutation({
-    mutationFn: () => api.saveBlueprintCategory({
-      slug: item.slug,
-      key: item.key,
-      category: trimmed,
-    }),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["control-bootstrap"] });
-      pushToast("success", trimmed
-        ? `Kategori ${item.name} tersimpan: ${trimmed}.`
-        : `Kategori ${item.name} dikosongkan.`);
+  const [result, setResult] = useState<"success" | "error" | null>(null);
+  const sync = useMutation({
+    mutationFn: () => api.syncBlueprintPublication({ slug: item.slug }),
+    onMutate: () => setResult(null),
+    onSuccess: async (res) => {
+      /* Muat ulang data dulu supaya chip "Perlu sinkron" ikut
+         hilang sebelum hasil berhasil ditampilkan. */
+      await queryClient.invalidateQueries({ queryKey: ["control-bootstrap"] });
+      if (res.remainingIssues.length === 0) {
+        setResult("success");
+        pushToast("success",
+          `Sinkron berhasil — katalog dan terbitan web ${item.name} sudah sama. ` +
+          `Chip "Perlu sinkron" sudah hilang.`);
+      } else {
+        setResult("error");
+        pushToast("error",
+          `Sinkron jalan, tapi masih ada yang belum beres: ${res.remainingIssues.join("; ")}. ` +
+          `Chip "Perlu sinkron" tetap tampil sampai ini beres.`);
+      }
     },
-    onError: (e) => setError(e instanceof Error ? e.message : "Kategori belum bisa disimpan."),
+    onError: (e) => {
+      setResult("error");
+      pushToast("error", `Sinkron gagal: ${
+        e instanceof Error ? e.message : "sinkronisasi belum bisa dijalankan."
+      } Chip "Perlu sinkron" tetap tampil.`);
+    },
   });
+  const needsSync = item.syncIssues.length > 0;
+  const label = sync.isPending
+    ? "Menyinkronkan…"
+    : result === "success"
+      ? "✓ Tersinkron"
+      : result === "error"
+        ? "✕ Gagal, coba lagi"
+        : "Sinkronkan";
   return (
-    <section className="cd-card cd-card-wide blueprint-image-card">
-      <h3>Kategori blueprint</h3>
-      <label className="cms-field">
-        <span className="cms-field-label">Kategori</span>
-        <CustomTextInput
-          className="form-input"
-          aria-label={`Kategori ${item.name}`}
-          placeholder="Kuliner / Jasa / Retail"
-          value={value}
-          autoComplete="off"
-          onChange={(e) => {
-            setValue(e.target.value);
-            setError("");
-          }}
-        />
-        <span className="cms-field-hint">
-          Kategori ini dipakai filter katalog Ide Bisnis. Kosongkan lalu simpan bila kategorinya mau dihapus.
-        </span>
-      </label>
-      {error && <p className="cms-save-error" role="alert">{error}</p>}
-      <div className="blueprint-image-actions">
-        <button
-          className="btn ghost small"
-          disabled={save.isPending || trimmed === item.category}
-          onClick={() => save.mutate()}
-        >
-          {save.isPending ? "Menyimpan…" : "Simpan kategori"}
-        </button>
-      </div>
-    </section>
+    <button
+      type="button"
+      className={`blueprint-sync-btn${result ? ` ${result}` : ""}`}
+      aria-label={`Sinkronkan katalog & web ${item.name}${needsSync ? " (perlu sinkron)" : ""}`}
+      title={!item.cms
+        ? "Buat dokumennya dulu di editor konten, baru bisa disinkronkan."
+        : "Sinkronkan katalog & terbitan web"}
+      disabled={!item.cms || sync.isPending}
+      onClick={() => sync.mutate()}
+    >
+      <Icon name="sinkron" size={15} />
+      <span>{label}</span>
+      {needsSync && !sync.isPending && result !== "success" && (
+        <span className="blueprint-sync-dot" aria-hidden="true" />
+      )}
+    </button>
+  );
+}
+
+/* Tombol Draft + Tayangkan di footer modal detail blueprint:
+   ganti status langsung tanpa membuka editor. Status yang sedang
+   aktif nonaktif; tanpa dokumen editor keduanya nonaktif (buat
+   dulu di editor). Hasilnya toast berhasil/gagal, data dimuat
+   ulang supaya chip status, tab, dan katalog ikut berubah. */
+function BlueprintStatusButtons({ item }: { item: BlueprintItem }) {
+  const queryClient = useQueryClient();
+  const change = useMutation({
+    mutationFn: (status: "draf" | "tayang") =>
+      api.setBlueprintStatus({ slug: item.slug, status }),
+    onSuccess: async (_res, status) => {
+      await queryClient.invalidateQueries({ queryKey: ["control-bootstrap"] });
+      void queryClient.invalidateQueries({ queryKey: ["blueprint-cms", item.slug] });
+      pushToast("success", status === "tayang"
+        ? `${item.name} sudah tayang dan bisa dibeli di web Ide Bisnis.`
+        : `${item.name} kembali jadi draft — hanya tampil di Control, belum bisa dibeli.`);
+    },
+    onError: (e, status) => {
+      pushToast("error", `${status === "tayang" ? "Tayangkan" : "Jadikan draft"} gagal: ${
+        e instanceof Error ? e.message : "status belum bisa diganti. Coba lagi sebentar lagi."
+      }`);
+    },
+  });
+  const pending = change.isPending ? change.variables : null;
+  const noDoc = !item.cms;
+  return (
+    <>
+      <button
+        type="button"
+        className="btn ghost"
+        disabled={noDoc || item.status === "draf" || change.isPending}
+        title={noDoc
+          ? "Buat dokumennya dulu di editor konten."
+          : item.status === "draf"
+            ? "Blueprint ini sudah draft."
+            : "Turunkan jadi draft, hanya tampil di Control"}
+        onClick={() => change.mutate("draf")}
+      >
+        {pending === "draf" ? "Menjadikan draft…" : "Draft"}
+      </button>
+      <button
+        type="button"
+        className="btn"
+        disabled={noDoc || item.status === "tayang" || change.isPending}
+        title={noDoc
+          ? "Buat dokumennya dulu di editor konten."
+          : item.status === "tayang"
+            ? "Blueprint ini sudah tayang."
+            : "Tayangkan di web Ide Bisnis"}
+        onClick={() => change.mutate("tayang")}
+      >
+        <Icon name="check" size={16} />
+        {pending === "tayang" ? "Menayangkan…" : "Tayangkan"}
+      </button>
+    </>
   );
 }
 
 function openBlueprintDetail(ctx: Ctx, slug: string) {
   const build = (fresh: Ctx): SheetRender => {
-    const item = buildBlueprintItems(fresh.data).find((x) => x.slug === slug);
+    const allItems = buildBlueprintItems(fresh.data);
+    const item = allItems.find((x) => x.slug === slug);
+    const knownCategories = allItems.map((x) => x.category).filter(Boolean);
     if (!item) {
       return {
         title: "Blueprint",
@@ -4340,11 +5025,19 @@ function openBlueprintDetail(ctx: Ctx, slug: string) {
       };
     }
     const tayang = item.status === "tayang";
+    /* Paket baku tetap tampil sebagai baris harga yang bisa diedit
+       langsung walau blueprint draft belum punya harga/katalog. */
+    const priceEntries = packageEntries(
+      Object.keys(item.packages).length > 0 ? item.packages : DEFAULT_BLUEPRINT_PACKAGES,
+    );
     return {
       title: item.name,
       sub: item.slug,
       avatarText: initials(item.name),
       avatarTone: "orange",
+      headerActions: (
+        <BlueprintSyncButton key={`${item.slug}:sinkron`} item={item} />
+      ),
       body: (
         <div className="cd">
           <DetailSummary
@@ -4355,6 +5048,7 @@ function openBlueprintDetail(ctx: Ctx, slug: string) {
                 </span>
                 {item.bundleApp && <span className="chip blue">Bundle {item.bundleApp}</span>}
                 {item.category && <span className="chip grey">{item.category}</span>}
+                {item.syncIssues.length > 0 && <span className="chip amber">Perlu sinkron</span>}
               </>
             )}
             stats={[
@@ -4371,6 +5065,16 @@ function openBlueprintDetail(ctx: Ctx, slug: string) {
               title="Blueprint"
               rows={[
                 ["Nama blueprint", item.name],
+                ["Kategori", (
+                  <BlueprintCategoryInline
+                    key={`kategori:${item.category}`}
+                    item={item}
+                    knownCategories={knownCategories}
+                  />
+                )],
+                ["Gambar", (
+                  <BlueprintImageInline key={`gambar:${item.imageUrl}`} item={item} />
+                )],
                 ["Alamat", <span className="mono" key="slug">{item.slug}</span>],
                 ["Status", (
                   <span className={`chip ${blueprintStatusChip(item.status)}`} key="st">
@@ -4380,45 +5084,14 @@ function openBlueprintDetail(ctx: Ctx, slug: string) {
                 ["Diperbarui", fmtDateTime(item.cms?.updated_at)],
               ]}
             />
-            <CdInfoCard
-              title="Katalog & harga"
-              rows={[
-                ["Katalog", item.inCatalog ? "Masuk katalog" : "Belum masuk katalog"],
-                ...packageEntries(item.packages).map(([k, pkg]) => [
-                  s(pkg.label) || titleCase(k),
-                  pkg.priceBefore !== null && pkg.priceBefore !== undefined && s(pkg.priceBefore)
-                    ? `${rp(pkg.priceBefore)} → ${packagePriceLabel(pkg)}`
-                    : packagePriceLabel(pkg),
-                ] as DetailField),
-                ...(packageEntries(item.packages).length === 0
-                  ? [["Harga paket", "Belum diatur — harga diatur per blueprint saat masuk katalog"] as DetailField]
-                  : []),
-              ]}
+            <BlueprintCatalogCard item={item} priceEntries={priceEntries} />
+            {/* Estimasi juga baris info senyap yang diedit langsung;
+                gambar + kategori sudah jadi baris di kartu Blueprint. */}
+            <BlueprintEstimateCard
+              key={`${item.slug}:estimasi:${JSON.stringify(item.estimate)}`}
+              item={item}
             />
           </div>
-          <BlueprintImageField key={`${item.slug}:${item.imageUrl}`} item={item} />
-          <BlueprintCategoryField key={`${item.slug}:kategori:${item.category}`} item={item} />
-          {(item.syncIssues.length > 0 || item.revisions.length > 0) && (
-            <CdInfoCard
-              title="Sinkronisasi katalog & web"
-              rows={[
-                ["Terbitan web", item.publicStatus
-                  ? `${item.publicStatus} · ${num(item.publicChapters)} bab`
-                  : "Belum ada"],
-                ...item.syncIssues.map((issue) => [
-                  "Perlu diperbaiki",
-                  BLUEPRINT_SYNC_ISSUE_LABEL[issue],
-                ] as DetailField),
-                ...item.revisions.map((revision) => [
-                  "Revisi",
-                  `${s(revision.slug)} · ${s(revision.status) === "published" ? "Tayang" : "Draft"} · ${fmtDateTime(revision.updated_at)}`,
-                ] as DetailField),
-                ...(item.duplicateCatalog.length > 0
-                  ? [["Entri dobel", `${num(item.duplicateCatalog.length)} entri disembunyikan dari daftar, datanya tidak dihapus`] as DetailField]
-                  : []),
-              ]}
-            />
-          )}
           {!item.inCatalog && item.status !== "tayang" && (
             <p className="cd-note">
               Blueprint draft ini hanya tampil di Control dan belum bisa dibeli.
@@ -4429,42 +5102,10 @@ function openBlueprintDetail(ctx: Ctx, slug: string) {
       ),
       footer: (
         <>
-          <button className="btn" onClick={() => openBlueprintEditor(fresh, item)}>
+          <button className="btn ghost" onClick={() => openBlueprintEditor(fresh, item)}>
             <Icon name="pencil" size={16} /> Buka editor konten
           </button>
-          {item.cms && item.syncIssues.length > 0 && (
-            <button
-              className="btn ghost"
-              onClick={async (e) => {
-                const btn = e.currentTarget;
-                btn.disabled = true;
-                try {
-                  await api.syncBlueprintPublication({ slug: item.slug });
-                  pushToast("success", `Katalog dan terbitan web ${item.name} sudah disinkronkan.`);
-                  fresh.refresh();
-                } catch (err) {
-                  pushToast("error", err instanceof Error ? err.message : "Sinkronisasi belum bisa dijalankan.");
-                } finally {
-                  btn.disabled = false;
-                }
-              }}
-            >
-              Sinkronkan katalog & web
-            </button>
-          )}
-          <button
-            className="btn ghost"
-              onClick={() => fresh.open({
-                title: `Harga paket — ${item.name}`,
-                sub: "Harga konten blueprint",
-                icon: "wallet", tone: "amber", wide: true, footerSlot: true,
-                body: (
-                  <BlueprintPriceEditor item={item} onDone={fresh.close} onCancel={fresh.close} />
-                ),
-              })}
-            >
-              Ubah harga
-          </button>
+          <BlueprintStatusButtons key={`${item.slug}:status:${item.status}`} item={item} />
         </>
       ),
     };
@@ -5396,8 +6037,8 @@ function CdInfoCard({
     <section className={`cd-card ${className}`.trim()}>
       <h3>{title}</h3>
       <dl className="cd-rows">
-        {infoRows.map(([label, value]) => (
-          <div className="cd-row" key={label}>
+        {infoRows.map(([label, value], index) => (
+          <div className="cd-row" key={`${label}-${index}`}>
             <dt>{label}</dt>
             <dd>{value}</dd>
           </div>
@@ -6869,6 +7510,27 @@ function Konten({ ctx }: { ctx: Ctx }) {
   );
 }
 
+/* Gemini native (/v1beta) menolak API key Bearer dan meminta OAuth;
+   jalur OpenAI-compatible Control adalah /v1beta/openai. Lengkapi
+   /openai yang tertinggal supaya form, Ambil/Test model, dan simpan
+   memakai alamat yang sama dengan normalisasi server. */
+function normalizeProviderBaseUrlInput(raw: unknown): string {
+  const value = s(raw).trim();
+  if (!value) return "";
+  try {
+    const parsed = new URL(value);
+    parsed.pathname = parsed.pathname
+      .replace(/\/(?:models|chat\/completions)\/?$/i, "")
+      .replace(/\/$/, "");
+    if (parsed.hostname.toLowerCase() === "generativelanguage.googleapis.com"
+        && /^\/?(?:v1beta(?:\/openai)?|v1)?$/i.test(parsed.pathname)) {
+      parsed.pathname = "/v1beta/openai";
+      return parsed.toString().replace(/\/$/, "");
+    }
+  } catch { /* validasi alamat ditangani form/server */ }
+  return value;
+}
+
 function providerCrudConfig(providers: Row[], provider: Row | null, index: number | null): CrudConfig {
   return settingConfig(
     "ai_providers",
@@ -6879,20 +7541,85 @@ function providerCrudConfig(providers: Row[], provider: Row | null, index: numbe
       { key: "nama", label: "Nama layanan AI", required: true },
       { key: "baseUrl", label: "Alamat layanan", placeholder: "https://…" },
       { key: "apiKey", label: "API key", type: "password", hint: "Kosongkan bila API key tidak diganti. Key hanya ditampilkan tersamar." },
-      { key: "models", label: "Model tersedia", format: "comma", placeholder: "model-a, model-b", hint: "Pisahkan dengan koma.", wide: true },
+      {
+        key: "models", label: "Model tersedia", format: "comma", wide: true,
+        placeholder: "model-a, model-b",
+        hint: "Pisahkan dengan koma, atau ambil daftar model langsung dari layanan AI.",
+        actions: [
+          {
+            label: "Ambil model",
+            busyLabel: "Mengambil model…",
+            run: async (values, setValue) => {
+              const baseUrl = normalizeProviderBaseUrlInput(values.baseUrl);
+              if (!baseUrl) {
+                pushToast("error", "Isi alamat layanan dulu, baru ambil model.");
+                return;
+              }
+              try {
+                const out = await api.testAiProvider({
+                  providerId: s(provider?.id),
+                  baseUrl,
+                  apiKey: s(values.apiKey).trim() || undefined,
+                });
+                if (out.ok && out.models.length > 0) {
+                  setValue("models", out.models.join(", "));
+                  pushToast("success", `${out.models.length} model diambil dari ${s(values.nama) || "layanan AI"} (${out.ms} ms). Periksa lalu simpan.`);
+                } else if (out.ok) {
+                  pushToast("error", "Layanan AI menjawab, tapi daftar modelnya kosong.");
+                } else {
+                  pushToast("error", `Ambil model gagal${out.detail ? `: ${out.detail}` : ""}. Periksa alamat layanan dan API key.`);
+                }
+              } catch (err) {
+                pushToast("error", err instanceof Error ? err.message : "Ambil model belum bisa dijalankan.");
+              }
+            },
+          },
+          {
+            label: "Test model",
+            busyLabel: "Mengetes model…",
+            run: async (values) => {
+              const baseUrl = normalizeProviderBaseUrlInput(values.baseUrl);
+              const model = s(values.models).split(",").map((x) => x.trim()).filter(Boolean)[0] ?? "";
+              if (!baseUrl) {
+                pushToast("error", "Isi alamat layanan dulu, baru test model.");
+                return;
+              }
+              if (!model) {
+                pushToast("error", "Isi atau ambil model dulu, baru test model.");
+                return;
+              }
+              try {
+                const out = await api.testAiProvider({
+                  providerId: s(provider?.id),
+                  baseUrl,
+                  model,
+                  apiKey: s(values.apiKey).trim() || undefined,
+                });
+                if (out.ok) {
+                  pushToast("success", `Model ${model} menjawab (${out.ms} ms${out.reply ? ` · "${out.reply}"` : ""}).`);
+                } else {
+                  pushToast("error", `Test model ${model} gagal${out.detail ? `: ${out.detail}` : ""}.`);
+                }
+              } catch (err) {
+                pushToast("error", err instanceof Error ? err.message : "Test model belum bisa dijalankan.");
+              }
+            },
+          },
+        ],
+      },
       { key: "fallbackModel", label: "Model cadangan" },
       { key: "aktif", label: "Layanan AI aktif", type: "checkbox" },
     ],
     {
       nama: s(provider?.nama),
-      baseUrl: s(provider?.baseUrl),
+      baseUrl: normalizeProviderBaseUrlInput(provider?.baseUrl),
       apiKey: "",
       models: arr(provider?.models).map(s).join(", "),
       fallbackModel: s(provider?.fallbackModel),
       aktif: provider ? provider.aktif === true : true,
     },
     (values) => {
-      const baseUrl = s(values.baseUrl).trim();
+      const baseUrl = normalizeProviderBaseUrlInput(values.baseUrl);
       if (baseUrl) {
         let parsed: URL;
         try { parsed = new URL(baseUrl); } catch { throw new Error("Alamat layanan AI belum valid. Contoh: https://openrouter.ai/api/v1"); }
@@ -6933,11 +7660,11 @@ function openProviderDetail(ctx: Ctx, index: number) {
   const settingRow = rows(ctx.data, "settings").find((r) => s(r.key) === "ai_providers") ?? null;
   openDetail(ctx, {
     title: s(p.nama) || `Layanan AI ${index + 1}`,
-    sub: s(p.baseUrl) || "Alamat bawaan layanan AI",
+    sub: normalizeProviderBaseUrlInput(p.baseUrl) || "Alamat bawaan layanan AI",
     icon: "agent", tone: "blue", wide: true,
     fields: [
       ["Nama layanan AI", s(p.nama)],
-      ["Alamat layanan", s(p.baseUrl) || "Alamat bawaan layanan AI"],
+      ["Alamat layanan", normalizeProviderBaseUrlInput(p.baseUrl) || "Alamat bawaan layanan AI"],
       ["API key", <span className="mono" key="key">{p.apiKeyConfigured === true ? s(p.apiKeyMasked) : "Belum diisi"}</span>],
       ["Model", <span className="mono" key="model">{arr(p.models).map(s).join(", ") || "—"}</span>],
       ["Model cadangan", <span className="mono" key="fallback">{s(p.fallbackModel) || "—"}</span>],
@@ -6957,7 +7684,7 @@ function openProviderDetail(ctx: Ctx, index: number) {
             try {
               const out = await api.testAiProvider({
                 providerId: s(p.id),
-                baseUrl: s(p.baseUrl),
+                baseUrl: normalizeProviderBaseUrlInput(p.baseUrl),
                 model: arr(p.models).map(s)[0] || s(p.fallbackModel),
               });
               if (out.ok) {
@@ -7012,11 +7739,737 @@ function legalDocsFromData(d: Bootstrap | undefined): { docs: Record<string, str
   return { docs, updatedAt: value ? s(value.updated_at) || null : null };
 }
 
+/* ---------- Asisten AI (Otak AI Global) ----------
+   Pertanyaan dijawab server lewat gateway provider aktif; panel ini
+   membuktikan asisten benar-benar berfungsi, bukan jawaban cadangan. */
+function AiAssistantCard() {
+  const [question, setQuestion] = useState("");
+  const [answer, setAnswer] = useState("");
+  const [status, setStatus] = useState("");
+  const [busy, setBusy] = useState(false);
+  const ask = async () => {
+    const q = question.trim();
+    if (!q || busy) return;
+    setBusy(true);
+    setStatus("Asisten sedang menjawab…");
+    try {
+      const out = await api.askAiAssistant({ question: q });
+      if (out.ok && out.answer) {
+        setAnswer(out.answer);
+        setStatus(`Terjawab dalam ${(out.ms / 1000).toFixed(1)} detik.`);
+        pushToast("success", "Asisten AI menjawab.");
+      } else {
+        setAnswer("");
+        setStatus(`Asisten belum bisa menjawab${out.detail ? `: ${out.detail}` : ""}.`);
+        pushToast("error", `Asisten AI gagal${out.detail ? `: ${out.detail}` : ""}.`);
+      }
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "Asisten AI belum bisa dihubungi.";
+      setStatus(msg);
+      pushToast("error", msg);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="card ai-usage-card ai-assistant-card">
+      <div className="card-head">
+        <span className="qico blue"><Icon name="agent" /></span>
+        <div><h2>Asisten AI</h2><div className="card-sub">Tanya soal mitra, tier &amp; fee, pencairan, kode referral, atau aplikasi Kasir Solo.</div></div>
+      </div>
+      <div className="ai-assistant-row">
+        <CustomTextInput
+          className="form-input"
+          aria-label="Pertanyaan untuk Asisten AI"
+          placeholder="Tulis pertanyaanmu…"
+          maxLength={1000}
+          value={question}
+          disabled={busy}
+          onChange={(e) => setQuestion(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") { e.preventDefault(); void ask(); }
+          }}
+        />
+        <button className="btn" disabled={busy || !question.trim()} onClick={() => void ask()}>
+          {busy ? "Menjawab…" : "Tanya"}
+        </button>
+      </div>
+      <div className="ai-assistant-chips">
+        {["Cara jadi mitra", "Tier & fee", "Kapan bisa cair?", "Aplikasi apa saja?"].map((chip) => (
+          <button key={chip} className="chip grey" disabled={busy}
+            onClick={() => setQuestion(chip)}>{chip}</button>
+        ))}
+      </div>
+      {answer && <p className="ai-assistant-answer">{answer}</p>}
+      {status && <div className="card-sub" role="status">{status}</div>}
+    </section>
+  );
+}
+
+/* ---------- Pengaturan: profil & pembayaran edit langsung ----------
+   Baris info diklik lalu diedit di tempatnya (konsep senyap yang sama
+   dengan modal blueprint), tanpa tombol Ubah profil/rekening dan
+   tanpa form modal. Rekening bank dan QRIS kartu terpisah; rekening
+   bisa banyak (tambah/hapus), nomor hanya tampil tersamar dan nomor
+   lama dipertahankan server bila tidak diketik ulang. */
+type BankAccountView = {
+  id: string;
+  bank: string;
+  account_name: string;
+  account_number_masked: string;
+  account_number_set: boolean;
+  account_number?: string;
+};
+
+const bankAccountsFromSetting = (bank: Row): BankAccountView[] => {
+  const raw = Array.isArray(bank.accounts) ? bank.accounts : null;
+  const list = raw ?? (
+    s(bank.bank) || s(bank.account_name) || s(bank.account_number_masked)
+      ? [{
+          id: "utama",
+          bank: bank.bank,
+          account_name: bank.account_name,
+          account_number_masked: bank.account_number_masked,
+          account_number_set: bank.account_number_set,
+        }]
+      : []
+  );
+  return list.map((item, i) => {
+    const account = (item ?? {}) as Row;
+    return {
+      id: s(account.id) || `rekening-${i + 1}`,
+      bank: s(account.bank),
+      account_name: s(account.account_name),
+      account_number_masked: s(account.account_number_masked),
+      account_number_set:
+        account.account_number_set === true || Boolean(s(account.account_number_masked)),
+    };
+  });
+};
+
+const newBankAccountId = (): string =>
+  `rek-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+
+function ImageOriginalOverlay({
+  title,
+  src,
+  onClose,
+}: {
+  title: string;
+  src: string;
+  onClose: () => void;
+}) {
+  const [zoom, setZoom] = useState(1);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [onClose]);
+  return (
+    <div
+      className="proof-overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-label={`${title} ukuran asli`}
+      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
+    >
+      <div className="proof-overlay-head">
+        <div className="proof-overlay-title"><b>{title}</b></div>
+        <div className="proof-overlay-tools">
+          <a
+            className="proof-tool-btn proof-tool-link"
+            href={src}
+            target="_blank"
+            rel="noreferrer"
+            aria-label={`Buka ${title} ukuran penuh di tab baru`}
+          >
+            <Icon name="external" size={15} /> Ukuran penuh
+          </a>
+          <button
+            type="button"
+            className="proof-tool-btn"
+            aria-label={`Tutup ${title} ukuran asli`}
+            autoFocus
+            onClick={onClose}
+          >
+            <Icon name="x" size={17} />
+          </button>
+        </div>
+      </div>
+      <div
+        className="proof-overlay-stage"
+        onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
+      >
+        <div className="proof-overlay-canvas" style={{ width: `${zoom * 100}%` }}>
+          <img
+            src={src}
+            alt={title}
+            className={zoom > 1 ? "zoomed" : ""}
+            onClick={() => setZoom((v) => (v === 1 ? 2 : 1))}
+          />
+        </div>
+      </div>
+      <p className="proof-overlay-note">Klik gambar untuk zoom in/out.</p>
+    </div>
+  );
+}
+
+function CompanyProfileCard({ biz, bizLogo }: { biz: Row; bizLogo: string }) {
+  const queryClient = useQueryClient();
+  const [logoFile, setLogoFile] = useState<File | null>(null);
+  const [logoBusy, setLogoBusy] = useState(false);
+  const [overlayOpen, setOverlayOpen] = useState(false);
+
+  const saveBiz = async (next: Row, message: string) => {
+    const clean: Row = { ...next };
+    delete clean.logoUrl;
+    delete clean.logo_url;
+    delete clean.companyLogo;
+    await api.saveSettingValue("biz_info", clean);
+    await queryClient.invalidateQueries({ queryKey: ["control-bootstrap"] })
+      .catch(() => undefined);
+    pushToast("success", message);
+  };
+  const saveField = (key: string, label: string) => async (next: string) => {
+    if (key === "bizName" && !next) throw new Error("Nama usaha wajib diisi.");
+    if (key === "bizEmail" && next && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(next)) {
+      throw new Error("Email usaha belum valid.");
+    }
+    await saveBiz(
+      { ...biz, bizLogo, [key]: next },
+      next ? `${label} tersimpan: ${next}.` : `${label} dikosongkan.`,
+    );
+  };
+  const fields: { key: string; label: string; placeholder: string; maxLength?: number }[] = [
+    { key: "bizName", label: "Nama usaha", placeholder: "Nama usaha" },
+    { key: "bizTag", label: "Tagline", placeholder: "Tagline usaha" },
+    { key: "bizWa", label: "WhatsApp", placeholder: "cth. 62812…" },
+    { key: "bizEmail", label: "Email", placeholder: "cth. halo@kasirsolo.com" },
+    { key: "bizPhone", label: "Telepon", placeholder: "Nomor telepon usaha" },
+    { key: "bizIg", label: "Instagram", placeholder: "cth. @ptmesinkasirsolo" },
+    { key: "bizAddr", label: "Alamat", placeholder: "Alamat usaha", maxLength: 240 },
+  ];
+  return (
+    <section className="card company-profile-card">
+      <div className="card-head">
+        <div>
+          <h2>Profil usaha</h2>
+        </div>
+      </div>
+      <div className="company-profile-layout">
+        <div className="company-logo-panel">
+          <button
+            type="button"
+            className="company-logo-button"
+            aria-haspopup="dialog"
+            aria-label={`Lihat logo ${COMPANY_NAME} ukuran asli`}
+            onClick={() => setOverlayOpen(true)}
+          >
+            <img
+              className="company-logo"
+              src={bizLogo || COMPANY_LOGO_FALLBACK}
+              alt={`Logo ${COMPANY_NAME}`}
+            />
+          </button>
+          <CustomFileInput
+            ariaLabel="Unggah logo perusahaan"
+            accept="image/png,image/jpeg,image/webp"
+            file={logoFile}
+            disabled={logoBusy}
+            buttonLabel={logoBusy ? "Menyimpan…" : bizLogo ? "Ganti logo" : "Unggah logo"}
+            onChange={(file) => {
+              setLogoFile(file);
+              if (!file) return;
+              setLogoBusy(true);
+              void readLogoFile(file)
+                .then((dataUrl) => saveBiz(
+                  { ...biz, bizLogo: dataUrl },
+                  "Logo tersimpan.",
+                ))
+                .catch((error: unknown) => {
+                  pushToast("error", error instanceof Error ? error.message : "Logo belum bisa disimpan.");
+                })
+                .finally(() => {
+                  setLogoBusy(false);
+                  setLogoFile(null);
+                });
+            }}
+          />
+          {bizLogo && (
+            <button
+              type="button"
+              className="mini-btn"
+              disabled={logoBusy}
+              onClick={() => {
+                setLogoBusy(true);
+                void saveBiz({ ...biz, bizLogo: "" }, "Logo bawaan dipakai.")
+                  .catch((error: unknown) => {
+                    pushToast("error", error instanceof Error ? error.message : "Logo belum bisa diubah.");
+                  })
+                  .finally(() => setLogoBusy(false));
+              }}
+            >
+              Pakai bawaan
+            </button>
+          )}
+        </div>
+        <dl className="kv company-profile-kv">
+          <dt>Perusahaan</dt><dd>{COMPANY_NAME}</dd>
+          {fields.map((field) => (
+            <Fragment key={field.key}>
+              <dt>{field.label}</dt>
+              <dd>
+                <InlineEditText
+                  value={s(biz[field.key])}
+                  placeholder={field.placeholder}
+                  ariaLabel={field.label.toLowerCase()}
+                  maxLength={field.maxLength ?? 120}
+                  onSave={saveField(field.key, field.label)}
+                />
+              </dd>
+            </Fragment>
+          ))}
+        </dl>
+      </div>
+      {overlayOpen && (
+        <ImageOriginalOverlay
+          title={`Logo ${COMPANY_NAME}`}
+          src={bizLogo || COMPANY_LOGO_FALLBACK}
+          onClose={() => setOverlayOpen(false)}
+        />
+      )}
+    </section>
+  );
+}
+
+function BankAccountsCard({ bank }: { bank: Row }) {
+  const queryClient = useQueryClient();
+  const accounts = bankAccountsFromSetting(bank);
+  const [busy, setBusy] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [draft, setDraft] = useState<{ bank: string; account_name: string; account_number: string } | null>(null);
+
+  const saveAccounts = async (next: BankAccountView[], message: string) => {
+    setBusy(true);
+    try {
+      await api.saveSettingValue("bank_info", {
+        accounts: next.map((account) => ({
+          id: account.id,
+          bank: account.bank,
+          account_name: account.account_name,
+          account_number: account.account_number ?? "",
+        })),
+      });
+      await queryClient.invalidateQueries({ queryKey: ["control-bootstrap"] })
+        .catch(() => undefined);
+      pushToast("success", message);
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : "";
+      throw new Error(msg.includes("invalid_bank_info")
+        ? "Rekening belum lengkap. Lengkapi bank, atas nama, dan nomor rekeningnya."
+        : msg || "Rekening belum bisa disimpan.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const updateAccount = (
+    account: BankAccountView,
+    patch: Partial<BankAccountView>,
+    message: string,
+  ) => saveAccounts(
+    accounts.map((item) => (item.id === account.id ? { ...item, ...patch } : item)),
+    message,
+  );
+
+  return (
+    <section className="card company-payment-card">
+      <div className="card-head">
+        <div>
+          <h2>Rekening bank</h2>
+          <div className="card-sub">
+            Rekening tujuan transfer. Klik nilainya untuk mengubah; nomor hanya tampil tersamar.
+          </div>
+        </div>
+        <div className="spacer">
+          <button
+            type="button"
+            className="btn small"
+            disabled={busy || draft !== null}
+            onClick={() => setDraft({ bank: "", account_name: "", account_number: "" })}
+          >
+            + Tambah rekening
+          </button>
+        </div>
+      </div>
+      {accounts.length === 0 && draft === null && (
+        <p className="card-sub">Belum ada rekening bank. Tambahkan rekening pertama untuk menerima transfer.</p>
+      )}
+      <div className="payment-account-list">
+        {accounts.map((account, index) => (
+          <div className="payment-account" key={account.id}>
+            <div className="payment-account-head">
+              <b>Rekening {index + 1}</b>
+              {index === 0 && <span className="chip green">Utama</span>}
+              <span className="spacer" />
+              {confirmDeleteId === account.id ? (
+                <span className="payment-confirm">
+                  Hapus rekening ini?
+                  <button
+                    type="button"
+                    className="btn danger small"
+                    disabled={busy}
+                    onClick={() => {
+                      void saveAccounts(
+                        accounts.filter((item) => item.id !== account.id),
+                        `Rekening ${account.bank} dihapus.`,
+                      ).then(() => setConfirmDeleteId(null))
+                        .catch((error: unknown) => {
+                          pushToast("error", error instanceof Error ? error.message : "Rekening belum bisa dihapus.");
+                        });
+                    }}
+                  >
+                    Ya, hapus
+                  </button>
+                  <button
+                    type="button"
+                    className="btn ghost small"
+                    disabled={busy}
+                    onClick={() => setConfirmDeleteId(null)}
+                  >
+                    Batal
+                  </button>
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  className="mini-btn payment-delete"
+                  disabled={busy}
+                  aria-label={`Hapus rekening ${account.bank} ${account.account_number_masked}`}
+                  onClick={() => setConfirmDeleteId(account.id)}
+                >
+                  Hapus
+                </button>
+              )}
+            </div>
+            <dl className="kv">
+              <dt>Bank</dt>
+              <dd>
+                <InlineEditText
+                  value={account.bank}
+                  placeholder="cth. BCA"
+                  ariaLabel={`nama bank rekening ${index + 1}`}
+                  maxLength={60}
+                  disabled={busy}
+                  onSave={async (next) => {
+                    if (!next) throw new Error("Nama bank wajib diisi.");
+                    await updateAccount(account, { bank: next }, `Bank rekening ${index + 1} tersimpan: ${next}.`);
+                  }}
+                />
+              </dd>
+              <dt>Atas nama</dt>
+              <dd>
+                <InlineEditText
+                  value={account.account_name}
+                  placeholder="Nama pemilik rekening"
+                  ariaLabel={`atas nama rekening ${index + 1}`}
+                  maxLength={120}
+                  disabled={busy}
+                  onSave={async (next) => {
+                    if (!next) throw new Error("Atas nama wajib diisi.");
+                    await updateAccount(account, { account_name: next }, `Atas nama rekening ${index + 1} tersimpan: ${next}.`);
+                  }}
+                />
+              </dd>
+              <dt>Nomor rekening</dt>
+              <dd className="mono">
+                <InlineEditText
+                  value=""
+                  emptyLabel={account.account_number_masked || "Belum diatur"}
+                  placeholder="Ketik nomor rekening baru"
+                  ariaLabel={`nomor rekening ${index + 1}`}
+                  maxLength={64}
+                  collapseSpaces={false}
+                  disabled={busy}
+                  onSave={async (next) => {
+                    if (!/^[0-9][0-9 .-]*$/.test(next)) {
+                      throw new Error("Nomor rekening hanya boleh angka, spasi, titik, atau tanda hubung.");
+                    }
+                    await updateAccount(
+                      account,
+                      { account_number: next },
+                      `Nomor rekening ${account.bank} tersimpan.`,
+                    );
+                  }}
+                />
+              </dd>
+            </dl>
+          </div>
+        ))}
+        {draft !== null && (
+          <div className="payment-account payment-account-draft">
+            <div className="payment-account-head"><b>Rekening baru</b></div>
+            <div className="payment-draft-grid">
+              <label>
+                <span>Bank</span>
+                <CustomTextInput
+                  className="form-input"
+                  aria-label="Nama bank rekening baru"
+                  placeholder="cth. BCA"
+                  maxLength={60}
+                  value={draft.bank}
+                  disabled={busy}
+                  onChange={(e) => setDraft({ ...draft, bank: e.target.value })}
+                />
+              </label>
+              <label>
+                <span>Atas nama</span>
+                <CustomTextInput
+                  className="form-input"
+                  aria-label="Atas nama rekening baru"
+                  placeholder="Nama pemilik rekening"
+                  maxLength={120}
+                  value={draft.account_name}
+                  disabled={busy}
+                  onChange={(e) => setDraft({ ...draft, account_name: e.target.value })}
+                />
+              </label>
+              <label>
+                <span>Nomor rekening</span>
+                <CustomTextInput
+                  className="form-input mono"
+                  aria-label="Nomor rekening baru"
+                  placeholder="Nomor rekening"
+                  maxLength={64}
+                  value={draft.account_number}
+                  disabled={busy}
+                  onChange={(e) => setDraft({ ...draft, account_number: e.target.value })}
+                />
+              </label>
+            </div>
+            <div className="section-actions">
+              <button
+                type="button"
+                className="btn small"
+                disabled={busy}
+                onClick={() => {
+                  const bankName = draft.bank.trim();
+                  const accountName = draft.account_name.trim();
+                  const accountNumber = draft.account_number.trim();
+                  if (!bankName || !accountName || !accountNumber) {
+                    pushToast("error", "Lengkapi bank, atas nama, dan nomor rekening dulu.");
+                    return;
+                  }
+                  if (!/^[0-9][0-9 .-]*$/.test(accountNumber)) {
+                    pushToast("error", "Nomor rekening hanya boleh angka, spasi, titik, atau tanda hubung.");
+                    return;
+                  }
+                  void saveAccounts(
+                    [...accounts, {
+                      id: newBankAccountId(),
+                      bank: bankName,
+                      account_name: accountName,
+                      account_number: accountNumber,
+                      account_number_masked: "",
+                      account_number_set: true,
+                    }],
+                    `Rekening ${bankName} ditambahkan.`,
+                  ).then(() => setDraft(null))
+                    .catch((error: unknown) => {
+                      pushToast("error", error instanceof Error ? error.message : "Rekening belum bisa ditambahkan.");
+                    });
+                }}
+              >
+                {busy ? "Menyimpan…" : "Simpan rekening"}
+              </button>
+              <button
+                type="button"
+                className="btn ghost small"
+                disabled={busy}
+                onClick={() => setDraft(null)}
+              >
+                Batal
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function QrisCard({ qris }: { qris: Row }) {
+  const queryClient = useQueryClient();
+  const url = s(qris.url);
+  const [file, setFile] = useState<File | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [overlayOpen, setOverlayOpen] = useState(false);
+  const [broken, setBroken] = useState(false);
+  useEffect(() => setBroken(false), [url]);
+  const fileName = useMemo(() => {
+    if (!url) return undefined;
+    try {
+      const segment = new URL(url).pathname.split("/").filter(Boolean).pop();
+      return segment ? decodeURIComponent(segment) : url;
+    } catch {
+      return url;
+    }
+  }, [url]);
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ["control-bootstrap"] })
+    .catch(() => undefined);
+  const saveUrl = async (next: string, message: string) => {
+    if (next && !/^https?:\/\/\S+$/i.test(next)) {
+      throw new Error("Alamat gambar QRIS harus diawali http:// atau https://.");
+    }
+    setBusy(true);
+    try {
+      await api.saveSettingValue("qris_url", { url: next });
+      await refresh();
+      pushToast("success", message);
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : "";
+      throw new Error(msg.includes("invalid_qris_url")
+        ? "Alamat gambar QRIS belum valid."
+        : msg || "QRIS belum bisa disimpan.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="card company-qris-card">
+      <div className="card-head">
+        <div>
+          <h2>QRIS</h2>
+        </div>
+      </div>
+      <div className="qris-layout">
+        {url && !broken ? (
+          <button
+            type="button"
+            className="qris-thumb"
+            aria-haspopup="dialog"
+            aria-label="Lihat gambar QRIS ukuran asli"
+            onClick={() => setOverlayOpen(true)}
+          >
+            <img src={url} alt="Gambar QRIS merchant" onError={() => setBroken(true)} />
+          </button>
+        ) : (
+          <span className="qris-thumb empty" aria-hidden="true">
+            <Icon name="wallet" size={26} />
+          </span>
+        )}
+        <div className="qris-main">
+          <dl className="kv">
+            <dt>Berkas</dt>
+            <dd>
+              <InlineEditText
+                value={url}
+                display={fileName}
+                emptyLabel="Belum ada"
+                placeholder="https://…/merchant-qris.png"
+                ariaLabel="alamat gambar QRIS"
+                collapseSpaces={false}
+                disabled={busy}
+                onSave={(next) => saveUrl(
+                  next,
+                  next ? "QRIS tersimpan." : "QRIS dikosongkan.",
+                )}
+              />
+            </dd>
+          </dl>
+          {broken && (
+            <span className="inline-edit-error" role="alert">
+              Gambar tidak bisa dimuat.
+            </span>
+          )}
+          <div className="qris-actions">
+            <CustomFileInput
+              ariaLabel="Unggah gambar QRIS"
+              accept="image/png,image/jpeg,image/webp"
+              file={file}
+              disabled={busy}
+              buttonLabel={busy ? "Mengunggah…" : url ? "Ganti gambar" : "Unggah gambar"}
+              onChange={(nextFile) => {
+                setFile(nextFile);
+                if (!nextFile) return;
+                setBusy(true);
+                void api.uploadQrisImage(nextFile)
+                  .then(async () => {
+                    await refresh();
+                    pushToast("success", "QRIS terunggah.");
+                  })
+                  .catch((error: unknown) => {
+                    pushToast("error", error instanceof Error ? error.message : "QRIS belum bisa diunggah.");
+                  })
+                  .finally(() => {
+                    setBusy(false);
+                    setFile(null);
+                  });
+              }}
+            />
+            {url && (confirmDelete ? (
+              <span className="payment-confirm">
+                Hapus QRIS?
+                <button
+                  type="button"
+                  className="btn danger small"
+                  disabled={busy}
+                  onClick={() => {
+                    void saveUrl("", "QRIS dihapus.")
+                      .then(() => setConfirmDelete(false))
+                      .catch((error: unknown) => {
+                        pushToast("error", error instanceof Error ? error.message : "QRIS belum bisa dihapus.");
+                      });
+                  }}
+                >
+                  Ya, hapus
+                </button>
+                <button
+                  type="button"
+                  className="btn ghost small"
+                  disabled={busy}
+                  onClick={() => setConfirmDelete(false)}
+                >
+                  Batal
+                </button>
+              </span>
+            ) : (
+              <button
+                type="button"
+                className="mini-btn payment-delete"
+                disabled={busy}
+                onClick={() => setConfirmDelete(true)}
+              >
+                Hapus
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+      {overlayOpen && url && !broken && (
+        <ImageOriginalOverlay
+          title="Gambar QRIS merchant"
+          src={url}
+          onClose={() => setOverlayOpen(false)}
+        />
+      )}
+    </section>
+  );
+}
+
 /* ---------- Pengaturan + Otak AI Global ---------- */
 function Pengaturan({ ctx }: { ctx: Ctx }) {
   const [tab, setTab] = useState<"usaha" | "ai" | "referral" | "legal">("usaha");
   const d = ctx.data;
   const biz = (settingValue(d, "biz_info") ?? {}) as Row;
+  const bizLogo = s(biz.bizLogo) || s(biz.logoUrl) || s(biz.logo_url) || s(biz.companyLogo);
   const bank = (settingValue(d, "bank_info") ?? {}) as Row;
   const qris = (settingValue(d, "qris_url") ?? {}) as Row;
   const links = (settingValue(d, "app_links") ?? {}) as Row;
@@ -7039,111 +8492,16 @@ function Pengaturan({ ctx }: { ctx: Ctx }) {
       </div>
 
       {tab === "usaha" && (
-        <div className="grid-2">
-          <section className="card">
+        <div className="grid-2 settings-profile-grid">
+         <div className="settings-profile-stack">
+          <CompanyProfileCard biz={biz} bizLogo={bizLogo} />
+          <BankAccountsCard bank={bank} />
+          <QrisCard qris={qris} />
+         </div>
+         <section className="card company-links-card">
             <div className="card-head">
-              <div><h2>Profil usaha</h2><div className="card-sub">Identitas usaha yang tampil ke klien dan mitra.</div></div>
+              <div><h2>Tautan aplikasi</h2><div className="card-sub">Alamat aplikasi KasirSolo yang tampil ke klien dan mitra.</div></div>
               <div className="spacer">
-                <button
-                  className="btn small"
-                  onClick={() => ctx.crud(
-                    settingConfig(
-                      "biz_info",
-                      "Profil Usaha",
-                      "pengaturan",
-                      "orange",
-                      [
-                        { key: "bizName", label: "Nama usaha", required: true },
-                        { key: "bizTag", label: "Tagline", wide: true },
-                        { key: "bizWa", label: "WhatsApp usaha" },
-                        { key: "bizEmail", label: "Email usaha" },
-                        { key: "bizPhone", label: "Telepon usaha" },
-                        { key: "bizIg", label: "Instagram" },
-                        { key: "bizAddr", label: "Alamat usaha", type: "textarea", rows: 3 },
-                      ],
-                      {
-                        bizName: s(biz.bizName), bizTag: s(biz.bizTag), bizWa: s(biz.bizWa),
-                        bizEmail: s(biz.bizEmail), bizPhone: s(biz.bizPhone), bizIg: s(biz.bizIg),
-                        bizAddr: s(biz.bizAddr),
-                      },
-                      (values) => ({ ...biz, ...values }),
-                    ),
-                    settingRow("biz_info"),
-                  )}
-                >
-                  Ubah profil
-                </button>
-              </div>
-            </div>
-            <dl className="kv">
-              <dt>Nama usaha</dt><dd>{s(biz.bizName) || "—"}</dd>
-              <dt>Tagline</dt><dd>{s(biz.bizTag) || "—"}</dd>
-              <dt>WhatsApp</dt><dd>{s(biz.bizWa) || "—"}</dd>
-              <dt>Email</dt><dd>{s(biz.bizEmail) || "—"}</dd>
-              <dt>Telepon</dt><dd>{s(biz.bizPhone) || "—"}</dd>
-              <dt>Instagram</dt><dd>{s(biz.bizIg) || "—"}</dd>
-              <dt>Alamat</dt><dd>{s(biz.bizAddr) || "—"}</dd>
-            </dl>
-          </section>
-          <section className="card">
-            <div className="card-head"><div><h2>Pembayaran</h2><div className="card-sub">Rekening dan QRIS untuk menerima pembayaran. Nomor rekening ditampilkan tersamar.</div></div></div>
-            <dl className="kv">
-              <dt>Bank</dt><dd>{s(bank.bank) || "—"}</dd>
-              <dt>Atas nama</dt><dd>{s(bank.account_name) || "—"}</dd>
-              <dt>Nomor rekening</dt><dd className="mono">{s(bank.account_number_masked) || "Belum diatur"}</dd>
-              <dt>QRIS</dt><dd>{qris.configured === true ? "Aktif" : "Belum diatur"}</dd>
-            </dl>
-            <div className="section-actions">
-              <button
-                className="btn small"
-                onClick={() => ctx.crud(
-                  settingConfig(
-                    "bank_info",
-                    "Rekening Pembayaran",
-                    "wallet",
-                    "green",
-                    [
-                      { key: "bank", label: "Nama bank", required: true },
-                      { key: "account_name", label: "Atas nama", required: true },
-                      { key: "account_number", label: "Nomor rekening", type: "password", hint: "Kosongkan bila nomor rekening tidak diganti. Nomor hanya ditampilkan tersamar." },
-                    ],
-                    { bank: s(bank.bank), account_name: s(bank.account_name), account_number: "" },
-                    (values) => ({
-                      bank: s(values.bank),
-                      account_name: s(values.account_name),
-                      ...(s(values.account_number)
-                        ? { account_number: s(values.account_number) }
-                        : {
-                            account_number_masked: s(bank.account_number_masked),
-                            configured: bank.configured === true,
-                          }),
-                    }),
-                  ),
-                  settingRow("bank_info"),
-                )}
-              >
-                Ubah rekening
-              </button>
-              <button
-                className="btn ghost small"
-                onClick={() => ctx.crud(
-                  settingConfig(
-                    "qris_url",
-                    "QRIS Pembayaran",
-                    "wallet",
-                    "green",
-                    [{ key: "configured", label: "QRIS aktif", type: "checkbox" }],
-                    { configured: qris.configured === true },
-                    (values) => ({ configured: values.configured === true }),
-                  ),
-                  settingRow("qris_url"),
-                )}
-              >
-                Atur QRIS
-              </button>
-            </div>
-            <div className="section-actions" style={{ justifyContent: "space-between" }}>
-              <h3 style={{ margin: 0 }}>Tautan aplikasi</h3>
               <button
                 className="mini-btn"
                 onClick={() => ctx.crud(
@@ -7167,6 +8525,7 @@ function Pengaturan({ ctx }: { ctx: Ctx }) {
               >
                 Ubah tautan
               </button>
+              </div>
             </div>
             {Object.keys(links).length === 0
               ? <p style={{ color: "var(--muted)" }}>Belum ada tautan aplikasi.</p>
@@ -7196,7 +8555,7 @@ function Pengaturan({ ctx }: { ctx: Ctx }) {
 
       {tab === "ai" && (
         <>
-          <div className="strip">
+          <div className="strip ai-strip">
             <div className="strip-ico"><Icon name="agent" /></div>
             <div>
               <b>Otak AI Global.</b> {providers.length === 0
@@ -7210,8 +8569,10 @@ function Pengaturan({ ctx }: { ctx: Ctx }) {
           {providers.length === 0
             ? <section className="card"><Empty title="Otak AI Global belum aktif" text="Sambungkan layanan AI dan isi API key-nya agar Agent AI bisa membuat draft dan menjalankan tugas." /></section>
             : <Paged items={providers} label="layanan AI">
-                {(pageItems, offset) => pageItems.map((p, i) => (
-                <section className="card clickable-card" key={s(p.id) || offset + i}
+                {(pageItems, offset) => (
+                <div className="ai-provider-grid">
+                {pageItems.map((p, i) => (
+                <section className="card clickable-card ai-provider-card" key={s(p.id) || offset + i}
                   role="button" tabIndex={0}
                   aria-label={`Lihat detail layanan AI ${s(p.nama) || `Layanan AI ${offset + i + 1}`}`}
                   onClick={() => openProviderDetail(ctx, offset + i)}
@@ -7224,30 +8585,33 @@ function Pengaturan({ ctx }: { ctx: Ctx }) {
                   <div className="card-head">
                     <span className="qico blue"><Icon name="agent" /></span>
                     <div><h2>{s(p.nama) || `Layanan AI ${offset + i + 1}`}</h2>
-                      <div className="card-sub mono">{s(p.baseUrl) || "Alamat bawaan layanan AI"}</div></div>
+                      <div className="card-sub mono">{normalizeProviderBaseUrlInput(p.baseUrl) || "Alamat bawaan layanan AI"}</div></div>
                     <div className="spacer" style={{ display: "flex", alignItems: "center", gap: 8 }}>
                       {p.aktif === true ? <span className="chip green">Aktif</span> : <span className="chip grey">Nonaktif</span>}
                       <span className="chev"><Icon name="chev" size={18} /></span>
                     </div>
                   </div>
-                  <dl className="kv">
+                  <dl className="kv ai-kv">
                     <dt>API key</dt><dd className="mono">{p.apiKeyConfigured === true ? s(p.apiKeyMasked) : "Belum diisi"}</dd>
-                    <dt>Model</dt><dd className="mono">{arr(p.models).map(s).join(", ") || "—"}</dd>
-                    <dt>Model cadangan</dt><dd className="mono">{s(p.fallbackModel) || "—"}</dd>
+                    <dt>Model</dt><dd className="mono ai-models">{arr(p.models).map(s).join(", ") || "—"}</dd>
+                    <dt>Cadangan</dt><dd className="mono">{s(p.fallbackModel) || "—"}</dd>
                     <dt>Prioritas</dt><dd>#{offset + i + 1}{offset + i === 0 ? " (utama)" : " (cadangan)"}</dd>
                   </dl>
                 </section>
                 ))}
+                </div>
+                )}
               </Paged>}
-          <section className="card">
+          <section className="card ai-usage-card">
             <div className="card-head"><div><h2>Pemakaian Agent AI</h2><div className="card-sub">Aktivitas tugas, draft, dan penggunaan layanan AI.</div></div></div>
-            <dl className="kv">
+            <dl className="kv ai-kv">
               <dt>Model agent</dt><dd className="mono">{s(config.model) || "—"}</dd>
               <dt>Tugas tercatat</dt><dd>{rows(d, "agent_tasks").length} ({rows(d, "agent_tasks").filter((t) => s(t.status) === "done").length} selesai, {rows(d, "agent_tasks").filter((t) => s(t.status) === "error").length} gagal)</dd>
               <dt>Draft dihasilkan</dt><dd>{rows(d, "agent_outputs").length}</dd>
               <dt>Kuota layanan AI</dt><dd>Belum ada catatan kuota.</dd>
             </dl>
           </section>
+          <AiAssistantCard />
         </>
       )}
 
