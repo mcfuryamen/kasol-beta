@@ -96,9 +96,35 @@ const BUKTI_BUCKET = 'bukti';
  * Blok ini identik di api/rest.js (produksi) dan server.js (dev).
  */
 const SECRET_SETTINGS_KEYS = new Set(['ai_providers', 'bank_info']);
-const secretLast4 = (v) => String(v ?? '').replace(/\s+/g, '').slice(-4);
-const secretMasked = (v) => (v ? `••••${secretLast4(v)}` : '');
+const secretClean = (v) => String(v ?? '').replace(/\s+/g, '');
+// Key pendek tidak ditampilkan ujungnya: last4 dari key <=8 karakter
+// membocorkan sebagian besar/utuh secret-nya.
+const secretLast4 = (v) => { const s = secretClean(v); return s.length > 8 ? s.slice(-4) : ''; };
+const secretMasked = (v) => { const s = secretClean(v); return s ? (s.length > 8 ? `••••${s.slice(-4)}` : '••••') : ''; };
 const isMaskedSecret = (v) => typeof v === 'string' && /[•*]/.test(v);
+/* Validasi alamat provider sebelum server mengirim API key ke sana:
+   tolak kredensial di URL, query/fragment, metadata cloud/link-local
+   (SSRF). Provider lokal/LAN tetap boleh (jalur dev). Identik dengan
+   validateProviderBaseUrl di api/_ai-core.js. */
+function validateProviderBaseUrl(raw) {
+  let u;
+  try { u = new URL(String(raw || '').trim()); } catch { return null; }
+  if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
+  if (u.username || u.password || u.search || u.hash) return null;
+  const host = u.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (!host) return null;
+  if (host === 'metadata.google.internal' || host === 'metadata' || host === '0.0.0.0' || host === '::') return null;
+  if (/^169\.254\./.test(host) || host === '100.100.100.200' || host === 'fd00:ec2::254') return null;
+  if (/^fe[89ab][0-9a-f]:/i.test(host)) return null;
+  u.pathname = u.pathname.replace(/\/(?:models|chat\/completions)\/?$/i, '').replace(/\/$/, '');
+  return u.toString().replace(/\/$/, '');
+}
+function scrubSecret(text, apiKey) {
+  let out = String(text ?? '');
+  const key = String(apiKey || '');
+  if (key.length >= 6) out = out.split(key).join('••••');
+  return out;
+}
 function parseMaybeJson(v) {
   if (typeof v !== 'string') return v;
   try { return JSON.parse(v); } catch { return v; }
@@ -137,12 +163,29 @@ function mergeAiProviders(incoming, existing) {
   if (!Array.isArray(list)) throw Object.assign(new Error('invalid_ai_providers'), { status: 400 });
   const old = new Map((Array.isArray(parseMaybeJson(existing)) ? parseMaybeJson(existing) : [])
     .filter((p) => p && typeof p === 'object').map((p) => [String(p.id || ''), p]));
+  const seen = new Set();
   return list.map((p) => {
-    if (!p || typeof p !== 'object') return p;
-    const { apiKeyLast4, apiKeyMasked, apiKeySet, clearApiKey, ...rest } = p;
+    if (!p || typeof p !== 'object' || Array.isArray(p)) throw Object.assign(new Error('invalid_ai_providers'), { status: 400 });
+    const id = String(p.id || '').trim();
+    // ID kosong/ganda membuat key lama tertukar/hilang saat merge.
+    if (!id || seen.has(id)) throw Object.assign(new Error('invalid_ai_provider_id'), { status: 400 });
+    seen.add(id);
+    const baseUrl = p.baseUrl ? validateProviderBaseUrl(p.baseUrl) : '';
+    if (p.baseUrl && !baseUrl) throw Object.assign(new Error('invalid_ai_provider_base_url'), { status: 400 });
+    const models = [...new Set((Array.isArray(p.models) ? p.models : []).map((m) => String(m).trim()).filter(Boolean))].slice(0, 200);
     const typed = typeof p.apiKey === 'string' ? p.apiKey.trim() : '';
-    const keep = old.get(String(p.id || ''))?.apiKey || '';
-    return { ...rest, apiKey: clearApiKey ? '' : (!typed || isMaskedSecret(typed) ? keep : typed) };
+    const keep = old.get(id)?.apiKey || '';
+    // Hanya field provider yang dikenal yang disimpan; penanda masking
+    // dari browser (apiKeySet/apiKeyMasked/apiKeyConfigured/dll) dibuang.
+    return {
+      id,
+      nama: String(p.nama || '').trim().slice(0, 120),
+      baseUrl: baseUrl || '',
+      models,
+      fallbackModel: models.includes(String(p.fallbackModel || '')) ? String(p.fallbackModel) : '',
+      aktif: p.aktif !== false,
+      apiKey: p.clearApiKey ? '' : (!typed || isMaskedSecret(typed) ? keep : typed),
+    };
   });
 }
 function mergeBankInfo(incoming, existing) {
@@ -192,24 +235,33 @@ async function prepareSettingsWrite({ method, path: reqPath, data, base, svc }) 
 }
 /** Uji provider: key tersimpan dipakai server-side, tidak pernah dikirim ke browser. */
 async function handleAiTest(body, base, svc) {
-  const baseUrl = String(body?.baseUrl || '').replace(/\/$/, '');
   const model = String(body?.model || '');
   let apiKey = String(body?.apiKey || '').trim();
   if (isMaskedSecret(apiKey)) apiKey = '';
-  if (!/^https?:\/\//i.test(baseUrl)) return { status: 400, json: { error: 'bad_base_url' } };
+  let baseUrl = validateProviderBaseUrl(body?.baseUrl);
   if (!apiKey && body?.providerId) {
     const existing = await fetchExistingSecretSettings(base, svc);
     const list = parseMaybeJson(existing.get('ai_providers'));
     const provider = Array.isArray(list) ? list.find((p) => String(p?.id || '') === String(body.providerId)) : null;
-    apiKey = String(provider?.apiKey || '');
+    if (provider?.apiKey) {
+      // Key tersimpan HANYA dikirim ke alamat tersimpan provider itu.
+      // Tanpa ikatan ini, sesi admin yang bocor bisa mengarahkan key
+      // produksi ke server penyerang lewat body.baseUrl sembarang.
+      const storedBase = validateProviderBaseUrl(provider.baseUrl);
+      if (!storedBase) return { status: 400, json: { error: 'bad_base_url' } };
+      if (baseUrl && baseUrl !== storedBase) return { status: 400, json: { error: 'base_url_mismatch' } };
+      baseUrl = storedBase;
+      apiKey = String(provider.apiKey);
+    }
   }
+  if (!baseUrl) return { status: 400, json: { error: 'bad_base_url' } };
   const hdrs = { 'Content-Type': 'application/json', ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}) };
   const t0 = Date.now();
   try {
     const rModels = await fetch(`${baseUrl}/models`, { headers: hdrs, signal: AbortSignal.timeout(20000) });
     const ms = Date.now() - t0;
     if (!rModels.ok) {
-      const detail = (await rModels.text().catch(() => '')).slice(0, 200);
+      const detail = scrubSecret((await rModels.text().catch(() => '')).slice(0, 200), apiKey);
       return { status: 200, json: { ok: false, step: 'models', status: rModels.status, ms, detail } };
     }
     let models = [];
@@ -227,7 +279,7 @@ async function handleAiTest(body, base, svc) {
       });
       const chatMs = Date.now() - t1;
       if (!rChat.ok) {
-        const detail = (await rChat.text().catch(() => '')).slice(0, 200);
+        const detail = scrubSecret((await rChat.text().catch(() => '')).slice(0, 200), apiKey);
         return { status: 200, json: { ok: false, step: 'chat', status: rChat.status, ms: chatMs, detail, models } };
       }
       const raw = await rChat.text();
@@ -238,7 +290,7 @@ async function handleAiTest(body, base, svc) {
     return { status: 200, json: { ok: true, step: 'models', ms, models } };
   } catch (e) {
     const msg = String(e?.message || e);
-    return { status: 200, json: { ok: false, step: 'models', ms: Date.now() - t0, detail: /timeout|abort/i.test(msg) ? 'timeout — provider tidak menjawab' : msg.slice(0, 200) } };
+    return { status: 200, json: { ok: false, step: 'models', ms: Date.now() - t0, detail: /timeout|abort/i.test(msg) ? 'timeout — provider tidak menjawab' : scrubSecret(msg.slice(0, 200), apiKey) } };
   }
 }
 

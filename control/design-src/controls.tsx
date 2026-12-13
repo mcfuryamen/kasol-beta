@@ -164,6 +164,10 @@ export function CustomPasswordInput(
   return (
     <span className="custom-password">
       <input
+        autoComplete="off"
+        autoCapitalize="off"
+        autoCorrect="off"
+        spellCheck={false}
         {...rest}
         type={show ? "text" : "password"}
         className={`custom-input${className ? ` ${className}` : ""}`}

@@ -14,6 +14,16 @@ import {
   type SaveContactInput,
   type SaveOutreachInput,
 } from "./contact-write";
+import {
+  blueprintCategory,
+  blueprintImageUrl,
+  blueprintPublicKey,
+  publishableContentError,
+  revisionBaseSlug,
+  syncCatalogEntries,
+  withBlueprintCategory,
+  withBlueprintImage,
+} from "./blueprint-sync";
 
 export type Row = Record<string, unknown>;
 
@@ -186,8 +196,11 @@ function normalize(table: string, rowsIn: Row[]): Row[] {
           ...row,
           value: value.map((p) => {
             const prov = (p ?? {}) as Row;
+            // Pertahanan berlapis: apiKey mentah tidak pernah disimpan
+            // di state browser, walau server lama/mirror mengirimnya.
+            const { apiKey: _rawKey, ...safe } = prov;
             return {
-              ...prov,
+              ...safe,
               apiKeyConfigured: prov.apiKeySet === true || Boolean(prov.apiKeyMasked),
               apiKeyMasked: prov.apiKeyMasked ?? "",
             };
@@ -861,8 +874,7 @@ async function deleteCrudRecord(args: { entity: string; externalId: string; orig
    untuk blueprint yang sudah masuk katalog, status/visible entri
    katalognya. Tayang menerbitkan salinan ke site_content
    ide_bisnis_cms_<slug>; kembali ke Draf menarik terbitan itu. */
-const cmsPublicKey = (slug: string) =>
-  `ide_bisnis_cms_${slug.replace(/[^a-z0-9]+/gi, "_").toLowerCase()}`;
+const cmsPublicKey = blueprintPublicKey;
 
 export type BlueprintCmsResult = {
   exists: boolean;
@@ -879,7 +891,7 @@ export type BlueprintCmsResult = {
 async function getBlueprintCms(args: { slug: string; title?: string }): Promise<BlueprintCmsResult> {
   const slug = args.slug.trim();
   const docs = await getRows(
-    `/rest/v1/ide_bisnis_cms_documents?select=slug,title,status,content,meta,created_at,updated_at&slug=eq.${encodeURIComponent(slug)}`,
+    `/rest/v1/ide_bisnis_cms_documents?select=slug,title,status,content,meta,created_at,updated_at&slug=eq.${encodeURIComponent(slug)}&order=updated_at.desc`,
   );
   const row = docs[0];
   if (!row) {
@@ -912,10 +924,37 @@ async function saveBlueprintCms(args: {
   const status = tayang ? "published" : "draft";
   const now = new Date().toISOString();
   const publicKey = cmsPublicKey(slug);
+  if (tayang) {
+    const contentError = publishableContentError(args.content);
+    if (contentError) throw new Error(contentError);
+  }
   const existing = await getRows(
-    `/rest/v1/ide_bisnis_cms_documents?select=slug,meta&slug=eq.${encodeURIComponent(slug)}`,
+    `/rest/v1/ide_bisnis_cms_documents?select=slug,meta&slug=eq.${encodeURIComponent(slug)}&order=updated_at.desc`,
   );
   const oldMeta = (existing[0]?.meta ?? {}) as Row;
+  const catalogRows = await getRows(
+    "/rest/v1/site_content?select=key,value&key=eq.ide_bisnis_catalog",
+  );
+  const catalog = Array.isArray(catalogRows[0]?.value) ? catalogRows[0].value : [];
+  /* Revisi optimasi bukan blueprint baru. Bila blueprint utamanya
+     ada, revisi hanya boleh disimpan Draf; menerbitkannya terpisah
+     membuat katalog/terbitan dobel (kasus Es Teh Jumbo). Data revisi
+     tidak dihapus — terapkan isinya ke blueprint utama di editor. */
+  const baseSlug = revisionBaseSlug(slug);
+  if (tayang && baseSlug) {
+    const baseDocs = await getRows(
+      `/rest/v1/ide_bisnis_cms_documents?select=slug&slug=eq.${encodeURIComponent(baseSlug)}&limit=1`,
+    );
+    const baseInCatalog = catalog.some(
+      (entry) => String((entry as Row)?.slug ?? "").toLowerCase() === baseSlug,
+    );
+    if (baseDocs.length || baseInCatalog) {
+      throw new Error(
+        `Ini revisi dari blueprint ${baseSlug}, bukan blueprint baru. ` +
+        "Simpan sebagai Draf, lalu terapkan isinya ke blueprint utama sebelum Tayang.",
+      );
+    }
+  }
   await rest(
     "POST",
     "/rest/v1/ide_bisnis_cms_documents?on_conflict=slug",
@@ -934,15 +973,23 @@ async function saveBlueprintCms(args: {
     { Prefer: "resolution=merge-duplicates,return=representation" },
   );
   // Terbitan publik mengikuti tombol Draf/Tayang.
+  const imageUrl = blueprintImageUrl(oldMeta);
+  const category = blueprintCategory(oldMeta);
   const pubs = await getRows(`/rest/v1/site_content?select=key,value&key=eq.${publicKey}`);
   if (tayang) {
-    const value = { status: "tayang", slug, title: args.title, content: args.content, updatedAt: now };
+    const value = withBlueprintCategory(withBlueprintImage(
+      { status: "tayang", slug, title: args.title, content: args.content, updatedAt: now },
+      imageUrl,
+    ), category);
     if (pubs.length) await rest("PATCH", `/rest/v1/site_content?key=eq.${publicKey}`, { value });
     else await rest("POST", "/rest/v1/site_content", [{ key: publicKey, value }]);
   } else if (pubs.length) {
     const old = (pubs[0]?.value ?? {}) as Row;
     await rest("PATCH", `/rest/v1/site_content?key=eq.${publicKey}`, {
-      value: { ...old, status: "draf", updatedAt: now },
+      value: withBlueprintCategory(
+        withBlueprintImage({ ...old, status: "draf", updatedAt: now }, imageUrl || blueprintImageUrl(old)),
+        category || blueprintCategory(old),
+      ),
     });
   }
   /* Entri katalog jualan mengikuti status editor. Web Ide Bisnis
@@ -952,64 +999,60 @@ async function saveBlueprintCms(args: {
      meta.pricing, kalau tidak blueprint tayang di Control tapi
      tidak pernah nongol di web. Entri yang sudah ada: status/
      visible mengikuti editor, harga kosong diisi meta.pricing. */
-  const catalogRows = await getRows(
-    "/rest/v1/site_content?select=key,value&key=eq.ide_bisnis_catalog",
-  );
-  const catalog = Array.isArray(catalogRows[0]?.value) ? catalogRows[0].value : [];
   const pricing = (oldMeta.pricing ?? {}) as Row;
   const pricingPackages = (pricing.packages ?? {}) as Record<string, Row>;
   const counts = (oldMeta.counts ?? {}) as Row;
   const contentRow = (args.content ?? {}) as Row;
+  const nestedRow = (contentRow.content ?? {}) as Row;
   const chapterCount = Array.isArray(contentRow.chapters)
     ? contentRow.chapters.length
-    : Number(oldMeta.chapterCount ?? counts.chapters ?? 0) || 0;
-  let found = false;
-  let changed = false;
-  const next = catalog.map((entry) => {
-    const e = (entry ?? {}) as Row;
-    if (String(e.slug ?? "") !== slug) return entry;
-    found = true;
-    const wantStatus = tayang ? "tampil" : "draft";
-    const oldPkgs = (e.packages ?? {}) as Record<string, Row>;
-    const packages: Record<string, Row> = { ...oldPkgs };
-    for (const [pkgKey, metaPkg] of Object.entries(pricingPackages)) {
-      const cur = (oldPkgs[pkgKey] ?? {}) as Row;
-      if (cur.price === null || cur.price === undefined || cur.price === "") {
-        packages[pkgKey] = { ...metaPkg, ...cur, price: metaPkg.price ?? null };
-        changed = true;
+    : Array.isArray(nestedRow.chapters)
+      ? nestedRow.chapters.length
+      : Number(oldMeta.chapterCount ?? counts.chapters ?? 0) || 0;
+  const catalogKey = String(oldMeta.key ?? "") || `IB-${slug.toUpperCase()}`;
+  /* Entri dobel slug/key sama tidak dihapus: satu entri utama
+     mengikuti editor, sisanya disembunyikan berpenanda duplicateOf. */
+  const { catalog: next, changed } = syncCatalogEntries({
+    catalog,
+    slug,
+    key: catalogKey,
+    tayang,
+    now,
+    patchPrimary: (e) => {
+      const oldPkgs = (e.packages ?? {}) as Record<string, Row>;
+      const packages: Record<string, Row> = { ...oldPkgs };
+      for (const [pkgKey, metaPkg] of Object.entries(pricingPackages)) {
+        const cur = (oldPkgs[pkgKey] ?? {}) as Row;
+        if (cur.price === null || cur.price === undefined || cur.price === "") {
+          packages[pkgKey] = { ...metaPkg, ...cur, price: metaPkg.price ?? null };
+        }
       }
-    }
-    if (e.status !== wantStatus || e.visible !== tayang) changed = true;
-    return {
-      ...e,
-      name: args.title.trim() || e.name || slug,
-      bundleApp: e.bundleApp || pricing.bundleApp || oldMeta.bundleApp || "",
-      chapterCount: chapterCount || e.chapterCount || 0,
-      packages,
-      status: wantStatus,
-      visible: tayang,
-      updatedAt: now,
-    };
+      const { duplicateOf: _duplicateOf, ...restEntry } = e;
+      return withBlueprintCategory(withBlueprintImage({
+        ...restEntry,
+        key: String(e.key ?? "") || catalogKey,
+        name: args.title.trim() || e.name || slug,
+        bundleApp: e.bundleApp || pricing.bundleApp || oldMeta.bundleApp || "",
+        chapterCount: chapterCount || e.chapterCount || 0,
+        packages,
+      }, imageUrl || blueprintImageUrl(e)), category || blueprintCategory(e));
+    },
+    createPrimary: () => {
+      const maxOrder = catalog.reduce(
+        (m, e) => Math.max(m, Number((e as Row)?.orderIndex ?? 0) || 0), 0,
+      );
+      return withBlueprintCategory(withBlueprintImage({
+        key: catalogKey,
+        slug,
+        name: args.title.trim() || slug,
+        description: String(oldMeta.description ?? oldMeta.tagline ?? ""),
+        bundleApp: String(pricing.bundleApp ?? oldMeta.bundleApp ?? ""),
+        chapterCount,
+        packages: pricingPackages,
+        orderIndex: maxOrder + 1,
+      }, imageUrl), category);
+    },
   });
-  if (!found && tayang) {
-    const maxOrder = next.reduce(
-      (m, e) => Math.max(m, Number((e as Row)?.orderIndex ?? 0) || 0), 0,
-    );
-    next.push({
-      key: String(oldMeta.key ?? "") || `IB-${slug.toUpperCase()}`,
-      slug,
-      name: args.title.trim() || slug,
-      description: String(oldMeta.description ?? oldMeta.tagline ?? ""),
-      bundleApp: String(pricing.bundleApp ?? oldMeta.bundleApp ?? ""),
-      chapterCount,
-      packages: pricingPackages,
-      status: "tampil",
-      visible: true,
-      orderIndex: maxOrder + 1,
-      updatedAt: now,
-    });
-    changed = true;
-  }
   if (changed) {
     if (catalogRows.length) {
       await rest("PATCH", "/rest/v1/site_content?key=eq.ide_bisnis_catalog", { value: next });
@@ -1018,6 +1061,29 @@ async function saveBlueprintCms(args: {
     }
   }
   return { ok: true as const, updatedAt: now };
+}
+
+/** Sinkronkan blueprint yang sudah ada tanpa mengubah isinya:
+    status editor diteruskan ke katalog jualan + terbitan publik.
+    Untuk data lama yang published tapi katalog/terbitannya tertinggal
+    (atau katalog tampil padahal editor Draf). Tidak menghapus apa pun. */
+async function syncBlueprintPublication(args: { slug: string }) {
+  const slug = args.slug.trim();
+  const docs = await getRows(
+    `/rest/v1/ide_bisnis_cms_documents?select=slug,title,status,content&slug=eq.${encodeURIComponent(slug)}&order=updated_at.desc`,
+  );
+  const doc = docs[0];
+  if (!doc) throw new Error("Dokumen blueprint belum ada di editor.");
+  const docStatus = String(doc.status ?? "").toLowerCase();
+  if (docStatus !== "published" && docStatus !== "draft") {
+    throw new Error("Status blueprint belum jelas. Buka editor lalu pilih Draf atau Tayang.");
+  }
+  return saveBlueprintCms({
+    slug,
+    title: String(doc.title ?? slug),
+    status: docStatus === "published" ? "tayang" : "draf",
+    content: doc.content,
+  });
 }
 
 /** Harga paket blueprint tinggal di konten blueprint (entri katalog
@@ -1035,49 +1101,63 @@ async function saveBlueprintPrices(args: {
     "/rest/v1/site_content?select=key,value&key=eq.ide_bisnis_catalog",
   );
   const catalog = Array.isArray(rowsIn[0]?.value) ? rowsIn[0].value : [];
-  let found = false;
+  const docs = await getRows(
+    `/rest/v1/ide_bisnis_cms_documents?select=slug,meta&slug=eq.${encodeURIComponent(args.slug)}`,
+  );
+  const imageUrl = blueprintImageUrl((docs[0]?.meta ?? {}) as Row);
+  const category = blueprintCategory((docs[0]?.meta ?? {}) as Row);
   const now = new Date().toISOString();
-  const next = catalog.map((entry) => {
-    const e = (entry ?? {}) as Row;
-    if (String(e.slug ?? "") !== args.slug) return entry;
-    found = true;
-    const oldPkgs = (e.packages ?? {}) as Record<string, Row>;
-    const packages: Record<string, Row> = { ...oldPkgs };
-    for (const [key, pkg] of Object.entries(args.packages)) {
-      packages[key] = {
-        ...(oldPkgs[key] ?? {}),
-        label: pkg.label ?? oldPkgs[key]?.label ?? key,
-        price: pkg.price,
-        priceBefore: pkg.priceBefore,
-      };
-    }
-    return { ...e, packages, updatedAt: now };
-  });
-  /* Blueprint di luar katalog (draft / baru tayang): simpan harga
-     membuat entri katalognya. Draft tetap tidak tampil di web
-     (status draft, visible false); yang tayang langsung tampil. */
-  if (!found) {
-    const packages: Record<string, Row> = {};
-    for (const [key, pkg] of Object.entries(args.packages)) {
-      packages[key] = { label: pkg.label ?? key, price: pkg.price, priceBefore: pkg.priceBefore };
-    }
-    const maxOrder = next.reduce(
-      (m, e) => Math.max(m, Number((e as Row)?.orderIndex ?? 0) || 0), 0,
-    );
-    next.push({
-      key: args.key || `IB-${args.slug.toUpperCase()}`,
-      slug: args.slug,
-      name: args.name || args.slug,
-      description: "",
-      bundleApp: args.bundleApp || "",
-      chapterCount: args.chapterCount ?? 0,
-      packages,
-      status: args.tayang ? "tampil" : "draft",
-      visible: Boolean(args.tayang),
-      orderIndex: maxOrder + 1,
-      updatedAt: now,
-    });
+  const packages: Record<string, Row> = {};
+  for (const [key, pkg] of Object.entries(args.packages)) {
+    packages[key] = { label: pkg.label ?? key, price: pkg.price, priceBefore: pkg.priceBefore };
   }
+  /* Satu entri utama per slug/key; entri dobel disembunyikan
+     berpenanda duplicateOf, tidak dihapus. Blueprint di luar katalog:
+     simpan harga membuat entri katalognya (draft tetap tidak tampil). */
+  const { catalog: next } = syncCatalogEntries({
+    catalog,
+    slug: args.slug,
+    key: args.key || `IB-${args.slug.toUpperCase()}`,
+    tayang: Boolean(args.tayang),
+    createWhenDraft: true,
+    now,
+    patchPrimary: (e) => {
+      const oldPkgs = (e.packages ?? {}) as Record<string, Row>;
+      const merged: Record<string, Row> = { ...oldPkgs };
+      for (const [key, pkg] of Object.entries(args.packages)) {
+        merged[key] = {
+          ...(oldPkgs[key] ?? {}),
+          label: pkg.label ?? oldPkgs[key]?.label ?? key,
+          price: pkg.price,
+          priceBefore: pkg.priceBefore,
+        };
+      }
+      const { duplicateOf: _duplicateOf, ...restEntry } = e;
+      return withBlueprintCategory(withBlueprintImage({
+        ...restEntry,
+        key: String(e.key ?? "") || args.key || `IB-${args.slug.toUpperCase()}`,
+        name: args.name || e.name || args.slug,
+        bundleApp: args.bundleApp || e.bundleApp || "",
+        chapterCount: args.chapterCount || e.chapterCount || 0,
+        packages: merged,
+      }, imageUrl || blueprintImageUrl(e)), category || blueprintCategory(e));
+    },
+    createPrimary: () => {
+      const maxOrder = catalog.reduce(
+        (m, e) => Math.max(m, Number((e as Row)?.orderIndex ?? 0) || 0), 0,
+      );
+      return withBlueprintCategory(withBlueprintImage({
+        key: args.key || `IB-${args.slug.toUpperCase()}`,
+        slug: args.slug,
+        name: args.name || args.slug,
+        description: "",
+        bundleApp: args.bundleApp || "",
+        chapterCount: args.chapterCount ?? 0,
+        packages,
+        orderIndex: maxOrder + 1,
+      }, imageUrl), category);
+    },
+  });
   if (rowsIn.length) {
     await rest("PATCH", "/rest/v1/site_content?key=eq.ide_bisnis_catalog", { value: next });
   } else {
@@ -1087,9 +1167,6 @@ async function saveBlueprintPrices(args: {
      supaya editor Draft Blueprint selalu membaca harga yang sama dari
      meta.pricing. Hanya kolom meta yang disentuh — status dokumen
      (draft/published) tetap apa adanya. */
-  const docs = await getRows(
-    `/rest/v1/ide_bisnis_cms_documents?select=slug,meta&slug=eq.${encodeURIComponent(args.slug)}`,
-  );
   if (docs.length) {
     const oldMeta = (docs[0]?.meta ?? {}) as Row;
     const oldPricing = (oldMeta.pricing ?? {}) as Row;
@@ -1121,6 +1198,135 @@ async function saveBlueprintPrices(args: {
     );
   }
   return { ok: true as const, updatedAt: now };
+}
+
+/** Gambar blueprint: kanonis di meta.image_url dokumen CMS,
+    disalin ke image_url + imageUrl entri katalog dan terbitan web
+    supaya Control, katalog jualan, dan web membaca nilai yang sama.
+    Kosong menghapus gambar dari ketiganya. Status tayang/draft dan
+    isi blueprint tidak disentuh. */
+async function saveBlueprintImage(args: {
+  slug: string;
+  key?: string;
+  imageUrl: string;
+}) {
+  const slug = args.slug.trim().toLowerCase();
+  if (!/^[a-z0-9][a-z0-9-]*$/.test(slug)) throw new Error("Alamat blueprint tidak valid.");
+  const imageUrl = args.imageUrl.trim();
+  if (imageUrl) {
+    let parsed: URL;
+    try {
+      parsed = new URL(imageUrl);
+    } catch {
+      throw new Error("Alamat gambar tidak valid. Isi URL gambar yang lengkap.");
+    }
+    if ((parsed.protocol !== "https:" && parsed.protocol !== "http:") || parsed.username || parsed.password) {
+      throw new Error("Alamat gambar harus berupa URL http atau https tanpa kata sandi.");
+    }
+  }
+  const now = new Date().toISOString();
+  const docs = await getRows(
+    `/rest/v1/ide_bisnis_cms_documents?select=slug,meta&slug=eq.${encodeURIComponent(slug)}&order=updated_at.desc`,
+  );
+  const catalogRows = await getRows(
+    "/rest/v1/site_content?select=key,value&key=eq.ide_bisnis_catalog",
+  );
+  const catalog = Array.isArray(catalogRows[0]?.value) ? catalogRows[0].value : [];
+  const key = String(args.key ?? "").trim().toUpperCase();
+  const matchesCatalog = (entry: unknown) => {
+    const e = (entry ?? {}) as Row;
+    return String(e.slug ?? "").toLowerCase() === slug
+      || (key !== "" && String(e.key ?? "").toUpperCase() === key);
+  };
+  if (!docs.length && !catalog.some(matchesCatalog)) {
+    throw new Error("Blueprint tidak ditemukan. Muat ulang data lalu coba lagi.");
+  }
+  if (docs.length) {
+    const oldMeta = (docs[0]?.meta ?? {}) as Row;
+    const meta = { ...oldMeta } as Row;
+    if (imageUrl) meta.image_url = imageUrl;
+    else delete meta.image_url;
+    await rest(
+      "PATCH",
+      `/rest/v1/ide_bisnis_cms_documents?slug=eq.${encodeURIComponent(slug)}`,
+      { meta, updated_at: now },
+    );
+  }
+  if (catalog.some(matchesCatalog)) {
+    const next = catalog.map((entry) => matchesCatalog(entry)
+      ? { ...withBlueprintImage((entry ?? {}) as Row, imageUrl), updatedAt: now }
+      : entry);
+    await rest("PATCH", "/rest/v1/site_content?key=eq.ide_bisnis_catalog", { value: next });
+  }
+  const publicKey = cmsPublicKey(slug);
+  const pubs = await getRows(`/rest/v1/site_content?select=key,value&key=eq.${publicKey}`);
+  if (pubs.length) {
+    const old = (pubs[0]?.value ?? {}) as Row;
+    await rest("PATCH", `/rest/v1/site_content?key=eq.${publicKey}`, {
+      value: { ...withBlueprintImage(old, imageUrl), updatedAt: now },
+    });
+  }
+  return { ok: true as const, imageUrl, updatedAt: now };
+}
+
+/** Kategori blueprint: kanonis di meta.category dokumen CMS,
+    disalin ke category + kategori entri katalog dan terbitan web
+    supaya Control, filter katalog web, dan terbitan membaca nilai
+    yang sama. Kosong menghapus kategori dari ketiganya. Status
+    tayang/draft dan isi blueprint tidak disentuh. */
+async function saveBlueprintCategory(args: {
+  slug: string;
+  key?: string;
+  category: string;
+}) {
+  const slug = args.slug.trim().toLowerCase();
+  if (!/^[a-z0-9][a-z0-9-]*$/.test(slug)) throw new Error("Alamat blueprint tidak valid.");
+  const category = args.category.trim().replace(/\s+/g, " ");
+  if (category.length > 60) throw new Error("Kategori terlalu panjang. Maksimal 60 karakter.");
+  const now = new Date().toISOString();
+  const docs = await getRows(
+    `/rest/v1/ide_bisnis_cms_documents?select=slug,meta&slug=eq.${encodeURIComponent(slug)}&order=updated_at.desc`,
+  );
+  const catalogRows = await getRows(
+    "/rest/v1/site_content?select=key,value&key=eq.ide_bisnis_catalog",
+  );
+  const catalog = Array.isArray(catalogRows[0]?.value) ? catalogRows[0].value : [];
+  const key = String(args.key ?? "").trim().toUpperCase();
+  const matchesCatalog = (entry: unknown) => {
+    const e = (entry ?? {}) as Row;
+    return String(e.slug ?? "").toLowerCase() === slug
+      || (key !== "" && String(e.key ?? "").toUpperCase() === key);
+  };
+  if (!docs.length && !catalog.some(matchesCatalog)) {
+    throw new Error("Blueprint tidak ditemukan. Muat ulang data lalu coba lagi.");
+  }
+  if (docs.length) {
+    const oldMeta = (docs[0]?.meta ?? {}) as Row;
+    const meta = { ...oldMeta } as Row;
+    if (category) meta.category = category;
+    else delete meta.category;
+    delete meta.kategori;
+    await rest(
+      "PATCH",
+      `/rest/v1/ide_bisnis_cms_documents?slug=eq.${encodeURIComponent(slug)}`,
+      { meta, updated_at: now },
+    );
+  }
+  if (catalog.some(matchesCatalog)) {
+    const next = catalog.map((entry) => matchesCatalog(entry)
+      ? { ...withBlueprintCategory((entry ?? {}) as Row, category), updatedAt: now }
+      : entry);
+    await rest("PATCH", "/rest/v1/site_content?key=eq.ide_bisnis_catalog", { value: next });
+  }
+  const publicKey = cmsPublicKey(slug);
+  const pubs = await getRows(`/rest/v1/site_content?select=key,value&key=eq.${publicKey}`);
+  if (pubs.length) {
+    const old = (pubs[0]?.value ?? {}) as Row;
+    await rest("PATCH", `/rest/v1/site_content?key=eq.${publicKey}`, {
+      value: { ...withBlueprintCategory(old, category), updatedAt: now },
+    });
+  }
+  return { ok: true as const, category, updatedAt: now };
 }
 
 /* Bukti pembayaran pesanan Ide Bisnis: gambar privat di bucket
@@ -1248,8 +1454,45 @@ async function clientPaymentProof(args: { clientId: string }): Promise<{
   return { hasProof: true, uploadedAt: null, url, thumbnailUrl };
 }
 
+/* Uji koneksi layanan AI: key tersimpan dipakai server-side lewat
+   providerId (diikat ke alamat tersimpan), tidak pernah ke browser. */
+async function testAiProvider(args: {
+  providerId: string;
+  baseUrl: string;
+  model?: string;
+}): Promise<{ ok: boolean; ms: number; models: string[]; detail: string }> {
+  await refreshToken();
+  const call = () =>
+    fetch("/api/rest", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json", "x-session-key": token },
+      body: JSON.stringify({
+        aiTest: true,
+        providerId: args.providerId,
+        baseUrl: args.baseUrl,
+        model: args.model ?? "",
+      }),
+    });
+  let r = await call();
+  if (r.status === 401) {
+    await refreshToken(true);
+    r = await call();
+    if (r.status === 401) throw new AuthRequiredError();
+  }
+  const body = (await r.json().catch(() => null)) as Row | null;
+  if (!r.ok || !body) throw new Error("Uji koneksi belum bisa dijalankan. Coba lagi sebentar lagi.");
+  return {
+    ok: body.ok === true,
+    ms: Number(body.ms ?? 0),
+    models: Array.isArray(body.models) ? body.models.map(String) : [],
+    detail: String(body.detail ?? (body.status ? `HTTP ${body.status}` : "")),
+  };
+}
+
 export const api = {
   controlBootstrap: (_args: Record<string, never>) => controlBootstrap(),
+  testAiProvider,
   orderPaymentProof,
   clientPaymentProof,
   controlLogin,
@@ -1270,7 +1513,10 @@ export const api = {
   deleteContactPermanent,
   getBlueprintCms,
   saveBlueprintCms,
+  syncBlueprintPublication,
   saveBlueprintPrices,
+  saveBlueprintImage,
+  saveBlueprintCategory,
   saveLegalDocuments,
   adminLogout,
 };

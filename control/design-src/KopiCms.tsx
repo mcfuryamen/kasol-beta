@@ -13,6 +13,7 @@ import { pushToast } from "./toast";
 import { SheetFooter } from "./sheet-footer";
 import { CustomTextArea, CustomTextInput } from "./controls";
 import { emptyCmsContent, normalizeCmsContent } from "./cms/normalize";
+import { publishableContentError } from "./blueprint-sync";
 import type {
   CmsContent,
   CmsDocument,
@@ -24,6 +25,10 @@ const FIELD_KEY_RE = /^[a-z0-9_]{1,60}$/;
 
 function validate(doc: CmsDocument): string {
   if (doc.status === "belum") return "Pilih status Draf atau Tayang dulu.";
+  if (doc.status === "tayang") {
+    const contentError = publishableContentError(doc.content);
+    if (contentError) return contentError;
+  }
   const content = doc.content;
   const keys = new Set<string>();
   for (const groups of content.worksheet) {

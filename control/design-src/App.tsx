@@ -14,6 +14,17 @@ CustomTextInput,
 import { pushToast } from "./toast";
 import { SheetFooter, SheetFooterSlotContext } from "./sheet-footer";
 import { LegalEditor } from "./legal";
+import {
+  BLUEPRINT_SYNC_ISSUE_LABEL,
+  blueprintCategory,
+  blueprintChapterCount,
+  blueprintImageUrl,
+  blueprintPublicKey,
+  blueprintSyncIssues,
+  publicChapterCount,
+  revisionBaseSlug,
+  type BlueprintSyncIssue,
+} from "./blueprint-sync";
 
 type Bootstrap = ApiResponse<typeof api, "controlBootstrap">;
 type Row = Record<string, unknown>;
@@ -3850,6 +3861,13 @@ type BlueprintItem = {
   key: string;
   chapterCount: number;
   bundleApp: string;
+  /* Gambar blueprint dari Supabase: meta.image_url dokumen CMS,
+     fallback image_url/imageUrl entri katalog. Kosong = belum ada. */
+  imageUrl: string;
+  /* Kategori blueprint dari Supabase: category entri katalog
+     jualan, fallback meta.category dokumen CMS. Kosong = belum
+     diatur, filter kategori web tidak mengenalnya. */
+  category: string;
   packages: Record<string, Row>;
   catalog: Row | null;
   cms: Row | null;
@@ -3858,6 +3876,13 @@ type BlueprintItem = {
      "belum", tidak ada fallback draf dari katalog/terbitan. */
   status: "tayang" | "draf" | "belum";
   inCatalog: boolean;
+  /* Revisi `-optimasi-N` digabung ke blueprint utama, bukan kartu
+     terpisah; datanya tetap ada dan ditampilkan di detail. */
+  revisions: Row[];
+  duplicateCatalog: Row[];
+  publicStatus: string;
+  publicChapters: number;
+  syncIssues: BlueprintSyncIssue[];
 };
 
 const PACKAGE_ORDER = ["blueprint", "blueprint_app", "blueprint_app_template"];
@@ -3896,38 +3921,109 @@ const blueprintPriceSummary = (item: BlueprintItem): string => {
 function buildBlueprintItems(d: Bootstrap): BlueprintItem[] {
   const catalog = arr(siteValue(d, "ide_bisnis_catalog")) as Row[];
   const cmsDocs = rows(d, "ide_bisnis_cms_documents");
+  const publicByKey = new Map(
+    rows(d, "site_content").map((r) => [s(r.key), (r.value ?? {}) as Row]),
+  );
+  const catalogSlug = (b: Row) => (s(b.slug) || s(b.key).toLowerCase()).toLowerCase();
+  const cmsSlugs = new Set(cmsDocs.map((doc) => s(doc.slug).toLowerCase()).filter(Boolean));
+  const catalogSlugs = new Set(catalog.map(catalogSlug).filter(Boolean));
+  const hasBase = (slug: string) => {
+    const base = revisionBaseSlug(slug);
+    return base && (cmsSlugs.has(base) || catalogSlugs.has(base)) ? base : null;
+  };
+  const blank = (slug: string): BlueprintItem => ({
+    slug,
+    name: titleCase(slug),
+    key: "",
+    chapterCount: 0,
+    bundleApp: "",
+    imageUrl: "",
+    category: "",
+    packages: {},
+    catalog: null,
+    cms: null,
+    status: "belum",
+    inCatalog: false,
+    revisions: [],
+    duplicateCatalog: [],
+    publicStatus: "",
+    publicChapters: 0,
+    syncIssues: [],
+  });
   const bySlug = new Map<string, BlueprintItem>();
+  const ensure = (slug: string) => {
+    let item = bySlug.get(slug);
+    if (!item) {
+      item = blank(slug);
+      bySlug.set(slug, item);
+    }
+    return item;
+  };
+
+  /* Katalog: satu entri utama per slug. Entri dobel dan entri revisi
+     optimasi tidak jadi kartu sendiri dan tidak dihapus — menempel
+     sebagai catatan dobel di blueprint utamanya. */
+  const catalogScore = (b: Row) => {
+    const packages = (b.packages ?? {}) as Record<string, Row>;
+    const priced = Object.values(packages).some(
+      (pkg) => pkg.price !== null && pkg.price !== undefined && s(pkg.price) !== "",
+    );
+    return (b.status === "tampil" || b.visible === true ? 2 : 0) + (priced ? 1 : 0);
+  };
+  const catalogGroups = new Map<string, Row[]>();
   for (const b of catalog) {
-    const slug = s(b.slug) || s(b.key).toLowerCase();
+    const slug = catalogSlug(b);
     if (!slug) continue;
-    bySlug.set(slug, {
-      slug,
-      name: s(b.name) || titleCase(slug),
-      key: s(b.key),
-      chapterCount: n(b.chapterCount),
-      bundleApp: s(b.bundleApp),
-      packages: (b.packages ?? {}) as Record<string, Row>,
-      catalog: b,
-      cms: null,
-      status: "belum",
-      inCatalog: true,
-    });
+    catalogGroups.set(slug, [...(catalogGroups.get(slug) ?? []), b]);
   }
-  for (const doc of cmsDocs) {
-    const slug = s(doc.slug);
-    if (!slug) continue;
+  for (const [slug, entries] of catalogGroups) {
+    const sorted = [...entries].sort((a, b) =>
+      catalogScore(b) - catalogScore(a) ||
+      s(b.updatedAt).localeCompare(s(a.updatedAt)),
+    );
+    const primary = sorted[0]!;
+    const base = hasBase(slug);
+    if (base && base !== slug) {
+      ensure(base).duplicateCatalog.push(...entries);
+      continue;
+    }
+    const item = ensure(slug);
+    item.name = s(primary.name) || titleCase(slug);
+    item.key = s(primary.key);
+    item.chapterCount = blueprintChapterCount(primary);
+    item.bundleApp = s(primary.bundleApp);
+    item.imageUrl = blueprintImageUrl(primary);
+    item.category = blueprintCategory(primary);
+    item.packages = (primary.packages ?? {}) as Record<string, Row>;
+    item.catalog = primary;
+    item.inCatalog = true;
+    item.duplicateCatalog.push(...sorted.slice(1));
+  }
+
+  /* CMS: dokumen revisi digabung ke blueprint utama. Status kartu
+     tetap murni dokumen utama; revisi draft/published tampil di detail. */
+  const docStatusOf = (doc: Row): BlueprintItem["status"] => {
     const docStatus = s(doc.status).toLowerCase();
-    const status: BlueprintItem["status"] =
-      docStatus === "published" || docStatus === "tayang" ? "tayang"
-        : docStatus === "draft" || docStatus === "draf" ? "draf" : "belum";
-    /* Harga draft tinggal di meta.pricing dokumen CMS (mis. Es Teh
-       Jumbo, Seblak Prasmanan 79/199/289; Cuci Sepatu/Helm/Tas
-       89/539/629) sampai blueprint masuk katalog jualan; editor
-       harga membacanya dari sini. Entri katalog yang paketnya ada
-       tapi harganya masih kosong tidak boleh menutupi meta.pricing:
-       harga katalog yang sudah terisi tetap menang (harga jualan),
-       yang kosong diisi dari meta.pricing per paket. Status kartu
-       tetap murni dari dokumen CMS, tidak diubah bacaan harga ini. */
+    return docStatus === "published" || docStatus === "tayang" ? "tayang"
+      : docStatus === "draft" || docStatus === "draf" ? "draf" : "belum";
+  };
+  const sortedDocs = [...cmsDocs].sort((a, b) =>
+    s(b.updated_at).localeCompare(s(a.updated_at)),
+  );
+  const seenDocSlugs = new Set<string>();
+  for (const doc of sortedDocs) {
+    const slug = s(doc.slug).toLowerCase();
+    if (!slug || seenDocSlugs.has(slug)) continue;
+    seenDocSlugs.add(slug);
+    const base = hasBase(slug);
+    if (base && base !== slug) {
+      ensure(base).revisions.push(doc);
+      continue;
+    }
+    const status = docStatusOf(doc);
+    /* Harga draft tinggal di meta.pricing dokumen CMS sampai blueprint
+       masuk katalog jualan. Harga katalog terisi tetap menang; yang
+       kosong diisi meta.pricing per paket. */
     const meta = (doc.meta ?? {}) as Row;
     const pricing = (meta.pricing ?? {}) as Row;
     const pricingPackages = (pricing.packages ?? {}) as Record<string, Row>;
@@ -3953,21 +4049,43 @@ function buildBlueprintItems(d: Bootstrap): BlueprintItem[] {
         existing.packages = merged;
       }
       if (!existing.bundleApp) existing.bundleApp = s(pricing.bundleApp ?? meta.bundleApp);
+      /* Jumlah bab kanonis dari dokumen CMS (meta.counts.chapters);
+         katalog hanya fallback, 0 di katalog tidak menutupi CMS. */
+      existing.chapterCount = blueprintChapterCount(meta, doc, existing.catalog);
+      existing.imageUrl = blueprintImageUrl(meta, existing.catalog);
+      existing.category = blueprintCategory(meta, existing.catalog);
+      if (!existing.key) existing.key = s(meta.key);
     } else {
-      const counts = (meta.counts ?? {}) as Row;
-      bySlug.set(slug, {
-        slug,
-        name: s(doc.title) || titleCase(slug),
-        key: s(meta.key),
-        chapterCount: n(meta.chapterCount ?? counts.chapters ?? meta.chapters),
-        bundleApp: s(pricing.bundleApp ?? meta.bundleApp),
-        packages: pricingPackages,
-        catalog: null,
-        cms: doc,
-        status,
-        inCatalog: false,
-      });
+      const item = ensure(slug);
+      item.name = s(doc.title) || titleCase(slug);
+      item.key = s(meta.key);
+      item.chapterCount = blueprintChapterCount(meta, doc);
+      item.bundleApp = s(pricing.bundleApp ?? meta.bundleApp);
+      item.imageUrl = blueprintImageUrl(meta);
+      item.category = blueprintCategory(meta);
+      item.packages = pricingPackages;
+      item.cms = doc;
+      item.status = status;
     }
+  }
+
+  for (const item of bySlug.values()) {
+    const publicValue = publicByKey.get(blueprintPublicKey(item.slug));
+    item.publicStatus = s(publicValue?.status).toLowerCase();
+    item.publicChapters = publicChapterCount(publicValue);
+    /* Terbitan publik fallback terakhir jumlah bab (mis. blueprint
+       published belum masuk katalog dan meta tidak terbawa preview). */
+    if (!item.chapterCount) item.chapterCount = item.publicChapters;
+    item.syncIssues = blueprintSyncIssues({
+      status: item.status,
+      inCatalog: item.inCatalog,
+      catalogStatus: s(item.catalog?.status).toLowerCase(),
+      catalogVisible: item.catalog?.visible === true,
+      catalogDuplicates: item.duplicateCatalog.length,
+      publicStatus: item.publicStatus,
+      publicChapters: item.publicChapters,
+      publishedRevisions: item.revisions.filter((r) => docStatusOf(r) === "tayang").length,
+    });
   }
   const rank = (x: BlueprintItem) => x.status === "tayang" ? 0 : x.status === "draf" ? 1 : 2;
   return [...bySlug.values()].sort((a, b) =>
@@ -4081,6 +4199,137 @@ function BlueprintPriceEditor({
   );
 }
 
+/** Field gambar di modal detail blueprint. Nilai awal dari Supabase
+    (meta.image_url dokumen CMS, fallback katalog); simpan menyamakan
+    meta + katalog + terbitan web lewat api.saveBlueprintImage. */
+function BlueprintImageField({ item }: { item: BlueprintItem }) {
+  const queryClient = useQueryClient();
+  const [value, setValue] = useState(item.imageUrl);
+  const [error, setError] = useState("");
+  const [broken, setBroken] = useState(false);
+  const trimmed = value.trim();
+  const save = useMutation({
+    mutationFn: () => api.saveBlueprintImage({
+      slug: item.slug,
+      key: item.key,
+      imageUrl: trimmed,
+    }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["control-bootstrap"] });
+      pushToast("success", trimmed
+        ? `Gambar ${item.name} tersimpan.`
+        : `Gambar ${item.name} dikosongkan.`);
+    },
+    onError: (e) => setError(e instanceof Error ? e.message : "Gambar belum bisa disimpan."),
+  });
+  return (
+    <section className="cd-card cd-card-wide blueprint-image-card">
+      <h3>Gambar blueprint</h3>
+      {trimmed && !broken ? (
+        <img
+          className="blueprint-image-preview"
+          src={trimmed}
+          alt={`Gambar ${item.name}`}
+          loading="lazy"
+          onError={() => setBroken(true)}
+        />
+      ) : (
+        <div className="blueprint-image-empty">
+          {broken ? "Gambar tidak bisa dimuat. Periksa alamat gambarnya." : "Belum ada gambar blueprint."}
+        </div>
+      )}
+      <label className="cms-field">
+        <span className="cms-field-label">URL gambar</span>
+        <CustomTextInput
+          className="form-input"
+          aria-label={`URL gambar ${item.name}`}
+          placeholder="https://…/gambar-blueprint.webp"
+          value={value}
+          autoComplete="off"
+          autoCapitalize="off"
+          autoCorrect="off"
+          spellCheck={false}
+          onChange={(e) => {
+            setValue(e.target.value);
+            setBroken(false);
+            setError("");
+          }}
+        />
+        <span className="cms-field-hint">
+          Gambar ini tampil di katalog Ide Bisnis. Kosongkan lalu simpan bila gambarnya mau dihapus.
+        </span>
+      </label>
+      {error && <p className="cms-save-error" role="alert">{error}</p>}
+      <div className="blueprint-image-actions">
+        <button
+          className="btn ghost small"
+          disabled={save.isPending || trimmed === item.imageUrl}
+          onClick={() => save.mutate()}
+        >
+          {save.isPending ? "Menyimpan…" : "Simpan gambar"}
+        </button>
+      </div>
+    </section>
+  );
+}
+
+/** Field kategori di modal detail blueprint. Nilai awal dari
+    Supabase (category entri katalog, fallback meta.category);
+    simpan menyamakan meta + katalog + terbitan web lewat
+    api.saveBlueprintCategory. */
+function BlueprintCategoryField({ item }: { item: BlueprintItem }) {
+  const queryClient = useQueryClient();
+  const [value, setValue] = useState(item.category);
+  const [error, setError] = useState("");
+  const trimmed = value.trim().replace(/\s+/g, " ");
+  const save = useMutation({
+    mutationFn: () => api.saveBlueprintCategory({
+      slug: item.slug,
+      key: item.key,
+      category: trimmed,
+    }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["control-bootstrap"] });
+      pushToast("success", trimmed
+        ? `Kategori ${item.name} tersimpan: ${trimmed}.`
+        : `Kategori ${item.name} dikosongkan.`);
+    },
+    onError: (e) => setError(e instanceof Error ? e.message : "Kategori belum bisa disimpan."),
+  });
+  return (
+    <section className="cd-card cd-card-wide blueprint-image-card">
+      <h3>Kategori blueprint</h3>
+      <label className="cms-field">
+        <span className="cms-field-label">Kategori</span>
+        <CustomTextInput
+          className="form-input"
+          aria-label={`Kategori ${item.name}`}
+          placeholder="Kuliner / Jasa / Retail"
+          value={value}
+          autoComplete="off"
+          onChange={(e) => {
+            setValue(e.target.value);
+            setError("");
+          }}
+        />
+        <span className="cms-field-hint">
+          Kategori ini dipakai filter katalog Ide Bisnis. Kosongkan lalu simpan bila kategorinya mau dihapus.
+        </span>
+      </label>
+      {error && <p className="cms-save-error" role="alert">{error}</p>}
+      <div className="blueprint-image-actions">
+        <button
+          className="btn ghost small"
+          disabled={save.isPending || trimmed === item.category}
+          onClick={() => save.mutate()}
+        >
+          {save.isPending ? "Menyimpan…" : "Simpan kategori"}
+        </button>
+      </div>
+    </section>
+  );
+}
+
 function openBlueprintDetail(ctx: Ctx, slug: string) {
   const build = (fresh: Ctx): SheetRender => {
     const item = buildBlueprintItems(fresh.data).find((x) => x.slug === slug);
@@ -4105,6 +4354,7 @@ function openBlueprintDetail(ctx: Ctx, slug: string) {
                   {blueprintStatusLabel(item.status)}
                 </span>
                 {item.bundleApp && <span className="chip blue">Bundle {item.bundleApp}</span>}
+                {item.category && <span className="chip grey">{item.category}</span>}
               </>
             )}
             stats={[
@@ -4146,7 +4396,30 @@ function openBlueprintDetail(ctx: Ctx, slug: string) {
               ]}
             />
           </div>
-          {!item.inCatalog && (
+          <BlueprintImageField key={`${item.slug}:${item.imageUrl}`} item={item} />
+          <BlueprintCategoryField key={`${item.slug}:kategori:${item.category}`} item={item} />
+          {(item.syncIssues.length > 0 || item.revisions.length > 0) && (
+            <CdInfoCard
+              title="Sinkronisasi katalog & web"
+              rows={[
+                ["Terbitan web", item.publicStatus
+                  ? `${item.publicStatus} · ${num(item.publicChapters)} bab`
+                  : "Belum ada"],
+                ...item.syncIssues.map((issue) => [
+                  "Perlu diperbaiki",
+                  BLUEPRINT_SYNC_ISSUE_LABEL[issue],
+                ] as DetailField),
+                ...item.revisions.map((revision) => [
+                  "Revisi",
+                  `${s(revision.slug)} · ${s(revision.status) === "published" ? "Tayang" : "Draft"} · ${fmtDateTime(revision.updated_at)}`,
+                ] as DetailField),
+                ...(item.duplicateCatalog.length > 0
+                  ? [["Entri dobel", `${num(item.duplicateCatalog.length)} entri disembunyikan dari daftar, datanya tidak dihapus`] as DetailField]
+                  : []),
+              ]}
+            />
+          )}
+          {!item.inCatalog && item.status !== "tayang" && (
             <p className="cd-note">
               Blueprint draft ini hanya tampil di Control dan belum bisa dibeli.
               Ia tampil di sini supaya tidak hilang dari pengelolaan.
@@ -4159,6 +4432,26 @@ function openBlueprintDetail(ctx: Ctx, slug: string) {
           <button className="btn" onClick={() => openBlueprintEditor(fresh, item)}>
             <Icon name="pencil" size={16} /> Buka editor konten
           </button>
+          {item.cms && item.syncIssues.length > 0 && (
+            <button
+              className="btn ghost"
+              onClick={async (e) => {
+                const btn = e.currentTarget;
+                btn.disabled = true;
+                try {
+                  await api.syncBlueprintPublication({ slug: item.slug });
+                  pushToast("success", `Katalog dan terbitan web ${item.name} sudah disinkronkan.`);
+                  fresh.refresh();
+                } catch (err) {
+                  pushToast("error", err instanceof Error ? err.message : "Sinkronisasi belum bisa dijalankan.");
+                } finally {
+                  btn.disabled = false;
+                }
+              }}
+            >
+              Sinkronkan katalog & web
+            </button>
+          )}
           <button
             className="btn ghost"
               onClick={() => fresh.open({
@@ -4187,6 +4480,25 @@ function openBlueprintDetail(ctx: Ctx, slug: string) {
 /* Maks 10 per halaman (aturan daftar/tabel): semua draft CMS
    tampil satu halaman, tidak ada yang tersembunyi di halaman 2. */
 const BLUEPRINT_PAGE_SIZE = 10;
+
+/* Thumbnail kartu blueprint: gambar yang sama dengan field Gambar
+   blueprint di modal detail (meta.image_url Supabase, fallback
+   katalog). Belum ada gambar / gagal dimuat = ikon generik. */
+function BlueprintThumb({ item }: { item: BlueprintItem }) {
+  const [failed, setFailed] = useState(false);
+  if (!item.imageUrl || failed) {
+    return <span className="qico orange"><Icon name="laporan" /></span>;
+  }
+  return (
+    <img
+      className="blueprint-thumb"
+      src={item.imageUrl}
+      alt=""
+      loading="lazy"
+      onError={() => setFailed(true)}
+    />
+  );
+}
 
 function BlueprintList({ ctx, items }: { ctx: Ctx; items: BlueprintItem[] }) {
   const [subTab, setSubTab] = useState<"blueprint" | "draft">("blueprint");
@@ -4229,15 +4541,24 @@ function BlueprintList({ ctx, items }: { ctx: Ctx; items: BlueprintItem[] }) {
               aria-label={`Lihat detail blueprint ${item.name}`}
               onClick={() => openBlueprintDetail(ctx, item.slug)}
             >
-              <span className="qico orange"><Icon name="laporan" /></span>
+              <BlueprintThumb key={item.imageUrl} item={item} />
               <span className="row-main">
                 <b>{item.name}</b>
                 <span>
                   {item.chapterCount ? `${num(item.chapterCount)} bab · ` : ""}
+                  {item.category ? `${item.category} · ` : ""}
                   {item.bundleApp ? `bundle ${item.bundleApp} · ` : ""}
                   {blueprintPriceSummary(item)}
                 </span>
               </span>
+              {item.syncIssues.length > 0 && (
+                <span className="chip amber">Perlu sinkron</span>
+              )}
+              {item.revisions.length > 0 && (
+                <span className="chip grey">
+                  {num(item.revisions.length)} revisi
+                </span>
+              )}
               <span className={`chip ${blueprintStatusChip(item.status)}`}>
                 {blueprintStatusLabel(item.status)}
               </span>
@@ -6275,6 +6596,7 @@ function AgentAI({ ctx }: { ctx: Ctx }) {
           <dt>Model</dt><dd className="mono">{s(config.model) || "—"}</dd>
           <dt>Variasi</dt><dd>{config.variasi === null || config.variasi === undefined ? "—" : s(config.variasi)}</dd>
           <dt>Follow-up otomatis</dt><dd>{config.followupAuto === true ? `Ya · ${s(config.followupHari)} hari` : "Tidak"}</dd>
+          <dt>Persona</dt><dd>{s(config.persona) || "—"}</dd>
           <dt>Arahan global</dt><dd>{s(config.arahanGlobal) || "—"}</dd>
         </dl>
         <p style={{ marginTop: 14, display: "flex", gap: 9, flexWrap: "wrap" }}>
@@ -6301,6 +6623,10 @@ function AgentAI({ ctx }: { ctx: Ctx }) {
                   arahanGlobal: s(config.arahanGlobal),
                 },
                 (values) => ({
+                  // Sebar config lama dulu: persona/arahan milik runner
+                  // tidak boleh hilang hanya karena form ini tidak
+                  // menampilkannya.
+                  ...config,
                   model: s(values.model),
                   variasi: s(values.variasi) === "" ? null : Number(values.variasi),
                   followupAuto: values.followupAuto === true,
@@ -6566,13 +6892,27 @@ function providerCrudConfig(providers: Row[], provider: Row | null, index: numbe
       aktif: provider ? provider.aktif === true : true,
     },
     (values) => {
+      const baseUrl = s(values.baseUrl).trim();
+      if (baseUrl) {
+        let parsed: URL;
+        try { parsed = new URL(baseUrl); } catch { throw new Error("Alamat layanan AI belum valid. Contoh: https://openrouter.ai/api/v1"); }
+        if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+          throw new Error("Alamat layanan AI harus diawali https:// atau http://.");
+        }
+        if (parsed.username || parsed.password) {
+          throw new Error("Alamat layanan AI tidak boleh berisi nama pengguna/kata sandi. API key diisi di kolom API key.");
+        }
+      }
+      const models = [...new Set(s(values.models).split(",").map((x) => x.trim()).filter(Boolean))];
+      if (values.aktif === true && models.length === 0) {
+        throw new Error("Isi minimal satu model, atau nonaktifkan layanan AI ini dulu.");
+      }
       const nextProvider: Row = {
-        ...(provider ?? {}),
         id: s(provider?.id) || newCrudId("setting"),
         nama: s(values.nama),
-        baseUrl: s(values.baseUrl),
-        models: s(values.models).split(",").map((x) => x.trim()).filter(Boolean),
-        fallbackModel: s(values.fallbackModel),
+        baseUrl,
+        models,
+        fallbackModel: models.includes(s(values.fallbackModel)) ? s(values.fallbackModel) : "",
         aktif: values.aktif === true,
       };
       if (s(values.apiKey)) nextProvider.apiKey = s(values.apiKey);
@@ -6608,6 +6948,32 @@ function openProviderDetail(ctx: Ctx, index: number) {
     ],
     actions: (
       <>
+        <button
+          type="button"
+          className="btn ghost"
+          onClick={async (e) => {
+            const btn = e.currentTarget;
+            btn.disabled = true;
+            try {
+              const out = await api.testAiProvider({
+                providerId: s(p.id),
+                baseUrl: s(p.baseUrl),
+                model: arr(p.models).map(s)[0] || s(p.fallbackModel),
+              });
+              if (out.ok) {
+                pushToast("success", `Koneksi ${s(p.nama) || "layanan AI"} berhasil (${out.ms} ms${out.models.length ? ` · ${out.models.length} model` : ""}).`);
+              } else {
+                pushToast("error", `Koneksi ${s(p.nama) || "layanan AI"} gagal${out.detail ? `: ${out.detail}` : ""}. Periksa alamat layanan, API key, dan modelnya.`);
+              }
+            } catch (err) {
+              pushToast("error", err instanceof Error ? err.message : "Uji koneksi belum bisa dijalankan.");
+            } finally {
+              btn.disabled = false;
+            }
+          }}
+        >
+          Uji koneksi
+        </button>
         <QuickCrudButton
           entity="setting"
           row={settingRow ?? { key: "ai_providers", _crud_origin: "local" }}

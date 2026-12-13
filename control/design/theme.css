@@ -511,6 +511,22 @@ textarea.form-input{resize:vertical;min-height:82px}
 .cd-row dt{color:var(--muted);font-size:13px;font-weight:600}
 .cd-row dd{margin:0;font-size:13.5px;font-weight:650;overflow-wrap:anywhere;line-height:1.5}
 
+/* Field gambar modal detail blueprint: pratinjau rasio tetap
+   anti-gepeng, field URL custom di bawahnya. */
+.blueprint-image-card{margin-top:14px}
+.blueprint-image-preview{display:block;width:100%;aspect-ratio:16/9;
+  object-fit:cover;border:1px solid var(--line);border-radius:14px;
+  background:var(--surface2)}
+.blueprint-image-empty{display:flex;align-items:center;justify-content:center;
+  min-height:132px;border:1.5px dashed var(--line);border-radius:14px;
+  color:var(--muted);font-size:13.5px;font-weight:650;text-align:center;padding:16px}
+.blueprint-image-actions{display:flex;justify-content:flex-end;margin-top:12px}
+.blueprint-image-actions .btn{min-height:44px}
+/* Thumbnail kartu blueprint: poster rasio 3:4 anti-gepeng,
+   ukuran tetap supaya baris kartu seragam. */
+.blueprint-thumb{width:48px;height:64px;flex:0 0 auto;object-fit:cover;
+  border:1px solid var(--line);border-radius:12px;background:var(--surface2)}
+
 /* Bukti pembayaran di kartu Pembeli (area kosong bawah data pembeli).
    Yang tampil di kartu gambar terkompres; diklik membuka overlay
    gambar aslinya + zoom in/out.
