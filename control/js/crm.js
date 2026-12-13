@@ -433,7 +433,7 @@ window.openCrmContact = async function (key) {
       const payRows = pays.length ? pays.map((p) => `
         <div class="oc-row" style="cursor:default">
           <div class="oc-main">
-            <div class="oc-name">${esc(formatRupiah(Number(p.amount_rupiah) || 0))} <span class="mono">${Number(p.points_used) || 0} poin</span></div>
+            <div class="oc-name">${esc(formatRupiah(Number(p.amount_rupiah) || 0))}</div>
             <div class="oc-sub">${esc(formatDate(p.created_at))}</div>
           </div>
           <div class="oc-side"><span class="badge ${p.status === 'dibayar' ? 'green' : p.status === 'ditolak' ? 'red' : 'yellow'}">${esc(p.status || '?')}</span></div>
@@ -441,8 +441,8 @@ window.openCrmContact = async function (key) {
         : `<div class="muted" style="padding:6px 0">${payoutGagal ? '⚠️ Riwayat pencairan gagal dimuat — bukan berarti belum ada pencairan.' : 'Belum ada pencairan.'}</div>`;
       host.innerHTML = `
         <div class="oc-sh-stats" style="border:none;padding:0">
-          <div class="oc-sh-stat"><span class="oc-sh-sl">Poin siap</span><span class="oc-sh-sv">${walletGagal ? '⚠️ gagal dimuat' : w ? (Number(w.points_balance) || 0).toLocaleString('id-ID') : '—'}</span></div>
-          <div class="oc-sh-stat"><span class="oc-sh-sl">Poin siklus</span><span class="oc-sh-sv">${walletGagal ? '⚠️' : w ? (Number(w.points_pending) || 0).toLocaleString('id-ID') : '—'}</span></div>
+          <div class="oc-sh-stat"><span class="oc-sh-sl">Fee siap cair</span><span class="oc-sh-sv">${walletGagal ? '⚠️ gagal dimuat' : w ? esc(formatRupiah(Number(w.withdrawable) || 0)) : '—'}</span></div>
+          <div class="oc-sh-stat"><span class="oc-sh-sl">Jadwal cair</span><span class="oc-sh-sv">maks tgl 7 bln berikut</span></div>
           <div class="oc-sh-stat"><span class="oc-sh-sl">Saldo Rp</span><span class="oc-sh-sv">${walletGagal ? '⚠️' : w ? esc(formatRupiah(Number(w.rupiah_balance) || 0)) : '—'}</span></div>
         </div>
         <div class="field-label" style="margin-top:8px">Riwayat pencairan terakhir</div>

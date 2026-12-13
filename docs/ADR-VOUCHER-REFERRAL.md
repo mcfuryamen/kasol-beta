@@ -1,5 +1,18 @@
 # ADR — Voucher Pembelian Lisensi & Program Referal (Prototipe: Kaki5)
 
+> ⚠️ **SUPERSEDED sebagian (2026-12-13):** keputusan pemilik 2026-12-13
+> menggantikan skema tier/poin/payout di dokumen ini. Yang berlaku sekarang
+> (lihat `CONTEXT.md` § Program Mitra): tier bulanan per ITEM terverifikasi
+> (Bronze 1–10 item 8%, Silver 11–50 10%, Gold 51+ 15%), persen final semua
+> item bulan itu, reset bulanan, cap Rp300.000 per item, cair mitra maks
+> tanggal 7 bulan berikutnya, user biasa Bronze tetap 8% cair maks tanggal 14,
+> minimum cair Rp100.000, saldo tunai/beli lisensi, **tanpa poin**, diskon
+> pemakai kode referral 5% pembelian pertama lewat satu form universal.
+> Poin 1 = Rp1.000, payout 7/30 hari, dan minimum Rp50.000 di dokumen ini
+> **tidak berlaku lagi**. Status penerapan: kode lokal + draf migrasi
+> `control/docs/referral-tier-bulanan.migration.sql` + draf legal, **belum
+> live**; server produksi masih skema lama sampai migrasi + legal disahkan.
+
 > **Status:** Keputusan produk diambil 2026-10-24 (McFury). Menunggu persetujuan go-live untuk implementasi.
 > **Prototipe:** `kaki5/` (app klien referensi arsitektur). Tabel & RPC generik per-`app_type`
 > → rosok / laundry / minimarket bisa pakai pola yang sama.

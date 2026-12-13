@@ -61,11 +61,17 @@ export interface CmsContent {
   chapters: FullChapter[];
   worksheet: WsGroup[][];
   sop: TemplateDocument[];
+  /** Kunci lain dari dokumen Supabase dipertahankan apa adanya. */
+  [key: string]: unknown;
 }
 
-export type CmsStatus = "draf" | "tayang";
+/* "belum" = belum ada baris dokumen di ide_bisnis_cms_documents.
+   Status tidak pernah dikarang dari katalog/terbitan publik:
+   tanpa baris dokumen, statusnya belum, bukan draf. */
+export type CmsStatus = "draf" | "tayang" | "belum";
 
 export interface CmsDocument {
+  title: string;
   status: CmsStatus;
   content: CmsContent;
 }

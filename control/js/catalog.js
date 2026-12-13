@@ -1738,13 +1738,12 @@ window.openIdeProductPage = function () {
       <div class="cd-sec-t">Kode promo</div>
       <small class="field-hint">Kode promo checkout web Ide Bisnis dikelola di dalam produk ini. Validasi dan hitung diskon dilakukan server saat checkout; kode nonaktif, kedaluwarsa, di luar cakupan, atau kuotanya habis ditolak generik.</small>
       <div class="cat-statusline" id="idePromoSummary" style="margin-top:10px"></div>
-      <div style="margin-top:10px"><button type="button" class="btn btn-primary btn-sm" onclick="openIdePromo(null)">Tambah kode promo</button></div>
+      <small class="field-hint">Tambah/ubah kode lewat form kode universal di tab Promo &amp; Referral produk ini.</small>
       <div class="oc-list" id="idePromoList" style="margin-top:10px"></div>
       <div class="empty-state" id="idePromoEmpty" hidden>
         <div class="empty-ic">🎟️</div><div class="empty-t" id="idePromoEmptyTitle">Belum ada kode promo</div>
-        <div class="empty-d" id="idePromoEmptyDesc">Buat kode promo pertama dari tombol Tambah kode promo.</div>
+        <div class="empty-d" id="idePromoEmptyDesc">Buat kode promo pertama lewat form kode universal di tab Promo & Referral.</div>
       </div>
-      <div id="idePromoEditor" hidden></div>
     </div>
 
     <div class="cd-sec" id="ideOrdersWrap">
@@ -2021,7 +2020,7 @@ function renderIdePromos() {
       if (d) d.textContent = 'Tabel kode promo belum bisa dibaca dari Supabase Control. Periksa koneksi/proxy Control, lalu muat ulang produk ini.';
     } else {
       if (t) t.textContent = 'Belum ada kode promo';
-      if (d) d.textContent = 'Buat kode promo pertama dari tombol Tambah kode promo. Kode yang dibuat nonaktif tidak bisa dipakai checkout.';
+      if (d) d.textContent = 'Buat kode promo pertama lewat form kode universal di tab Promo & Referral. Kode yang dibuat nonaktif tidak bisa dipakai checkout.';
     }
     return;
   }
@@ -2036,199 +2035,12 @@ function renderIdePromos() {
       </div>
       <div class="oc-side" style="display:flex;flex-direction:column;gap:6px;align-items:flex-end">
         ${p.active ? '<span class="domain-chip domain-live">Aktif</span>' : '<span class="domain-chip domain-none">Nonaktif</span>'}
-        <button type="button" class="btn btn-outline btn-sm" onclick="openIdePromo(${i})">Edit</button>
       </div>
     </div>`).join('');
 }
 
-function idePromoToggle(id, options, values) {
-  const on = new Set(values || []);
-  return `<div class="ide-seg" id="${id}">${options.map((o) => {
-    const v = typeof o === 'string' ? o : o.key;
-    const label = typeof o === 'string' ? o : o.label;
-    const active = on.has(v);
-    return `<button type="button" class="ide-seg-btn${active ? ' active' : ''}" aria-pressed="${active}" data-value="${escapeHtml(v)}" onclick="idePromoTogglePick(this)">${escapeHtml(label)}</button>`;
-  }).join('')}</div>`;
-}
-window.idePromoTogglePick = function (btn) {
-  const on = !btn.classList.contains('active');
-  btn.classList.toggle('active', on);
-  btn.setAttribute('aria-pressed', String(on));
-};
-function idePromoToggleValues(id) {
-  return Array.from(document.querySelectorAll(`#${id} .ide-seg-btn.active`)).map((b) => b.dataset.value);
-}
-const idePromoLocalInput = (v) => v ? String(v).slice(0, 16).replace('T', ' ') : '';
-
-window.openIdePromo = function (idx) {
-  const p = idx === null || idx === undefined ? null : idePromos[idx];
-  const page = document.getElementById('idePromoEditor');
-  if (!page) return;
-  const v = p || {
-    code: '', description: '', discount_type: 'percent', discount_value: '',
-    max_discount: '', min_amount: 0, starts_at: '', ends_at: '', quota: '',
-    per_account_limit: 1, active: false, blueprint_keys: [], package_keys: []
-  };
-  page.innerHTML = `
-    <div class="cd-head cd-head-sticky"><div class="cd-title"><h3>${p ? 'Edit Kode Promo' : 'Tambah Kode Promo'}</h3></div></div>
-    <small class="field-hint">Kode unik huruf besar/angka, 3–32 karakter. Kosongkan cakupan untuk semua blueprint/paket. Tanggal format <b>YYYY-MM-DD HH:mm</b>, kosongkan bila tanpa batas. Validasi dan hitung diskon dilakukan server saat checkout, bukan di browser pembeli.</small>
-    <div class="field-grid" style="margin-top:12px">
-      <div class="field"><label class="field-label" for="idePromoCode">Kode promo</label>
-        <input id="idePromoCode" value="${escapeHtml(v.code)}" placeholder="mis. LAUNCH10" style="text-transform:uppercase"></div>
-      <div class="field"><label class="field-label">Status</label>
-        ${ideSeg('idePromoActive', [{ key: 'nonaktif', label: 'Nonaktif' }, { key: 'aktif', label: 'Aktif' }], v.active ? 'aktif' : 'nonaktif')}</div>
-      <div class="field field-span-2"><label class="field-label" for="idePromoDesc">Deskripsi</label>
-        <input id="idePromoDesc" value="${escapeHtml(v.description || '')}" placeholder="Catatan internal promo"></div>
-      <div class="field"><label class="field-label">Jenis diskon</label>
-        ${ideSeg('idePromoType', [{ key: 'percent', label: 'Persen %' }, { key: 'fixed', label: 'Nominal Rp' }], v.discount_type)}</div>
-      <div class="field"><label class="field-label" for="idePromoValue">Nilai diskon</label>
-        <input id="idePromoValue" type="text" inputmode="numeric" value="${v.discount_value ?? ''}" placeholder="10 atau 20000"></div>
-      <div class="field"><label class="field-label" for="idePromoMax">Maks diskon persen (Rp)</label>
-        <input id="idePromoMax" type="text" inputmode="numeric" value="${v.max_discount ?? ''}" placeholder="Opsional, khusus persen"></div>
-      <div class="field"><label class="field-label" for="idePromoMin">Minimal belanja (Rp)</label>
-        <input id="idePromoMin" type="text" inputmode="numeric" value="${v.min_amount ?? 0}"></div>
-      <div class="field"><label class="field-label" for="idePromoStarts">Berlaku mulai</label>
-        <input id="idePromoStarts" value="${escapeHtml(idePromoLocalInput(v.starts_at))}" placeholder="2026-12-11 12:00"></div>
-      <div class="field"><label class="field-label" for="idePromoEnds">Berlaku sampai</label>
-        <input id="idePromoEnds" value="${escapeHtml(idePromoLocalInput(v.ends_at))}" placeholder="2026-12-31 23:59"></div>
-      <div class="field"><label class="field-label" for="idePromoQuota">Kuota pemakaian</label>
-        <input id="idePromoQuota" type="text" inputmode="numeric" value="${v.quota ?? ''}" placeholder="Kosong = tanpa batas"></div>
-      <div class="field"><label class="field-label" for="idePromoPerAccount">Maks per akun</label>
-        <input id="idePromoPerAccount" type="text" inputmode="numeric" value="${v.per_account_limit ?? 1}"></div>
-      <div class="field field-span-2"><label class="field-label">Cakupan blueprint</label>
-        ${idePromoToggle('idePromoBlueprints', IDE_CANONICAL.map((c) => ({ key: c.key, label: c.name })), v.blueprint_keys)}
-        <small class="field-hint">Tidak dipilih = semua blueprint.</small></div>
-      <div class="field field-span-2"><label class="field-label">Cakupan paket</label>
-        ${idePromoToggle('idePromoPackages', IDE_PACKAGES, v.package_keys)}
-        <small class="field-hint">Tidak dipilih = semua paket.</small></div>
-    </div>
-    <div class="cd-actionbar">
-      <button type="button" class="cd-ab-close" onclick="closeIdePromo()" aria-label="Kembali ke daftar promo">✕</button>
-      ${p ? `<button type="button" class="btn btn-outline cd-ab-btn" onclick="deleteIdePromo(${idx}, this)">Hapus</button>` : ''}
-      <button type="button" class="btn btn-primary cd-ab-btn" onclick="saveIdePromo(${p ? idx : 'null'}, this)">Simpan kode promo</button>
-    </div>`;
-  page.hidden = false;
-  page.scrollIntoView({ behavior: 'smooth', block: 'start' });
-};
-window.closeIdePromo = function () {
-  const page = document.getElementById('idePromoEditor');
-  if (page) { page.hidden = true; page.innerHTML = ''; }
-  renderIdePromos();
-};
-
-function idePromoParseInt(id, label, { required = false, min = 0 } = {}) {
-  const raw = (document.getElementById(id)?.value || '').replace(/[^\d]/g, '');
-  if (raw === '') {
-    if (required) throw new Error(`${label} wajib diisi`);
-    return null;
-  }
-  const n = parseInt(raw, 10);
-  if (!Number.isFinite(n) || n < min) throw new Error(`${label} harus angka minimal ${min}`);
-  return n;
-}
-function idePromoParseDate(id, label) {
-  const raw = (document.getElementById(id)?.value || '').trim();
-  if (!raw) return null;
-  const m = raw.match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})$/);
-  if (!m) throw new Error(`${label} formatnya YYYY-MM-DD HH:mm`);
-  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]));
-  if (Number.isNaN(d.getTime())) throw new Error(`${label} tidak valid`);
-  return d.toISOString();
-}
-
-window.saveIdePromo = async function (idx, btn) {
-  const current = idx === null ? null : idePromos[idx];
-  let payload;
-  try {
-    const code = (document.getElementById('idePromoCode')?.value || '').trim().toUpperCase();
-    if (!/^[A-Z0-9][A-Z0-9_-]{2,31}$/.test(code)) {
-      throw new Error('Kode promo 3–32 karakter huruf besar/angka/-/_');
-    }
-    const discountType = ideSegValue('idePromoType', 'percent');
-    const discountValue = idePromoParseInt('idePromoValue', 'Nilai diskon', { required: true, min: 1 });
-    if (discountType === 'percent' && discountValue > 100) throw new Error('Diskon persen maksimal 100');
-    const maxDiscount = idePromoParseInt('idePromoMax', 'Maks diskon');
-    if (discountType === 'fixed' && maxDiscount !== null) {
-      throw new Error('Maks diskon hanya untuk diskon persen');
-    }
-    const startsAt = idePromoParseDate('idePromoStarts', 'Berlaku mulai');
-    const endsAt = idePromoParseDate('idePromoEnds', 'Berlaku sampai');
-    if (startsAt && endsAt && endsAt <= startsAt) {
-      throw new Error('Berlaku sampai harus sesudah berlaku mulai');
-    }
-    payload = {
-      code,
-      description: (document.getElementById('idePromoDesc')?.value || '').trim(),
-      discount_type: discountType,
-      discount_value: discountValue,
-      max_discount: maxDiscount,
-      min_amount: idePromoParseInt('idePromoMin', 'Minimal belanja') || 0,
-      starts_at: startsAt,
-      ends_at: endsAt,
-      quota: idePromoParseInt('idePromoQuota', 'Kuota pemakaian', { min: 1 }),
-      per_account_limit: idePromoParseInt('idePromoPerAccount', 'Maks per akun', { required: true, min: 1 }),
-      active: ideSegValue('idePromoActive', 'nonaktif') === 'aktif',
-      blueprint_keys: idePromoToggleValues('idePromoBlueprints'),
-      package_keys: idePromoToggleValues('idePromoPackages'),
-      updated_at: new Date().toISOString()
-    };
-  } catch (e) { showToast(e.message, 3000, 'error'); return; }
-
-  const label = btn.textContent;
-  btn.disabled = true; btn.textContent = 'Menyimpan…';
-  try {
-    const res = current
-      ? await supabaseFetch(`/rest/v1/ide_bisnis_promos?id=eq.${current.id}`, {
-          method: 'PATCH', data: payload, headers: { Prefer: 'return=representation' } })
-      : await supabaseFetch('/rest/v1/ide_bisnis_promos', {
-          method: 'POST', data: payload, headers: { Prefer: 'return=representation' } });
-    if (!res.ok || !Array.isArray(res.data) || !res.data.length) {
-      showToast(res.status === 409 ? 'Kode promo itu sudah dipakai' : 'Gagal menyimpan kode promo (HTTP ' + res.status + ')', 3000, 'error');
-      return;
-    }
-    showToast(`Kode promo ${payload.code} tersimpan`, 2500, 'success');
-    closeIdePromo();
-    await loadIdePromos();
-  } catch (e) {
-    console.error(e);
-    showToast('Error: ' + e.message, 2500, 'error');
-  } finally {
-    btn.disabled = false; btn.textContent = label;
-  }
-};
-
-window.deleteIdePromo = async function (idx, btn) {
-  const p = idePromos[idx];
-  if (!p) return;
-  if (Number(p.used_count) > 0) {
-    showToast('Kode promo sudah pernah dipakai — jangan dihapus (jejak pesanan), nonaktifkan saja', 3800, 'error');
-    return;
-  }
-  if (btn.dataset.confirm !== '1') {
-    btn.dataset.confirm = '1';
-    btn.textContent = 'Klik lagi untuk hapus';
-    return;
-  }
-  btn.disabled = true;
-  try {
-    const res = await supabaseFetch(`/rest/v1/ide_bisnis_promos?id=eq.${p.id}&used_count=eq.0`, {
-      method: 'DELETE', headers: { Prefer: 'return=representation' }
-    });
-    if (!res.ok || !Array.isArray(res.data) || !res.data.length) {
-      showToast('Gagal menghapus kode promo / kode sudah terpakai (HTTP ' + res.status + ')', 3400, 'error');
-      await loadIdePromos();
-      return;
-    }
-    showToast(`Kode promo ${p.code} dihapus`, 2500, 'success');
-    closeIdePromo();
-    await loadIdePromos();
-  } catch (e) {
-    console.error(e);
-    showToast('Error: ' + e.message, 2500, 'error');
-  } finally {
-    btn.disabled = false;
-  }
-};
+/* Form kode promo lama dihapus (13 Des 2026): satu-satunya form adalah
+   form kode universal frontend desain (universalCodeConfig). */
 
 
 /* ==================== PESANAN IDE BISNIS (ide_bisnis_orders) ====================

@@ -151,6 +151,21 @@ agar memaksa kepatuhan agent mana pun (ZCode maupun di luar ZCode).**
    temuan lain = SARAN tertulis untuk dipilih pemilik — jangan sekalian dikerjakan.
 4. Pelanggaran tercatat 2026-09-06: diminta naikkan batas qty → agent ikut rilis
    live tanpa diminta. Jangan diulang.
+5. **Kerja lokal dulu, batch, preview yang terlihat pemilik.** Jangan push GitHub
+   tanpa persetujuan pemilik; push kecil-kecil setengah jadi membakar kuota Vercel
+   (104 deployment pada 2026-12-12). "Lokal" = preview yang benar-benar bisa
+   dilihat pemilik, bukan sekadar ada di repo/beta.
+6. **Deploy mandiri (2026-12-13): push TIDAK memicu deploy.** Semua root folder
+   proyek Vercel beta + LIVE berisi `git.deploymentEnabled: false` di
+   `vercel.json` (ter-push `e4daf14` kasol-beta, `eb1b67c` kasol). Deploy hanya
+   lewat **deploy hook `manual-main`** per proyek (14 proyek tim mcfury: 9 beta
+   kasol-beta + 5 LIVE kasol), atas perintah pemilik. Git tetap terhubung;
+   **jangan** pakai `github.enabled: false` (mematikan hook) dan jangan
+   disconnect Git (hook hilang — terbukti uji 2026-12-13). Ignored Build Step =
+   Automatic. Detail: `DEPLOYMENT.md`.
+7. **Konteks antar sesi (2026-12-13):** pekerjaan proyek yang dikerjakan agen
+   sesi utama wajib dikabarkan konteksnya ke sesi proyek terkait, agar sesi itu
+   tidak ngelantur karena tidak tahu perubahan/skema baru.
 
 ### Fokus kerja (Prioritas)
 
@@ -306,32 +321,66 @@ fitur ini **hanya jalan di dev**, bukan produksi.
 
 ## 🤝 Program Mitra (referral & afiliasi) — app `mitra/`
 
-> Spec penuh → **[`docs/ADR-VOUCHER-REFERRAL.md`](./docs/ADR-VOUCHER-REFERRAL.md)**.
-> App terpisah di `mitra/` (Astro, port **13132**, domain `mitra.kasirsolo.com`) —
-> **D1 direvisi 2026-10-25** dari `company/`.
+> App terpisah di `mitra/` (Astro, port **13132**, domain `mitra.kasirsolo.com`).
+> Narasi afiliasi/referral/mitra bersifat **generik** — semua produk/jasa
+> ekosistem Kasir Solo, tanpa menyebut produk spesifik. Penghasilan mitra satu
+> bahasa: **fee rupiah, TANPA poin**.
+>
+> ⚠️ **Status penerapan (2026-12-13):** skema di bawah adalah keputusan pemilik
+> 2026-12-13 dan sudah diterapkan di **kode lokal** repo mitra + draf migrasi
+> `control/docs/referral-tier-bulanan.migration.sql` + draf legal — **belum
+> live**. Server produksi masih menjalankan skema lama (tier kumulatif,
+> cap per pesanan); migrasi belum diterapkan dan legal draf belum berlaku.
+> Jangan klaim skema baru sudah jalan sebelum migrasi + legal disahkan pemilik.
+> Spec lama [`docs/ADR-VOUCHER-REFERRAL.md`](./docs/ADR-VOUCHER-REFERRAL.md)
+> **superseded** untuk urusan tier/poin/payout (lihat penanda di dokumen itu).
 
-| Halaman | Route | Isi |
-|---|---|---|
-| Landing | `/` | Narasi program (teks owner, persis) · 3 keunggulan · "Dua-duanya Menang" · 3 langkah · FAQ akordeon · klarifikasi istilah · section "Portal Mitra" · form daftar |
-| Pendaftaran | `/daftar` | Form + "Habis Daftar, Terus Apa?" |
-| Portal | `/portal` | Dashboard P0: Kode Saya · Poin & Saldo · Riwayat Referral · Klien Saya · Ajukan Pencairan · Riwayat Pencairan |
-| Link referral | `/r/<kode>` | Halaman buat yang DIREKOMENDASIKAN (kode + pilih aplikasi + tombol diskon) |
+### Skema tier mitra (keputusan pemilik 2026-12-13)
 
-**Aturan penting:**
+Tier ditentukan dari **jumlah item terverifikasi dalam satu bulan kalender**,
+bukan kumulatif selamanya dan bukan jumlah pesanan:
 
-1. **"Mitra" = orang yang merekomendasikan**, BUKAN pengguna aplikasi. Di website "Mitra
-   Mesin Kasir" = klien. Dua konteks beda — jangan dibalik (ADR §14.2).
-2. **Akses portal = token via WA** (`/portal?t=<token>`), nggak ada password. Validasi di
-   server lewat RPC `partner_session(p_token)` — bukan di browser.
-3. **Data portal = mock sampai Fase 1.** `src/lib/api.ts` nge-poll RPC; kalau 404 → jatuh
-   ke `src/lib/mock.ts` + badge "Data contoh". Begitu RPC hidup, sumber data **otomatis**
-   berubah tanpa edit markup.
-4. **Poin 1 poin = Rp 1.000.** Siklus payout ikut **status mitra**: punya lisensi = **7 hari**,
-   referral-only = **30 hari** — **berulang**, bukan sekali. Tier poin 50/5 tetap dari referee.
-5. **Pencairan manual** — request dicatat, **owner transfer bank sendiri**. Minimal Rp 50.000.
-6. **Link `/r/<kode>`** butuh rewrite Vercel (`vercel.json` → `/r?code=:code`). Di dev,
-   `src/middleware.ts` meniru perilaku yang sama.
-7. **Narasi = kutipan persis owner.** Kalau owner koreksi aturan → cek ADR dulu, bukan cuma edit teks.
+| Tier | Item terverifikasi sebulan | Fee per item |
+|------|----------------------------|--------------|
+| Bronze | 1–10 item | 8% harga item |
+| Silver | 11–50 item | 10% harga item |
+| Gold | 51+ item | 15% harga item |
+
+1. **Persen tier final bulan itu berlaku ke SEMUA item bulan itu** (mitra yang
+   tembus 51 item di akhir bulan, semua itemnya bulan itu dibayar 15%).
+2. **Tier reset tiap bulan.** Mitra Gold bulan ini bisa turun Bronze bulan
+   depan bila itemnya sedikit.
+3. Item yang belum terverifikasi sampai lewat bulan **ikut bulan verifikasinya
+   selesai**, bukan bulan pesanannya.
+4. **Fee dihitung per item, cap Rp300.000 PER ITEM** (item Rp10 juta fee-nya
+   mentok Rp300.000 di tier mana pun).
+5. **Pencairan mitra maksimal tanggal 7 bulan berikutnya.** Minimum cair
+   Rp100.000; belum sampai minimum digabung bulan berikutnya.
+6. **User biasa** (punya kode referral, bukan mitra terdaftar): **Bronze tetap
+   8%** per item, cap sama, pencairan maksimal **tanggal 14** bulan berikutnya.
+7. **Beli memakai kode sendiri tidak menghasilkan fee.**
+8. **Saldo fee bisa dicairkan tunai ataupun dipakai beli lisensi.**
+9. **Diskon pemakai kode referral = 5% pembelian pertama**, lewat **satu form
+   universal** kode referral/promo/diskon yang sama di semua aplikasi (struktur
+   dan narasi identik, warna mengikuti tema aplikasi). Form sudah terpasang di
+   lokal pada 8 aplikasi (kaki5, rosok, laundry, retail, minimarket, tpa, shop,
+   company) — **validasi server belum terhubung**, harga belum dipotong dari
+   tebakan client; baris diskon hanya tampil dari respons server.
+10. Nama di akun mitra = **nama lengkap orangnya**, bukan nama usaha.
+
+### Rencana masa depan (nanti saja, jangan dikerjakan sekarang)
+
+Program **mitra upgrade**: mitra tidak hanya jualan, tapi juga **maintenance**
+dan **memegang wilayah masing-masing**. Dicatat 2026-12-13; rancangan wilayah,
+tugas maintenance, dan kompensasinya menyusul atas perintah pemilik.
+
+### Skema lama — SUPERSEDED, tidak berlaku lagi
+
+Jangan dipakai sebagai aturan: poin 1 poin = Rp1.000, tier poin 50/5, siklus
+payout 7 hari (punya lisensi) / 30 hari (referral-only), minimum cair
+Rp50.000, tier kumulatif selamanya, cap Rp300.000 per pesanan, dan jadwal cair
+"sesudah masa refund 7 hari". Semua itu digantikan skema di atas per
+2026-12-13 (penerapan server menunggu migrasi + legal, lihat status di atas).
 
 ---
 
@@ -734,6 +783,7 @@ overlay force-update), `CACHE_NAME` (`sw.js`), `?v=` (`index.html` & README).
 
 ```json
 {
+  "git": { "deploymentEnabled": false },
   "name": "kasir-nama-aplikasi",
   "buildCommand": null,
   "outputDirectory": ".",
@@ -752,27 +802,35 @@ overlay force-update), `CACHE_NAME` (`sw.js`), `?v=` (`index.html` & README).
 }
 ```
 
-### Deployment — Alur 2-Mirror (Vercel Git Integration, tanpa GitHub Actions)
+### Deployment — deploy hook per proyek, push tidak memicu deploy (2026-12-13)
 
-> GitHub Actions **tidak dipakai** lagi. Semua `.github/workflows/*` sudah dihapus. Deploy otomatis lewat **Vercel git integration** (auto-detect).
+> **Aturan berlaku sekarang:** push ke GitHub **tidak** memicu deployment apa
+> pun. Deploy hanya jalan saat **deploy hook `manual-main`** proyek itu
+> dipanggil, atas perintah pemilik. Prosedur lama "push → Vercel deploy
+> otomatis" di bawah ini **superseded**; detail lengkap di `DEPLOYMENT.md`.
 
-**Folder kerja TIDAK pernah push langsung ke GitHub.** Setiap app punya **2 proyek Vercel** (dua environment) yang terhubung ke repo GitHub berbeda:
-
-1. **BETA** — mirror `kasol-beta` → push GitHub BETA main → deploy `<app>.vercel.app`. Dijalankan dari folder kerja via `.\push-beta.ps1` (sync worktree, squash 1 commit snapshot, push).
-2. **LIVE** — mirror `kasol` → push GitHub LIVE main → deploy `<app>.kasirsolo.com`. Dijalankan dari mirror beta via `.\push-live.ps1` (fetch beta main, sync, squash, push) — hanya dari beta yang **stabil**.
-3. Ada error di URL beta? → kembali ke folder kerja, perbaiki, rilis beta lagi (langkah 1) sampai stabil, baru rilis live.
-
-Tidak ada secrets CI (`VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID_*`).
-
-| App | Vercel Project | Root Directory | Build Command |
-|-----|----------------|----------------|---------------|
-| rosok | `kasir-rosok` | `rosok/` | (kosong) |
-| retail | `kasir-retail` | `retail/` | (kosong) |
-| shop | `shop` | `shop/` | (kosong) |
-| kaki5 | `kasir-kaki5` | `kaki5/` | (kosong) |
-| control | `control` | `control/` | `node scripts/build-env-loader.mjs` |
-
-Env var per project (mis. `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` untuk admin) diatur di dashboard Vercel / konektor Vercel+Supabase — **tidak di-commit**.
+- Semua root folder proyek Vercel beta + LIVE berisi
+  `"git": { "deploymentEnabled": false }` di `vercel.json` (ter-push
+  `e4daf14` kasol-beta, `eb1b67c` kasol; terbukti commit itu sendiri tidak
+  memicu deployment, dan deploy manual satu proyek tidak menyeret proyek lain).
+- **14 proyek tim mcfury** masing-masing punya hook `manual-main` branch main:
+  9 beta kasol-beta (idebisnisbeta, tpabeta, control-beta, comp-beta,
+  laundrybeta, mitrabeta, masjid-beta, rosok-beta, kaki5beta) + 5 LIVE kasol
+  (control, rosok, tpa, shop, kaki5). Petalbrook tanpa Git, dilewati.
+- Git **tetap terhubung** di semua proyek. Jangan disconnect (hook hilang —
+  terbukti uji disconnect idebisnisbeta 2026-12-13, lalu dipulihkan) dan
+  jangan pakai `github.enabled: false` (juga mematikan hook).
+- Ignored Build Step = **Automatic** di semua proyek. Perintah custom
+  `git diff HEAD^ HEAD --quiet -- ./` pernah dipasang lalu dicabut: terbukti
+  error "Not a git repository" karena `.vercelignore` root membuang `.git`
+  (log redeploy idebisnisbeta 2026-12-13 01:28 WIB). Baris `.git` di
+  `.vercelignore` sudah dibersihkan di kedua repo.
+- URL hook bersifat rahasia: ada di Settings → Git → Deploy Hooks tiap proyek
+  di dashboard Vercel, jangan ditulis ke repo/chat.
+- Alur kerja tetap: lokal dulu (preview terlihat pemilik) → batch → push atas
+  persetujuan pemilik → deploy per proyek via hook atas perintah pemilik.
+  LIVE tetap butuh perintah eksplisit per rilis.
+- GitHub Actions tidak dipakai. Tidak ada secrets CI.
 
 **Wajib per app:** jika app PWA meng-load `dexie.min.js`, file itu harus ter-track git. Root `.gitignore` meng-ignore `*.min.js` sehingga tiap app butuh pengecualian `!<app>/dexie.min.js`; kalau tidak → deploy = `Dexie is not defined` (app mati).
 
@@ -839,5 +897,5 @@ bertahap):**
 ---
 
 *CONTEXT.md — KASIRSOLO Ecosystem Standards*
-*PT Mesin Kasir Solo — Agustus 2026 · terakhir diperbarui 2026-11-11*
+*PT Mesin Kasir Solo — Agustus 2026 · terakhir diperbarui 2026-12-13*
 *Referensi utama: rosok.zip (single HTML production build)*

@@ -35,8 +35,11 @@ const ALLOWED_REST_TABLES = new Set([
   // Kode diskon & referral (ADR-VOUCHER-REFERRAL) — tab "Kode Diskon" katalog:
   // master kode + ledger pemakaian + nama pemilik kode (read-only di UI).
   'license_codes', 'code_redemptions', 'referral_partners',
-  // Modul Mitra (Fase A3) — dompet poin + riwayat pencairan mitra (read-only).
+  // Modul Mitra — dompet saldo fee rupiah + riwayat pencairan (read-only).
   'referral_wallets', 'payout_requests', 'crm_whatsapp_messages', 'outreach_whatsapp_messages',
+  // Skema tier bulanan per item (draf docs/referral-tier-bulanan.migration.sql,
+  // belum diterapkan ke produksi) — whitelist disiapkan, parity kedua berkas.
+  'referral_items', 'referral_balance_ledger',
   // Modul CRM (merge Klien+Mitra, 2026-10-28) — view SQL terpadu
   // clients + referral_partners (tab "Kontak"). Read-only via proxy.
   'crm_contacts',
@@ -67,7 +70,7 @@ const ALLOWED_FUNCTIONS = new Set([
 // license_claim_identity  → klaim lisensi ke akun (dengan bukti profil)
 // license_activate_device → aktivasi/pindah perangkat (jatah per aplikasi)
 // partner_* + referral_resolve_pending → modul Mitra (admin approve / token
-// portal / lepas poin pending). Semua SECURITY DEFINER svc-only di DB.
+// portal / referral_resolve_pending warisan skema lama). SECURITY DEFINER svc-only.
 const ALLOWED_RPCS = new Set([
   'license_claim_identity', 'license_activate_device',
   'partner_approve', 'partner_issue_token', 'referral_resolve_pending'
@@ -302,15 +305,38 @@ export default async function handler(req, res) {
       });
       if (!owned) return res.status(403).json({ error: 'bukti_not_owned' });
 
-      const upstream = await fetch(`${apiBase}/storage/v1/object/sign/${bucket}/${encodeURIComponent(objectPath).replace(/%2F/g, '/')}`, {
+      const signUrl = `${apiBase}/storage/v1/object/sign/${bucket}/${encodeURIComponent(objectPath).replace(/%2F/g, '/')}`;
+      const signHeaders = { apikey: svc, Authorization: `Bearer ${svc}`, 'Content-Type': 'application/json' };
+      const upstream = await fetch(signUrl, {
         method: 'POST',
-        headers: { apikey: svc, Authorization: `Bearer ${svc}`, 'Content-Type': 'application/json' },
+        headers: signHeaders,
         body: JSON.stringify({ expiresIn: 900 })
       });
       const result = await upstream.json();
       if (!upstream.ok) return res.status(upstream.status).json({ error: 'storage_sign_failed', detail: result });
       const signed = result.signedURL || result.signedUrl;
-      return res.status(200).json({ url: signed && signed.startsWith('http') ? signed : `${apiBase}/storage/v1${signed}` });
+      const url = signed && signed.startsWith('http') ? signed : `${apiBase}/storage/v1${signed}`;
+      // Thumbnail terkompres untuk tampilan di kartu (maks 800×800,
+      // WebP kualitas 72); `url` gambar asli hanya untuk preview saat
+      // diklik. Gagal membuat thumbnail tidak menggagalkan bukti —
+      // klien jatuh ke gambar asli di kartu.
+      let thumbnailUrl = null;
+      try {
+        const thumbRes = await fetch(signUrl, {
+          method: 'POST',
+          headers: signHeaders,
+          body: JSON.stringify({
+            expiresIn: 900,
+            transform: { width: 800, height: 800, resize: 'contain', quality: 72, format: 'webp' }
+          })
+        });
+        const thumb = await thumbRes.json().catch(() => null);
+        const thumbSigned = thumb && (thumb.signedURL || thumb.signedUrl);
+        if (thumbRes.ok && thumbSigned) {
+          thumbnailUrl = thumbSigned.startsWith('http') ? thumbSigned : `${apiBase}/storage/v1${thumbSigned}`;
+        }
+      } catch { thumbnailUrl = null; }
+      return res.status(200).json({ url, thumbnailUrl });
     } catch (e) { return res.status(502).json({ error: 'upstream_error', detail: String((e && e.message) || e) }); }
   }
 

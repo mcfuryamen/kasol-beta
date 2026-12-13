@@ -295,6 +295,8 @@ export type SaveContactInput = {
   kinds: ("klien" | "mitra")[];
   statusKlien: string;
   statusMitra: string;
+  /** Kosong dari form: tier dihitung bulanan dari item terverifikasi,
+      bukan dipilih manual. Kolom tier lama hanya nilai awal baris baru. */
   tierMitra: string;
   kodeReferral: string;
   appType: string;
@@ -557,7 +559,7 @@ export async function saveContact(rest: RestFn, input: SaveContactInput): Promis
                   no_whatsapp: wa,
                   kota: input.kota.trim() || null,
                   provinsi: input.provinsi.trim() || null,
-                  tier: input.tierMitra || "bronze",
+                  tier: input.tierMitra || "bronze", // nilai awal kolom lama; fee pakai tier bulanan
                   status: "pending",
                   app_type: "kaki5",
                   registered_via: "control-manual",

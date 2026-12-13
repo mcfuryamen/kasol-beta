@@ -1,24 +1,18 @@
-/* CMS konten Kopi Gerobakan — prototype satu blueprint di dalam
-   kartu Katalog Ide Bisnis. Prinsip seperti artikel: isi ditulis
-   di Control, status Draf/Tayang diputuskan pemilik, dan versi
-   Tayang yang nanti dibaca web pembeli tanpa deploy ulang.
-
-   Prototype preview: dokumen tersimpan di database artifact ini
-   saja (action getKopiCms/saveKopiCms), belum menulis Supabase
-   produksi dan belum dibaca web live. Isi awalnya konten Kopi
-   perdalan terbaru 2026-12-12 (8 bab, 39 section, checklist 36,
-   worksheet 68 field, 11 SOP) — bukan dummy. Harga/paket tidak
-   disentuh CMS ini. */
+/* Editor konten blueprint Ide Bisnis — semua kartu blueprint
+   (tayang maupun draf) memakai editor yang sama. Dokumen privat di
+   ide_bisnis_cms_documents per slug; tombol Draf/Tayang menentukan
+   status blueprint dan kartu. Semua blueprint membaca dokumen
+   Supabase-nya apa adanya (6 tayang + draf Es Teh, Seblak, Cuci
+   Sepatu, revisi Geprek); tanpa baris dokumen statusnya "belum",
+   tidak ada isi/status karangan. */
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./api";
 import { pushToast } from "./toast";
 import { SheetFooter } from "./sheet-footer";
 import { CustomTextArea, CustomTextInput } from "./controls";
-import { KOPI_CHAPTERS } from "./cms/kopi-content";
-import { KOPI_WORKSHEET } from "./cms/kopi-worksheet";
-import { KOPI_SOP_DOCUMENTS } from "./cms/kopi-sop";
+import { emptyCmsContent, normalizeCmsContent } from "./cms/normalize";
 import type {
   CmsContent,
   CmsDocument,
@@ -26,21 +20,11 @@ import type {
   WsFieldType,
 } from "./cms/types";
 
-function seedDocument(): CmsDocument {
-  const chapters = structuredClone(KOPI_CHAPTERS);
-  return {
-    status: "draf",
-    content: {
-      chapters,
-      worksheet: chapters.map((_, i) => structuredClone(KOPI_WORKSHEET[i] ?? [])),
-      sop: structuredClone(KOPI_SOP_DOCUMENTS),
-    },
-  };
-}
-
 const FIELD_KEY_RE = /^[a-z0-9_]{1,60}$/;
 
-function validate(content: CmsContent): string {
+function validate(doc: CmsDocument): string {
+  if (doc.status === "belum") return "Pilih status Draf atau Tayang dulu.";
+  const content = doc.content;
   const keys = new Set<string>();
   for (const groups of content.worksheet) {
     for (const group of groups) {
@@ -69,10 +53,20 @@ function counts(content: CmsContent) {
   };
 }
 
-export function KopiCms({ onBack }: { onBack: () => void }) {
+export function BlueprintCms({
+  slug,
+  title,
+  chapterCount = 0,
+  onBack,
+}: {
+  slug: string;
+  title: string;
+  chapterCount?: number;
+  onBack: () => void;
+}) {
   const query = useQuery({
-    queryKey: ["kopi-cms"],
-    queryFn: () => api.getKopiCms({}),
+    queryKey: ["blueprint-cms", slug],
+    queryFn: () => api.getBlueprintCms({ slug, title }),
     staleTime: Infinity,
     retry: 1,
   });
@@ -81,7 +75,7 @@ export function KopiCms({ onBack }: { onBack: () => void }) {
     return (
       <div className="cms-loading">
         <div className="spinner" />
-        <p>Memuat konten Kopi Gerobakan…</p>
+        <p>Memuat konten {title}…</p>
       </div>
     );
   }
@@ -99,12 +93,18 @@ export function KopiCms({ onBack }: { onBack: () => void }) {
   }
 
   const stored = query.data;
-  const initial: CmsDocument =
-    stored.exists && stored.content
-      ? { status: stored.status, content: stored.content }
-      : seedDocument();
+  const normalized = normalizeCmsContent(stored.content);
+  /* Status apa adanya dari ide_bisnis_cms_documents; tanpa baris
+     dokumen status "belum" dan isi kosong, bukan draf karangan. */
+  const initial: CmsDocument = {
+    title: stored.title || title,
+    status: stored.status,
+    content: normalized ?? emptyCmsContent(chapterCount),
+  };
   return (
-    <KopiCmsEditor
+    <BlueprintCmsEditor
+      key={slug}
+      slug={slug}
       initial={initial}
       initiallySaved={stored.exists}
       initialSavedAt={stored.updatedAt}
@@ -113,23 +113,32 @@ export function KopiCms({ onBack }: { onBack: () => void }) {
   );
 }
 
+/** Nama lama dipertahankan untuk pemanggil lama. */
+export function KopiCms({ onBack }: { onBack: () => void }) {
+  return (
+    <BlueprintCms slug="kopi-gerobakan" title="Kopi Gerobakan" chapterCount={8} onBack={onBack} />
+  );
+}
+
 type CmsTab = "materi" | "checklist" | "worksheet" | "sop" | "pratinjau";
 
-function KopiCmsEditor({
+function BlueprintCmsEditor({
+  slug,
   initial,
   initiallySaved,
   initialSavedAt,
   onBack,
 }: {
+  slug: string;
   initial: CmsDocument;
   initiallySaved: boolean;
   initialSavedAt: string | null;
   onBack: () => void;
 }) {
   const [doc, setDoc] = useState<CmsDocument>(initial);
-  const [lastSavedJson, setLastSavedJson] = useState<string>(
-    initiallySaved ? JSON.stringify(initial) : "",
-  );
+  const [lastSavedJson, setLastSavedJson] = useState<string>(JSON.stringify(initial));
+  const [hasSaved, setHasSaved] = useState(initiallySaved);
+  const queryClient = useQueryClient();
   const [savedAt, setSavedAt] = useState<string | null>(initialSavedAt);
   const [saveError, setSaveError] = useState("");
   const [tab, setTab] = useState<CmsTab>("materi");
@@ -139,16 +148,22 @@ function KopiCmsEditor({
 
   const docJson = JSON.stringify(doc);
   const dirty = docJson !== lastSavedJson;
-  const validation = useMemo(() => validate(doc.content), [doc.content]);
+  const validation = useMemo(() => validate(doc), [doc]);
   const total = useMemo(() => counts(doc.content), [doc.content]);
 
   const save = useMutation({
     mutationFn: (toSave: CmsDocument) =>
-      api.saveKopiCms({ status: toSave.status, content: toSave.content }),
+      api.saveBlueprintCms({
+        slug, title: toSave.title, status: toSave.status, content: toSave.content,
+      }),
     onSuccess: (data, variables) => {
       setLastSavedJson(JSON.stringify(variables));
       setSavedAt(data.updatedAt);
       setSaveError("");
+      setHasSaved(true);
+      // Status kartu, tab, dan hitungan draf mengikuti editor.
+      void queryClient.invalidateQueries({ queryKey: ["control-bootstrap"] });
+      void queryClient.invalidateQueries({ queryKey: ["blueprint-cms", slug] });
     },
     onError: (error) => {
       const message = error instanceof Error ? error.message : "Gagal menyimpan.";
@@ -212,7 +227,9 @@ function KopiCmsEditor({
           ? "Ada perubahan — tersimpan otomatis sesaat lagi"
           : savedAt
             ? `Tersimpan · ${new Date(savedAt).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" })} WIB`
-            : "Konten awal Kopi Gerobakan — belum ada perubahan tersimpan";
+            : hasSaved
+              ? "Belum ada perubahan"
+              : "Belum ada dokumen tersimpan — edit isi atau ubah status untuk membuat";
 
   return (
     <div className="cms">
@@ -224,7 +241,7 @@ function KopiCmsEditor({
 
       <div className="cms-head">
         <div style={{ flex: 1, minWidth: 220 }}>
-          <h3 style={{ margin: 0, fontSize: 19 }}>Konten Blueprint — Kopi Gerobakan</h3>
+          <h3 style={{ margin: 0, fontSize: 19 }}>Konten Blueprint — {doc.title}</h3>
           <p className="cms-sub">
             Kelola isi blueprint di sini. Versi Tayang adalah versi yang dibaca pembeli.
           </p>
@@ -235,6 +252,16 @@ function KopiCmsEditor({
             <span className="chip grey">Worksheet {total.field} kolom</span>
             <span className="chip grey">{total.sop} dokumen SOP</span>
           </div>
+        </div>
+        <div style={{ flexBasis: "100%" }}>
+          <Labeled label="Nama blueprint">
+            <CustomTextInput
+              className="cms-input cms-title-input"
+              aria-label="Nama blueprint"
+              value={doc.title}
+              onChange={(e) => update((d) => { d.title = e.target.value; })}
+            />
+          </Labeled>
         </div>
         <div className="cms-status-box">
           <div className="cms-status-label">Status blueprint</div>
@@ -255,9 +282,11 @@ function KopiCmsEditor({
             </button>
           </div>
           <p className="cms-status-note">
-            {doc.status === "draf"
-              ? "Draf: hanya terlihat di Control, pembeli belum melihat versi ini."
-              : "Tayang: versi inilah yang dibaca pembeli."}
+            {doc.status === "belum"
+              ? "Belum ada dokumen blueprint ini. Pilih Draf atau Tayang untuk membuatnya."
+              : doc.status === "draf"
+                ? "Draf: hanya terlihat di Control, pembeli belum melihat versi ini."
+                : "Tayang: versi inilah yang dibaca pembeli."}
           </p>
         </div>
       </div>
@@ -269,7 +298,7 @@ function KopiCmsEditor({
         </span>
         <ResetButton
           onReset={() => {
-            const seed = seedDocument();
+            const seed = structuredClone(initial);
             seed.status = doc.status;
             setDoc(seed);
             setTab("materi");
@@ -289,11 +318,10 @@ function KopiCmsEditor({
         </button>
       </SheetFooter>
       <p className="cms-scope">
-        Perubahan tersimpan otomatis. Harga dan paket Ide Bisnis dikelola terpisah
-        dari konten blueprint.
+        Perubahan tersimpan otomatis. Harga paket ada di detail blueprint, bukan di kartu utama Ide Bisnis.
       </p>
 
-      <div className="tabs cms-tabs" role="tablist" aria-label="Bagian konten Kopi Gerobakan">
+      <div className="tabs cms-tabs" role="tablist" aria-label={`Bagian konten ${doc.title}`}>
         <button className={tab === "materi" ? "on" : ""} onClick={(e) => { setTab("materi"); e.currentTarget.closest(".sheet-body")?.scrollTo({ top: 0 }); }}>
           Bab &amp; Materi · {total.bab}
         </button>
@@ -1263,7 +1291,7 @@ function PreviewTab({ doc }: { doc: CmsDocument }) {
   return (
     <div>
       <div className={`cms-preview-banner${tayang ? " tayang" : ""}`} role="status">
-        <b>{tayang ? "Status: Tayang" : "Status: Draf"}</b>
+        <b>{doc.status === "belum" ? "Status: belum ada dokumen" : tayang ? "Status: Tayang" : "Status: Draf"}</b>
         <span>
           {tayang
             ? "Versi di bawah inilah yang dibaca pembeli."
@@ -1275,7 +1303,7 @@ function PreviewTab({ doc }: { doc: CmsDocument }) {
       <div className="cms-preview">
         <div className="cms-preview-hero">
           <span className="chip orange">Blueprint Ide Bisnis</span>
-          <h4>Kopi Gerobakan</h4>
+          <h4>{doc.title}</h4>
           <p>
             {total.bab} bab · {total.section} subbab · checklist {total.checklist} ·{" "}
             worksheet {total.field} kolom · {total.sop} dokumen SOP

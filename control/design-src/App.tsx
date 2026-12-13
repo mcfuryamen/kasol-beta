@@ -1,18 +1,19 @@
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type ApiResponse } from "./api";
-import { KopiCms } from "./KopiCms";
+import { BlueprintCms } from "./KopiCms";
 import {
-  CustomDatePicker,
-  CustomNumberInput,
-  CustomPasswordInput,
-  CustomSearchBox,
-  CustomSelect,
-  CustomTextArea,
-  CustomTextInput,
+CustomDatePicker,
+CustomNumberInput,
+CustomPasswordInput,
+CustomSearchBox,
+CustomSelect,
+CustomTextArea,
+CustomTextInput,
 } from "./controls";
 import { pushToast } from "./toast";
 import { SheetFooter, SheetFooterSlotContext } from "./sheet-footer";
+import { LegalEditor } from "./legal";
 
 type Bootstrap = ApiResponse<typeof api, "controlBootstrap">;
 type Row = Record<string, unknown>;
@@ -71,6 +72,12 @@ function fmtDateTime(v: unknown): string {
     " WIB"
   );
 }
+/* Jejak tanggal verifikasi: menentukan bulan tier item referral.
+   Kosong = belum terverifikasi, tampil jujur, tidak dikarang. */
+const verifiedText = (v: unknown): string =>
+  s(v) ? fmtDateTime(v) : "Belum terverifikasi";
+const verifiedSuffix = (v: unknown): string =>
+  s(v) ? ` · terverifikasi ${fmtDateTime(v)}` : " · belum terverifikasi";
 const initials = (name: string): string =>
   name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase() ?? "").join("") || "?";
 const titleCase = (v: string): string =>
@@ -138,6 +145,20 @@ function statusChip(status: string): ReactNode {
   return <span className={`chip ${tone}`}>{status ? statusLabel(status) : "Tanpa status"}</span>;
 }
 
+/** Bukti pembayaran sudah masuk atau belum (semua status), untuk
+    pesanan Ide Bisnis maupun pembayaran aplikasi klien. Path gambar
+    privatnya tidak pernah ke klien; cukup penanda has_proof. */
+const orderHasProof = (o: Row): boolean =>
+  o.has_proof === true || Boolean(s(o.proof_uploaded_at));
+const clientHasProof = (x: Row): boolean => x.has_proof === true;
+
+const proofChip = (hasProof: boolean): ReactNode => (
+  <span className={`chip ${hasProof ? "green" : "amber"}`}>
+    {hasProof ? "Bukti pembayaran masuk" : "Bukti pembayaran belum ada"}
+  </span>
+);
+const orderProofChip = (o: Row): ReactNode => proofChip(orderHasProof(o));
+
 /* ---------- ikon garis sederhana ---------- */
 const PATHS: Record<string, ReactNode> = {
   analitik: <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />,
@@ -164,6 +185,7 @@ const PATHS: Record<string, ReactNode> = {
   box: <><path d="m12 3 8.5 4.5v9L12 21l-8.5-4.5v-9Z" /><path d="m3.5 7.5 8.5 4.5 8.5-4.5M12 12v9" /></>,
   key: <><circle cx="8" cy="15" r="4.5" /><path d="m11.2 11.8 8.3-8.3M16.5 6.5l3 3M13.8 9.2l2.4 2.4" /></>,
   wallet: <><rect x="3" y="6" width="18" height="13" rx="3" /><path d="M3 10h18" /><circle cx="16.8" cy="15" r="1.1" fill="currentColor" /></>,
+  receipt: <><path d="M6 3h12v18l-2-1.4L14 21l-2-1.4L10 21l-2-1.4L6 21Z" /><path d="M9 8h6M9 12h6" /></>,
   wa: <path d="M12 3.5a8.5 8.5 0 0 0-7.3 12.8L3.5 20.5l4.3-1.1A8.5 8.5 0 1 0 12 3.5Z" />,
   dots: <><circle cx="5" cy="12" r="1.6" fill="currentColor" /><circle cx="12" cy="12" r="1.6" fill="currentColor" /><circle cx="19" cy="12" r="1.6" fill="currentColor" /></>,
   x: <path d="M5 5l14 14M19 5L5 19" />,
@@ -173,6 +195,10 @@ const PATHS: Record<string, ReactNode> = {
   trash: <><path d="M4 6.5h16M9.5 6V4a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v2M6.5 6.5l1 13a1.5 1.5 0 0 0 1.5 1.4h6A1.5 1.5 0 0 0 16.5 19.5l1-13" /><path d="M10 10.5v6M14 10.5v6" /></>,
   archive: <><rect x="3" y="4" width="18" height="5" rx="1.5" /><path d="M5 9v9.5A1.5 1.5 0 0 0 6.5 20h11A1.5 1.5 0 0 0 19 18.5V9M10 13.5h4" /></>,
   restore: <><path d="M4.5 9a8 8 0 1 1-1 6" /><path d="M4 4v5h5" /></>,
+  expand: <path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5" />,
+  plus: <path d="M12 5v14M5 12h14" />,
+  minus: <path d="M5 12h14" />,
+  external: <><path d="M13 4h7v7M20 4l-9 9" /><path d="M19 13.5V19a1.5 1.5 0 0 1-1.5 1.5h-12A1.5 1.5 0 0 1 4 19V6.5A1.5 1.5 0 0 1 5.5 5H11" /></>,
 };
 function Icon({ name, size = 20 }: { name: string; size?: number }) {
   return (
@@ -245,7 +271,7 @@ type CrudField = {
   key: string;
   label: string;
   type?: "text" | "textarea" | "number" | "select" | "checkbox" | "checkboxes" | "date" | "password";
-  format?: "lines" | "comma" | "json";
+  format?: "lines" | "comma" | "json" | "tutorials";
   options?: { value: string; label: string }[];
   placeholder?: string;
   hint?: string;
@@ -287,6 +313,13 @@ function fieldInitialValue(field: CrudField, row: Row | null, defaults?: Row): u
   const raw = row?.[field.key] ?? defaults?.[field.key];
   if (field.type === "checkbox") return raw === true;
   if (field.type === "checkboxes") return arr(raw).map(s);
+  if (field.format === "tutorials")
+    return arr(raw).map((x) => {
+      if (typeof x === "string") return x;
+      const r = (x ?? {}) as Row;
+      return [s(r.judul), s(r.url), s(r.durasi), s(r.deskripsi)]
+        .join(" | ").replace(/(\s\|\s)+$/, "");
+    }).join("\n");
   if (field.format === "lines") return arr(raw).map(s).join("\n");
   if (field.format === "comma") return arr(raw).map(s).join(", ");
   if (field.format === "json") return raw === undefined ? "" : JSON.stringify(raw, null, 2);
@@ -358,6 +391,13 @@ function CrudForm({
           }
           if (field.type === "checkbox" || field.type === "checkboxes") {
             data[field.key] = value;
+          } else if (field.format === "tutorials") {
+            data[field.key] = s(value).split("\n").map((line) => line.trim()).filter(Boolean)
+              .map((line) => {
+                if (!line.includes("|")) return { judul: "", url: line, durasi: "", deskripsi: "" };
+                const part = line.split("|").map((x) => x.trim());
+                return { judul: part[0] ?? "", url: part[1] ?? "", durasi: part[2] ?? "", deskripsi: part[3] ?? "" };
+              }).filter((x) => x.url);
           } else if (field.format === "lines") {
             data[field.key] = s(value).split("\n").map((x) => x.trim()).filter(Boolean);
           } else if (field.format === "comma") {
@@ -675,6 +715,80 @@ function QuickCrudButton({
   );
 }
 
+/* ---------- paginasi daftar/tabel: maksimal 10 item per halaman ---------- */
+const LIST_PAGE_SIZE = 10;
+
+function Pager({
+  page,
+  pages,
+  total,
+  label,
+  onPage,
+}: {
+  page: number;
+  pages: number;
+  total: number;
+  label: string;
+  onPage: (page: number) => void;
+}) {
+  if (pages <= 1) return null;
+  return (
+    <div className="pager">
+      <button
+        type="button"
+        className="btn ghost small"
+        disabled={page <= 0}
+        aria-label={`Halaman sebelumnya daftar ${label}`}
+        onClick={() => onPage(page - 1)}
+      >
+        Sebelumnya
+      </button>
+      <span>
+        Halaman {page + 1} dari {pages} · {num(total)} {label}
+      </span>
+      <button
+        type="button"
+        className="btn ghost small"
+        disabled={page >= pages - 1}
+        aria-label={`Halaman berikutnya daftar ${label}`}
+        onClick={() => onPage(page + 1)}
+      >
+        Berikutnya
+      </button>
+    </div>
+  );
+}
+
+/** Bungkus daftar/tabel apa pun: tampil maksimal 10 item, sisanya
+    lewat tombol Sebelumnya/Berikutnya. `children` menerima item
+    halaman ini + nomor urut awalnya. */
+function Paged<T>({
+  items,
+  label,
+  children,
+}: {
+  items: T[];
+  label: string;
+  children: (pageItems: T[], offset: number) => ReactNode;
+}) {
+  const [page, setPage] = useState(0);
+  const pages = Math.max(1, Math.ceil(items.length / LIST_PAGE_SIZE));
+  const safePage = Math.min(page, pages - 1);
+  const offset = safePage * LIST_PAGE_SIZE;
+  return (
+    <>
+      {children(items.slice(offset, offset + LIST_PAGE_SIZE), offset)}
+      <Pager
+        page={safePage}
+        pages={pages}
+        total={items.length}
+        label={label}
+        onPage={setPage}
+      />
+    </>
+  );
+}
+
 /* ---------- tab di dalam modal detail ---------- */
 function SheetTabs({
   tabs,
@@ -752,6 +866,58 @@ function isContactArchived(c: Row): boolean {
 }
 
 /* ---------- gerbang login admin ---------- */
+
+/* Header global semua halaman: satu komponen, geometri terkunci
+   (tinggi, posisi pencarian/pill/tombol sama di mana pun),
+   hanya judul halaman — tanpa deskripsi halaman. */
+function PageHeader({
+  title, query, onQuery, dataOk, totalRows, onStatus,
+  theme, onTheme, pending, onBell, onMobileSearch,
+}: {
+  title: string;
+  query: string;
+  onQuery: (v: string) => void;
+  dataOk: boolean;
+  totalRows: number;
+  onStatus: () => void;
+  theme: string;
+  onTheme: () => void;
+  pending: number;
+  onBell: () => void;
+  onMobileSearch: () => void;
+}) {
+  return (
+    <header className="topbar page-header">
+      <div className="page-header-title">
+        <h1>{title}</h1>
+      </div>
+      <div className="top-actions">
+        <CustomSearchBox ariaLabel="Cari klien, pesanan, produk, lisensi, mitra"
+          placeholder="Cari klien, produk, lisensi…"
+          value={query} onChange={onQuery} />
+        <button className={`supa-pill${dataOk ? "" : " bad"}`} onClick={onStatus}
+          aria-label="Status data terbaru">
+          <span className="pulse" />
+          <span className="supa-label">
+            {dataOk ? "Data terbaru" : "Data belum lengkap"} · {num(totalRows)} data
+          </span>
+        </button>
+        <button className="icon-btn mobile-only" aria-label="Cari" onClick={onMobileSearch}>
+          <Icon name="search" size={19} />
+        </button>
+        <button className="icon-btn" aria-label={theme === "dark" ? "Mode terang" : "Mode gelap"}
+          onClick={onTheme}>
+          <Icon name={theme === "dark" ? "sun" : "moon"} size={19} />
+        </button>
+        <button className="icon-btn" aria-label="Perlu tindakan" onClick={onBell}>
+          <Icon name="bell" size={19} />
+          {pending > 0 && <span className="dot" />}
+        </button>
+      </div>
+    </header>
+  );
+}
+
 function LoginGate({ onDone }: { onDone: () => void }) {
   const [password, setPassword] = useState("");
   const mutation = useMutation({
@@ -779,7 +945,7 @@ function LoginGate({ onDone }: { onDone: () => void }) {
         style={{ width: "min(400px, 100%)", textAlign: "left", padding: 28 }}
       >
         <div className="brand" style={{ padding: 0, marginBottom: 18 }}>
-          <div className="brand-mark">K</div>
+          <img className="brand-mark" src="assets/logo.png" alt="Kasir Solo" />
           <div>
             <b style={{ color: "var(--ink)" }}>Kasol Control</b>
             <span>Pusat kendali KasirSolo</span>
@@ -810,7 +976,7 @@ function LoginGate({ onDone }: { onDone: () => void }) {
           <Icon name="lock" size={17} /> {mutation.isPending ? "Memeriksa…" : "Masuk"}
         </button>
         <p style={{ margin: "14px 0 0", fontSize: 12.5, lineHeight: 1.55 }}>
-          Sesudah masuk, sesi tersimpan sampai 30 hari atau sampai kamu keluar.
+          Sesudah masuk, sesi tersimpan sampai kamu klik Keluar.
           Refresh tidak perlu memasukkan kata sandi lagi.
         </p>
       </form>
@@ -851,7 +1017,6 @@ export function App() {
   const [query, setQuery] = useState("");
   const [mobileSearch, setMobileSearch] = useState(false);
   const [showLainnya, setShowLainnya] = useState(false);
-
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
@@ -973,20 +1138,24 @@ export function App() {
                 {num(freshTotal)} data termuat dari {fresh.tables.filter((t) => t.ok).length} bagian.
                 Angka dan antrean tindakan di Control mengikuti data ini.
               </p>
-              <div className="table-wrap">
-                <table className="data">
-                  <thead><tr><th>Bagian</th><th style={{ textAlign: "right" }}>Data</th><th>Status</th></tr></thead>
-                  <tbody>
-                    {fresh.tables.map((t) => (
-                      <tr key={t.name}>
-                        <td><b>{t.label}</b></td>
-                        <td style={{ textAlign: "right", fontWeight: 800 }}>{num(t.count)}</td>
-                        <td>{t.ok ? <span className="chip green">Terbaru</span> : <span className="chip red">Belum termuat</span>}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <Paged items={fresh.tables} label="bagian data">
+                {(pageItems) => (
+                  <div className="table-wrap">
+                    <table className="data">
+                      <thead><tr><th>Bagian</th><th style={{ textAlign: "right" }}>Data</th><th>Status</th></tr></thead>
+                      <tbody>
+                        {pageItems.map((t) => (
+                          <tr key={t.name}>
+                            <td><b>{t.label}</b></td>
+                            <td style={{ textAlign: "right", fontWeight: 800 }}>{num(t.count)}</td>
+                            <td>{t.ok ? <span className="chip green">Terbaru</span> : <span className="chip red">Belum termuat</span>}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </Paged>
             </div>
           ),
           footer: (
@@ -1030,7 +1199,7 @@ export function App() {
     <div className="shell">
       <aside className="sidebar">
         <div className="brand">
-          <div className="brand-mark">K</div>
+          <img className="brand-mark" src="assets/logo.png" alt="Kasir Solo" />
           <div><b>Kasol Control</b><span>Pusat kendali KasirSolo</span></div>
         </div>
         {(["Utama", "Pengelolaan"] as const).map((group) => (
@@ -1061,35 +1230,19 @@ export function App() {
       </aside>
 
       <main className="main">
-        <div className="topbar">
-          <div>
-            <h1>{menu.title}</h1>
-            <div className="sub">{menu.desc}</div>
-          </div>
-          <div className="top-actions">
-            <CustomSearchBox ariaLabel="Cari klien, pesanan, produk, lisensi, mitra"
-              placeholder="Cari klien, pesanan, produk, lisensi, mitra…"
-              value={query} onChange={setQuery} />
-            <button className={`supa-pill${data.ok ? "" : " bad"}`} onClick={openSupabasePanel}
-              aria-label="Status data terbaru">
-              <span className="pulse" />
-              <span className="supa-label">
-                {data.ok ? "Data terbaru" : "Data belum lengkap"} · {num(totalRows)} data
-              </span>
-            </button>
-            <button className="icon-btn mobile-only" aria-label="Cari" onClick={() => setMobileSearch((v) => !v)}>
-              <Icon name="search" size={19} />
-            </button>
-            <button className="icon-btn" aria-label={theme === "dark" ? "Mode terang" : "Mode gelap"}
-              onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>
-              <Icon name={theme === "dark" ? "sun" : "moon"} size={19} />
-            </button>
-            <button className="icon-btn" aria-label="Perlu tindakan" onClick={() => go("analitik")}>
-              <Icon name="bell" size={19} />
-              {(counts.pendingOrders + counts.drafts) > 0 && <span className="dot" />}
-            </button>
-          </div>
-        </div>
+        <PageHeader
+          title={menu.title}
+          query={query}
+          onQuery={setQuery}
+          dataOk={data.ok}
+          totalRows={totalRows}
+          onStatus={openSupabasePanel}
+          theme={theme}
+          onTheme={() => setTheme(theme === "dark" ? "light" : "dark")}
+          pending={counts.pendingOrders + counts.drafts}
+          onBell={() => go("analitik")}
+          onMobileSearch={() => setMobileSearch((v) => !v)}
+        />
 
         {mobileSearch && (
           <CustomSearchBox ariaLabel="Cari" placeholder="Cari klien, produk, mitra, outreach…"
@@ -1125,6 +1278,9 @@ export function App() {
             {view === "bantuan" && <Bantuan ctx={ctx} />}
           </>
         )}
+        <footer className="app-foot">
+          <span>© PT Mesin Kasir Solo · Kasol Control</span>
+        </footer>
       </main>
 
       <nav className="bottom-nav" aria-label="Navigasi utama">
@@ -1251,36 +1407,66 @@ type Ctx = {
 const opts = (...values: [string, string][]): { value: string; label: string }[] =>
   values.map(([value, label]) => ({ value, label }));
 
-const productConfig = (): CrudConfig => ({
-  entity: "product", title: "Produk Software", icon: "katalog", tone: "orange", idField: "id",
-  sections: [
-    { title: "Identitas produk", keys: ["name", "app_type", "kode_produk", "tagline", "description"] },
-    { title: "Harga & status", keys: ["price_label", "price_before_label", "status", "order_index", "visible", "active"] },
-    { title: "Kapasitas", keys: ["tx_quota", "max_devices", "max_users"] },
-    { title: "Fitur & tautan", keys: ["features", "store_url", "vercel_url"] },
-  ],
+const isIdeProduct = (p?: Row | null): boolean =>
+  s(p?.app_type).toLowerCase() === "idebisnis" ||
+  s(p?.name).toLowerCase().includes("ide bisnis");
+
+const productConfig = (product?: Row | null): CrudConfig => {
+  const ide = isIdeProduct(product);
+  return {
+  entity: "product",
+  title: ide ? "Ide Bisnis" : "Produk Software",
+  icon: "katalog", tone: "orange", idField: "id",
+  sections: ide
+    ? [
+        { title: "Identitas Ide Bisnis", keys: ["name", "app_type", "kode_produk", "tagline", "description"] },
+        { title: "Status & urutan", keys: ["status", "order_index", "visible", "active"] },
+        { title: "Video tutorial & tautan", keys: ["tutorials", "store_url", "vercel_url"] },
+      ]
+    : [
+        { title: "Identitas produk", keys: ["name", "app_type", "kode_produk", "tagline", "description"] },
+        { title: "Harga & status", keys: ["price_label", "price_before_label", "status", "order_index", "visible", "active"] },
+        { title: "Kapasitas", keys: ["tx_quota", "max_devices", "max_users"] },
+        { title: "Video tutorial & tautan", keys: ["tutorials", "store_url", "vercel_url"] },
+      ],
   defaults: { status: "development", visible: true, active: true, order_index: 99 },
   fields: [
-    { key: "name", label: "Nama produk", required: true },
-    { key: "app_type", label: "Kode aplikasi", required: true, placeholder: "mis. kaki5" },
+    { key: "name", label: ide ? "Nama di katalog" : "Nama produk", required: true },
+    { key: "app_type", label: ide ? "Kode sistem" : "Kode aplikasi", required: true, placeholder: "mis. kaki5" },
     { key: "tagline", label: "Tagline", wide: true },
-    { key: "description", label: "Deskripsi", type: "textarea", rows: 4 },
-    { key: "price_label", label: "Harga tampil", placeholder: "mis. Rp499.000" },
-    { key: "price_before_label", label: "Harga coret", placeholder: "mis. Rp799.000" },
+    { key: "description", label: ide ? "Deskripsi katalog" : "Deskripsi", type: "textarea", rows: 4 },
+    ...(ide ? [] : [
+      { key: "price_label", label: "Harga tampil", placeholder: "mis. Rp499.000" } as CrudField,
+      { key: "price_before_label", label: "Harga coret", placeholder: "mis. Rp799.000" } as CrudField,
+      { key: "tx_quota", label: "Kuota transaksi", type: "number" } as CrudField,
+      { key: "max_devices", label: "Maksimum perangkat", type: "number" } as CrudField,
+      { key: "max_users", label: "Maksimum pengguna", type: "number" } as CrudField,
+    ]),
     { key: "status", label: "Status produk", type: "select", options: opts(["live", "Tayang"], ["ready", "Siap"], ["development", "Pengembangan"], ["draft", "Draf"]) },
     { key: "kode_produk", label: "Kode produk" },
-    { key: "tx_quota", label: "Kuota transaksi", type: "number" },
-    { key: "max_devices", label: "Maksimum perangkat", type: "number" },
-    { key: "max_users", label: "Maksimum pengguna", type: "number" },
     { key: "order_index", label: "Urutan tampil", type: "number" },
-    { key: "features", label: "Fitur utama", type: "textarea", format: "lines", hint: "Satu fitur per baris.", rows: 5 },
-    { key: "store_url", label: "Tautan toko" },
-    { key: "vercel_url", label: "Tautan aplikasi" },
+    {
+      key: "tutorials", label: "Video tutorial YouTube", type: "textarea", format: "tutorials",
+      hint: "Satu video per baris: Judul | URL YouTube | Durasi | Deskripsi. Boleh URL saja. Tampil di tab Video halaman Bantuan aplikasi.",
+      placeholder: "Cara mulai | https://youtube.com/watch?v=… | 3:12",
+      rows: 5,
+    },
+    {
+      key: "store_url", label: "URL live proyek",
+      hint: "Domain resmi yang tayang untuk publik. Kosong berarti belum live.",
+      placeholder: "https://contoh.kasirsolo.com",
+    },
+    {
+      key: "vercel_url", label: "URL beta proyek",
+      hint: "Versi uji coba di Vercel, bukan alamat publik.",
+      placeholder: "https://contohbeta.vercel.app",
+    },
     { key: "visible", label: "Tampil di katalog", type: "checkbox" },
     { key: "active", label: "Produk aktif", type: "checkbox" },
   ],
-  deleteLabel: "Hapus produk ini dari katalog?",
-});
+  deleteLabel: ide ? "Hapus Ide Bisnis dari katalog?" : "Hapus produk ini dari katalog?",
+  };
+};
 
 const hardwareConfig = (): CrudConfig => ({
   entity: "hardware", title: "Hardware", icon: "box", tone: "amber", idField: "id",
@@ -1336,25 +1522,55 @@ const licenseConfig = (product?: Row): CrudConfig => ({
   deleteLabel: "Hapus lisensi ini?",
 });
 
-const promoConfig = (): CrudConfig => ({
-  entity: "promo", title: "Promo Ide Bisnis", icon: "wallet", tone: "amber", idField: "id",
-  sections: [
-    { title: "Identitas promo", keys: ["name", "code", "description"] },
-    { title: "Diskon & masa berlaku", keys: ["discount_type", "discount_value", "status", "starts_at", "ends_at"] },
-  ],
-  defaults: { status: "aktif", discount_type: "percent" },
-  fields: [
-    { key: "name", label: "Nama promo", required: true },
-    { key: "code", label: "Kode promo" },
-    { key: "description", label: "Keterangan promo", type: "textarea", rows: 3 },
-    { key: "discount_type", label: "Jenis diskon", type: "select", options: opts(["percent", "Persen"], ["nominal", "Nominal rupiah"]) },
-    { key: "discount_value", label: "Nilai diskon", type: "number" },
-    { key: "status", label: "Status promo", type: "select", options: opts(["aktif", "Aktif"], ["draft", "Draf"], ["nonaktif", "Nonaktif"]) },
-    { key: "starts_at", label: "Mulai", type: "date" },
-    { key: "ends_at", label: "Berakhir", type: "date" },
-  ],
-  deleteLabel: "Hapus promo ini?",
-});
+/* Form kode UNIVERSAL (keputusan nobi 13 Des 2026): satu-satunya form
+   kode referral/promo/diskon di Control, dipakai katalog/produk,
+   Ide Bisnis, dan Laporan. Tujuan tabel mengikuti konteks: produk
+   Ide Bisnis -> ide_bisnis_promos, aplikasi lain -> license_codes.
+   Form lama terpisah (promoConfig/codeConfig) sudah dihapus. */
+const universalCodeConfig = (
+  product?: Row | null,
+  entityOverride?: "promo" | "code",
+): CrudConfig => {
+  const entity = entityOverride ?? (isIdeProduct(product) ? "promo" : "code");
+  const ide = entity === "promo";
+  const quotaKey = ide ? "quota" : "discount_max_uses";
+  const minKey = ide ? "min_amount" : "min_purchase";
+  const endKey = ide ? "ends_at" : "expires_at";
+  const descKey = ide ? "description" : "notes";
+  return {
+    entity, title: "Kode Promo, Diskon & Referral", icon: "key", tone: "orange", idField: "id",
+    sections: [
+      { title: "Identitas kode", keys: ide ? ["code", descKey] : ["code_masked", "kind", "app_type", descKey] },
+      { title: "Diskon & batasan", keys: ["discount_type", "discount_value", "max_discount", minKey, quotaKey, ...(ide ? ["per_account_limit"] : ["grant_plan"])] },
+      { title: "Status & masa berlaku", keys: ["status", ...(ide ? ["starts_at"] : []), endKey] },
+    ],
+    defaults: ide
+      ? { status: "aktif", discount_type: "percent", min_amount: 0, per_account_limit: 1 }
+      : { kind: "discount", discount_type: "percent", status: "aktif", app_type: s(product?.app_type) },
+    fields: [
+      ide
+        ? { key: "code", label: "Kode", required: true, hint: "Satu kolom untuk kode promo, diskon, atau referral. Kode referral: diskon 5% pembelian pertama pemakai kode." }
+        : { key: "code_masked", label: "Kode", required: true, hint: "Satu kolom untuk kode promo, diskon, atau referral. Kode ditampilkan tersamar di daftar." },
+      ...(ide ? [] : [
+        { key: "kind", label: "Jenis kode", type: "select", options: opts(["discount", "Diskon / promo"], ["referral", "Referral"], ["license", "Lisensi"]) } as CrudField,
+        { key: "app_type", label: "Kode aplikasi", placeholder: "Kosongkan untuk semua aplikasi" } as CrudField,
+      ]),
+      { key: descKey, label: "Keterangan", type: "textarea", rows: 3 },
+      { key: "discount_type", label: "Jenis diskon", type: "select", options: opts(["percent", "Persen"], ["nominal", "Nominal rupiah"]) },
+      { key: "discount_value", label: "Nilai diskon", type: "number", hint: "Referral + promo bertumpuk: diskon terbesar yang berlaku, tidak digabung." },
+      { key: "max_discount", label: "Maksimum diskon (Rp)", type: "number", hint: "Khusus diskon persen. Kosongkan bila tanpa batas." },
+      { key: minKey, label: "Minimal belanja (Rp)", type: "number" },
+      { key: quotaKey, label: "Kuota pemakaian", type: "number", hint: "Kosongkan bila tanpa batas." },
+      ...(ide
+        ? [{ key: "per_account_limit", label: "Maksimum per akun", type: "number" } as CrudField]
+        : [{ key: "grant_plan", label: "Paket yang diberikan" } as CrudField]),
+      { key: "status", label: "Status kode", type: "select", options: opts(["aktif", "Aktif"], ["nonaktif", "Nonaktif"], ["kedaluwarsa", "Kedaluwarsa"]) },
+      ...(ide ? [{ key: "starts_at", label: "Mulai", type: "date" } as CrudField] : []),
+      { key: endKey, label: "Berakhir pada", type: "date" },
+    ],
+    deleteLabel: "Hapus kode ini?",
+  };
+};
 
 const outreachConfig = (): CrudConfig => ({
   entity: "outreach", title: "Kontak Outreach", icon: "send", tone: "amber", idField: "id",
@@ -1409,31 +1625,13 @@ const orderConfig = (): CrudConfig => ({
   deleteLabel: "Hapus pesanan ini?",
 });
 
-const codeConfig = (): CrudConfig => ({
-  entity: "code", title: "Kode Diskon & Referral", icon: "key", tone: "orange", idField: "id",
-  defaults: { kind: "discount", discount_type: "percent", status: "aktif" },
-  fields: [
-    { key: "code_masked", label: "Kode", required: true, hint: "Kode ditampilkan tersamar di daftar." },
-    { key: "kind", label: "Jenis kode", type: "select", options: opts(["discount", "Diskon"], ["license", "Lisensi"], ["referral", "Referral"]) },
-    { key: "app_type", label: "Kode aplikasi", placeholder: "Kosongkan untuk semua aplikasi" },
-    { key: "discount_type", label: "Jenis diskon", type: "select", options: opts(["percent", "Persen"], ["nominal", "Nominal rupiah"]) },
-    { key: "discount_value", label: "Nilai diskon", type: "number" },
-    { key: "discount_max_uses", label: "Maksimum pemakaian", type: "number" },
-    { key: "grant_plan", label: "Paket yang diberikan" },
-    { key: "status", label: "Status kode", type: "select", options: opts(["aktif", "Aktif"], ["nonaktif", "Nonaktif"], ["kedaluwarsa", "Kedaluwarsa"]) },
-    { key: "expires_at", label: "Berakhir pada", type: "date" },
-  ],
-  deleteLabel: "Hapus kode ini?",
-});
-
 const payoutConfig = (): CrudConfig => ({
   entity: "payout", title: "Pencairan Mitra", icon: "wallet", tone: "amber", idField: "id",
   defaults: { status: "pending", payout_type: "transfer" },
   fields: [
-    { key: "amount_rupiah", label: "Nominal pencairan (Rp)", type: "number", required: true },
-    { key: "points_used", label: "Poin digunakan", type: "number" },
+    { key: "amount_rupiah", label: "Nominal pencairan (Rp)", type: "number", required: true, hint: "Minimal Rp100.000. Saldo fee bisa dicairkan tunai atau dipakai membeli lisensi." },
     { key: "bank_name", label: "Bank tujuan" },
-    { key: "payout_type", label: "Jenis pencairan", type: "select", options: opts(["transfer", "Transfer bank"], ["ewallet", "E-wallet"], ["tunai", "Tunai"]) },
+    { key: "payout_type", label: "Jenis pencairan", type: "select", options: opts(["transfer", "Transfer bank"], ["ewallet", "E-wallet"], ["tunai", "Tunai"], ["beli_lisensi", "Beli lisensi"]) },
     { key: "status", label: "Status pencairan", type: "select", options: opts(["pending", "Menunggu"], ["approved", "Disetujui"], ["paid", "Dibayar"], ["ditolak", "Ditolak"]) },
     { key: "admin_note", label: "Catatan admin", type: "textarea", rows: 3 },
   ],
@@ -1501,24 +1699,28 @@ function GrowUp({ ctx }: { ctx: Ctx }) {
         <div className="card-head"><div><h3>Antrian posting</h3><div className="card-sub">{num(posts.length)} posting di antrian Grow Up.</div></div>
           <button className="btn" onClick={() => ctx.crud(socialPostConfig())}>Tambah posting</button></div>
         {posts.length === 0 ? <Empty title="Antrian kosong" text="Belum ada posting terjadwal. Tambahkan posting pertama." /> :
-          posts.slice(0, 50).map((r) => (
+          <Paged items={posts} label="posting">
+            {(pageItems) => pageItems.map((r) => (
             <button key={s(r.id)} className="row-item" onClick={() => ctx.crud(socialPostConfig(), r)}>
               <span className="qico green"><Icon name="growup" /></span>
               <span className="row-main"><b>{s(r.caption ?? r.title ?? r.judul) || "Posting tanpa caption"}</b>
               <span>{titleCase(s(r.platform))} · {fmtDateTime(r.scheduled_at ?? r.created_at)}</span></span>
               <span className="chip">{statusLabel(s(r.status))}</span>
             </button>))}
+          </Paged>}
       </div>
       <div className="card" style={{ marginTop: 16 }}>
         <div className="card-head"><div><h3>Bank materi</h3><div className="card-sub">{num(materials.length)} materi konten tersimpan.</div></div>
           <button className="btn ghost" onClick={() => ctx.crud(materialConfig())}>Tambah materi</button></div>
         {materials.length === 0 ? <Empty title="Bank materi kosong" text="Belum ada materi konten." /> :
-          materials.slice(0, 50).map((r) => (
+          <Paged items={materials} label="materi">
+            {(pageItems) => pageItems.map((r) => (
             <button key={s(r.id)} className="row-item" onClick={() => ctx.crud(materialConfig(), r)}>
               <span className="qico blue"><Icon name="konten" /></span>
               <span className="row-main"><b>{s(r.judul) || "Materi"}</b><span>{s(r.kategori)} · {s(r.platform)}</span></span>
               <span className="chip">{r.dipakai === true ? "Dipakai" : "Siap"}</span>
             </button>))}
+          </Paged>}
       </div>
     </div>
   );
@@ -1662,8 +1864,9 @@ function openDetail(
     /** Chip status + statistik kartu ringkasan di atas kartu info. */
     chips?: ReactNode;
     stats?: DetailStat[];
-    /** Kartu info dua kolom; bila kosong, `fields` jadi satu kartu. */
-    cards?: { title: string; rows: DetailField[]; wide?: boolean }[];
+    /** Kartu info dua kolom; bila kosong, `fields` jadi satu kartu.
+        Kartu ber-`body` menampilkan isi bebas (mis. gambar bukti). */
+    cards?: { title: string; rows: DetailField[]; wide?: boolean; body?: ReactNode }[];
     fields: DetailField[];
     note?: string;
     actions?: ReactNode;
@@ -1698,14 +1901,17 @@ function openDetail(
                 className={`cd-card${card.wide || cards.length === 1 ? " cd-card-wide" : ""}`}
               >
                 <h3>{card.title}</h3>
-                <dl className="cd-rows">
-                  {card.rows.map(([label, value]) => (
-                    <div className="cd-row" key={label}>
-                      <dt>{label}</dt>
-                      <dd>{value === "" || value === null || value === undefined ? "—" : value}</dd>
-                    </div>
-                  ))}
-                </dl>
+                {card.rows.length > 0 && (
+                  <dl className="cd-rows">
+                    {card.rows.map(([label, value]) => (
+                      <div className="cd-row" key={label}>
+                        <dt>{label}</dt>
+                        <dd>{value === "" || value === null || value === undefined ? "—" : value}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                )}
+                {card.body}
               </section>
             ))}
           </div>
@@ -1726,6 +1932,275 @@ function openDetail(
   });
 }
 
+type PaymentProofResult = {
+  hasProof: boolean;
+  uploadedAt: string | null;
+  /** Signed URL gambar asli — hanya untuk preview overlay/ukuran penuh. */
+  url: string | null;
+  /** Versi terkompres untuk tampilan di kartu; null bila gagal dibuat. */
+  thumbnailUrl: string | null;
+};
+
+/** Foto bukti pembayaran — dipakai pesanan Ide Bisnis (kartu Pembeli)
+    dan pembayaran aplikasi klien (kartu Pembayaran & asal outlet).
+    Selalu tampil di semua status. Yang tampil di kartu adalah gambar
+    terkompres; klik gambar membuka overlay gambar aslinya (signed URL
+    berumur pendek) yang bisa zoom in/out. Belum ada bukti tampil
+    kosong jujur. */
+function PaymentProofField({
+  hasProof,
+  loadKey,
+  initialUploadedAt = "",
+  alt,
+  subtitle,
+  emptyText,
+  load,
+}: {
+  hasProof: boolean;
+  loadKey: string;
+  initialUploadedAt?: string;
+  alt: string;
+  subtitle: (uploadedAt: string) => string;
+  emptyText: string;
+  load: () => Promise<PaymentProofResult>;
+}) {
+  const [url, setUrl] = useState("");
+  const [thumbnailUrl, setThumbnailUrl] = useState("");
+  const [uploadedAt, setUploadedAt] = useState(initialUploadedAt);
+  const [state, setState] = useState<"idle" | "loading" | "ready" | "error" | "none">(
+    hasProof ? "loading" : "none",
+  );
+  const [error, setError] = useState("");
+  const [overlayOpen, setOverlayOpen] = useState(false);
+  const [zoom, setZoom] = useState(1);
+  const [attempt, setAttempt] = useState(0);
+  const clampZoom = (v: number) => Math.min(4, Math.max(0.5, Math.round(v * 4) / 4));
+
+  useEffect(() => {
+    if (!overlayOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOverlayOpen(false);
+      if (e.key === "+" || e.key === "=") setZoom((v) => clampZoom(v + 0.25));
+      if (e.key === "-") setZoom((v) => clampZoom(v - 0.25));
+      if (e.key === "0") setZoom(1);
+    };
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [overlayOpen]);
+
+  useEffect(() => {
+    if (!hasProof || !loadKey) return;
+    let alive = true;
+    setState("loading");
+    setError("");
+    load()
+      .then((res) => {
+        if (!alive) return;
+        if (res.uploadedAt) setUploadedAt(res.uploadedAt);
+        if (res.hasProof && res.url) {
+          setUrl(res.url);
+          setThumbnailUrl(res.thumbnailUrl || "");
+          setState("ready");
+        } else {
+          setState("none");
+        }
+      })
+      .catch((e: unknown) => {
+        if (!alive) return;
+        setError(
+          userErrorMessage(
+            e,
+            "Bukti pembayaran belum bisa dibuka. Periksa koneksi lalu coba lagi.",
+          ),
+        );
+        setState("error");
+      });
+    return () => {
+      alive = false;
+    };
+    // load berganti identitas tiap render; pemicunya cukup kunci barisnya.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hasProof, loadKey, attempt]);
+
+  if (state === "none") {
+    return (
+      <div className="proof-empty">
+        <span className="qico amber"><Icon name="receipt" /></span>
+        <div>
+          <b>Bukti pembayaran belum ada</b>
+          <p>{emptyText}</p>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="proof-field">
+      <div className="proof-meta">
+        {proofChip(hasProof)}
+        {uploadedAt && <span>Diunggah {fmtDateTime(uploadedAt)}</span>}
+      </div>
+      {state === "loading" && (
+        <p className="proof-note" role="status">Memuat bukti pembayaran…</p>
+      )}
+      {state === "error" && (
+        <div className="proof-error" role="alert">
+          <p>{error}</p>
+          <button
+            type="button"
+            className="mini-btn"
+            aria-label="Coba lagi membuka bukti pembayaran"
+            onClick={() => setAttempt((v) => v + 1)}
+          >
+            <Icon name="restore" size={15} /> Coba lagi
+          </button>
+        </div>
+      )}
+      {state === "ready" && url && (
+        <button
+          type="button"
+          className="proof-image"
+          aria-haspopup="dialog"
+          aria-label="Lihat bukti pembayaran ukuran asli"
+          onClick={() => { setZoom(1); setOverlayOpen(true); }}
+        >
+          {/* Tampilan kartu: versi terkompres. Gambar asli baru dimuat
+              saat preview overlay dibuka (atau ukuran penuh). Thumbnail
+              gagal dimuat jatuh ke gambar asli, bukan gambar rusak. */}
+          <img
+            src={thumbnailUrl || url}
+            alt={alt}
+            onError={() => { if (thumbnailUrl) setThumbnailUrl(""); }}
+          />
+          <span className="proof-image-hint">
+            <Icon name="expand" size={14} /> Klik untuk gambar asli
+          </span>
+        </button>
+      )}
+      {overlayOpen && url && (
+        <div
+          className="proof-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Bukti pembayaran ukuran asli"
+          onClick={(e) => { if (e.target === e.currentTarget) setOverlayOpen(false); }}
+        >
+          <div className="proof-overlay-head">
+            <div className="proof-overlay-title">
+              <b>Bukti pembayaran</b>
+              <span>{subtitle(uploadedAt)}</span>
+            </div>
+            <div className="proof-overlay-tools">
+              <span className="proof-zoom" role="group" aria-label="Zoom gambar bukti pembayaran">
+                <button
+                  type="button"
+                  className="proof-tool-btn"
+                  aria-label="Zoom out bukti pembayaran"
+                  disabled={zoom <= 0.5}
+                  onClick={() => setZoom((v) => clampZoom(v - 0.25))}
+                >
+                  <Icon name="minus" size={16} />
+                </button>
+                <button
+                  type="button"
+                  className="proof-tool-btn proof-zoom-level"
+                  aria-label="Atur zoom bukti pembayaran ke pas layar"
+                  onClick={() => setZoom(1)}
+                >
+                  {Math.round(zoom * 100)}%
+                </button>
+                <button
+                  type="button"
+                  className="proof-tool-btn"
+                  aria-label="Zoom in bukti pembayaran"
+                  disabled={zoom >= 4}
+                  onClick={() => setZoom((v) => clampZoom(v + 0.25))}
+                >
+                  <Icon name="plus" size={16} />
+                </button>
+              </span>
+              <a
+                className="proof-tool-btn proof-tool-link"
+                href={url}
+                target="_blank"
+                rel="noreferrer"
+                aria-label="Buka bukti pembayaran ukuran penuh di tab baru"
+              >
+                <Icon name="external" size={15} /> Ukuran penuh
+              </a>
+              <button
+                type="button"
+                className="proof-tool-btn"
+                aria-label="Tutup overlay bukti pembayaran"
+                autoFocus
+                onClick={() => setOverlayOpen(false)}
+              >
+                <Icon name="x" size={17} />
+              </button>
+            </div>
+          </div>
+          <div
+            className="proof-overlay-stage"
+            onClick={(e) => { if (e.target === e.currentTarget) setOverlayOpen(false); }}
+          >
+            <div
+              className="proof-overlay-canvas"
+              style={{ width: `${zoom * 100}%` }}
+            >
+              <img
+                src={url}
+                alt={alt}
+                className={zoom > 1 ? "zoomed" : zoom < 1 ? "shrunk" : ""}
+                onClick={() => setZoom((v) => (v === 1 ? 2 : 1))}
+              />
+            </div>
+          </div>
+          <p className="proof-overlay-note">
+            Klik gambar untuk zoom in/out, atau pakai tombol − / + di atas.
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function OrderProofField({ order }: { order: Row }) {
+  return (
+    <PaymentProofField
+      hasProof={orderHasProof(order)}
+      loadKey={s(order.id)}
+      initialUploadedAt={s(order.proof_uploaded_at)}
+      alt={`Bukti pembayaran pesanan ${displayName(order.blueprint_slug)} dari ${s(order.buyer_name) || "pembeli"}`}
+      subtitle={(uploadedAt) =>
+        `${s(order.buyer_name) || "Pembeli"}${uploadedAt ? ` · Diunggah ${fmtDateTime(uploadedAt)}` : ""}`}
+      emptyText="Pembeli belum mengunggah bukti pembayaran untuk pesanan ini. Begitu diunggah, gambarnya tampil di sini untuk diperiksa."
+      load={() => api.orderPaymentProof({ orderId: s(order.id) })}
+    />
+  );
+}
+
+/** Foto bukti pembayaran aplikasi klien (clients.bukti_url). */
+function ClientProofField({ client }: { client: Row }) {
+  const name = s(client.nama_usaha) || s(client.nama_pemilik) || "Klien";
+  const app = titleCase(s(client.app_type));
+  return (
+    <PaymentProofField
+      hasProof={clientHasProof(client)}
+      loadKey={s(client.id)}
+      alt={`Bukti pembayaran aplikasi ${app || "KasirSolo"} dari ${name}`}
+      subtitle={() =>
+        [name, app, s(client.nama_pembayar) ? `Pembayar ${s(client.nama_pembayar)}` : ""]
+          .filter(Boolean).join(" · ")}
+      emptyText="Klien belum mengirim foto bukti pembayaran aplikasi ini. Begitu dikirim dari aplikasi, gambarnya tampil di sini untuk diperiksa."
+      load={() => api.clientPaymentProof({ clientId: s(client.id) })}
+    />
+  );
+}
+
 function openOrderDetail(ctx: Ctx, o: Row, opts?: { allowReject?: boolean }) {
   openDetail(ctx, {
     title: `Pesanan ${displayName(o.blueprint_slug)}`,
@@ -1738,14 +2213,12 @@ function openOrderDetail(ctx: Ctx, o: Row, opts?: { allowReject?: boolean }) {
         {statusChip(s(o.status))}
         <span className="chip grey">Paket {displayName(o.package_key)}</span>
         <span className="chip blue">{displayName(o.payment_method)}</span>
-        <span className={`chip ${o.has_proof ? "green" : "amber"}`}>
-          {o.has_proof ? "Bukti bayar masuk" : "Bukti bayar belum ada"}
-        </span>
+        {orderProofChip(o)}
       </>
     ),
     stats: [
       ["Nominal", rp(o.amount), displayName(o.payment_method)],
-      ["Status", statusLabel(o.status), o.has_proof ? "Bukti bayar masuk" : "Bukti bayar belum ada"],
+      ["Status", statusLabel(o.status), orderHasProof(o) ? "Bukti pembayaran masuk" : "Bukti pembayaran belum ada"],
       ["Paket", displayName(o.package_key), displayName(o.blueprint_slug)],
       ["Tanggal pesanan", fmtDate(o.created_at), fmtDateTime(o.created_at)],
     ],
@@ -1757,6 +2230,14 @@ function openOrderDetail(ctx: Ctx, o: Row, opts?: { allowReject?: boolean }) {
           ["WhatsApp pembeli", <span className="mono" key="wa">{s(o.buyer_wa) || "—"}</span>],
           ["Kode referral", s(o.referral_code)],
         ],
+        /* Bukti pembayaran di area kosong bawah data pembeli (kolom
+           kiri), bukan kartu lebar terpisah di bawah kedua kartu. */
+        body: (
+          <div className="proof-section">
+            <h3>Bukti pembayaran</h3>
+            <OrderProofField order={o} />
+          </div>
+        ),
       },
       {
         title: "Pesanan & pembayaran",
@@ -1766,8 +2247,16 @@ function openOrderDetail(ctx: Ctx, o: Row, opts?: { allowReject?: boolean }) {
           ["Nominal", rp(o.amount)],
           ["Metode pembayaran", displayName(o.payment_method)],
           ["Status", statusChip(s(o.status))],
-          ["Bukti bayar", o.has_proof ? "Sudah masuk" : "Belum ada"],
+          ["Bukti pembayaran", orderHasProof(o)
+            ? `Sudah masuk${s(o.proof_uploaded_at) ? ` · ${fmtDateTime(o.proof_uploaded_at)}` : ""}`
+            : "Belum ada"],
           ["Tanggal pesanan", fmtDateTime(o.created_at)],
+          ["Tanggal verifikasi", verifiedText(o.verified_at)],
+          ...(s(o.verified_at)
+            ? [["Bulan tier", new Date(s(o.verified_at)).toLocaleDateString("id-ID", {
+                month: "long", year: "numeric", timeZone: "Asia/Jakarta",
+              })] as DetailField]
+            : []),
         ],
       },
       ...(s(o.note)
@@ -1902,8 +2391,8 @@ function openPromoDetail(ctx: Ctx, promo: Row) {
         : []),
     ],
     fields: [],
-    editLabel: "Ubah promo",
-    onEdit: () => ctx.crud(promoConfig(), promo),
+    editLabel: "Ubah kode",
+    onEdit: () => ctx.crud(universalCodeConfig(null, "promo"), promo),
     reopen: (fresh) => openPromoDetail(fresh, freshRow(fresh, "ide_bisnis_promos", promo)),
   });
 }
@@ -1916,12 +2405,13 @@ function openPayoutDetail(ctx: Ctx, p: Row) {
     tone: "amber",
     fields: [
       ["Nominal pencairan", rp(p.amount_rupiah)],
-      ["Poin digunakan", `${num(n(p.points_used))} poin`],
       ["Bank tujuan", s(p.bank_name)],
-      ["Jenis pencairan", titleCase(s(p.payout_type))],
+      ["Jenis pencairan", s(p.payout_type) === "beli_lisensi" ? "Beli lisensi" : titleCase(s(p.payout_type))],
       ["Status", statusChip(s(p.status))],
       ["Catatan admin", s(p.admin_note)],
       ["Tanggal permintaan", fmtDateTime(p.created_at)],
+      ["Tanggal verifikasi", verifiedText(p.processed_at)],
+      ["Tanggal dibayar", s(p.paid_at) ? fmtDateTime(p.paid_at) : "Belum dibayar"],
     ],
     actions: s(p.status) !== "paid" ? (
       <QuickCrudButton entity="payout" row={p}
@@ -1953,7 +2443,7 @@ function openCodeDetail(ctx: Ctx, c: Row) {
       ["Berakhir pada", fmtDate(c.expires_at)],
     ],
     editLabel: "Ubah kode",
-    onEdit: () => ctx.crud(codeConfig(), c),
+    onEdit: () => ctx.crud(universalCodeConfig(null, "code"), c),
     reopen: (fresh) => openCodeDetail(fresh, freshRow(fresh, "license_codes", c)),
   });
 }
@@ -2139,7 +2629,8 @@ function openOutreachDetail(ctx: Ctx, o: Row, msgs: Row[]) {
         <h3>Riwayat WhatsApp ({msgs.length})</h3>
         {msgs.length === 0
           ? <p style={{ color: "var(--muted)" }}>Belum ada pesan tercatat untuk kontak ini.</p>
-          : msgs.map((m) => (
+          : <Paged items={msgs} label="pesan WhatsApp">
+              {(pageItems) => pageItems.map((m) => (
               <button key={s(m.id)} type="button" className="row-item"
                 aria-label="Lihat detail pesan WhatsApp"
                 onClick={() => openWaDetail(ctx, m)}>
@@ -2148,7 +2639,8 @@ function openOutreachDetail(ctx: Ctx, o: Row, msgs: Row[]) {
                   <span>{fmtDateTime(m.created_at)} · {s(m.source)}</span></span>
                 <span className="chev"><Icon name="chev" size={18} /></span>
               </button>
-            ))}
+              ))}
+            </Paged>}
       </div>
     ),
     footer: (
@@ -2305,38 +2797,44 @@ function Analitik({ ctx }: { ctx: Ctx }) {
           <section className="card">
             <div className="card-head"><div><h2>Klien per aplikasi</h2><div className="card-sub">{num(clients.length)} klien tercatat di seluruh aplikasi KasirSolo.</div></div></div>
             {perApp.length === 0 ? <Empty title="Belum ada klien" text="Klien yang terdaftar akan tampil di sini berdasarkan aplikasinya." /> :
-              perApp.map(([app, count]) => (
+              <Paged items={perApp} label="aplikasi">
+                {(pageItems) => pageItems.map(([app, count]) => (
                 <div className="bar-row" key={app}>
                   <span style={{ fontWeight: 700 }}>{titleCase(app)}</span>
                   <span className="bar-track"><span className="bar-fill" style={{ display: "block", width: `${(count / Math.max(1, clients.length)) * 100}%` }} /></span>
                   <b style={{ textAlign: "right" }}>{num(count)}</b>
                 </div>
-              ))}
+                ))}
+              </Paged>}
           </section>
 
           <section className="card">
             <div className="card-head"><div><h2>Outreach per kategori</h2><div className="card-sub">{num(outreach.length)} kontak outreach · {num(leadBelum.length)} belum dihubungi.</div></div></div>
-            {kategori.map(([kat, count]) => (
+            <Paged items={kategori} label="kategori">
+              {(pageItems) => pageItems.map(([kat, count]) => (
               <div className="bar-row" key={kat}>
                 <span style={{ fontWeight: 700 }}>{kat}</span>
                 <span className="bar-track"><span className="bar-fill" style={{ display: "block", width: `${(count / Math.max(1, outreach.length)) * 100}%` }} /></span>
                 <b style={{ textAlign: "right" }}>{num(count)}</b>
               </div>
-            ))}
+              ))}
+            </Paged>
           </section>
         </div>
 
         <section className="card">
           <div className="card-head"><div><h2>Perlu tindakan</h2><div className="card-sub">Prioritas kerja yang perlu diselesaikan lebih dulu.</div></div></div>
-          {perhatian.map((p, i) => (
-            <button key={i} className="row-item" onClick={() => ctx.go(p.view)}>
+          <Paged items={perhatian} label="prioritas">
+            {(pageItems, offset) => pageItems.map((p, i) => (
+            <button key={offset + i} className="row-item" onClick={() => ctx.go(p.view)}>
               <span className={`qico ${p.tone}`}><Icon name={p.icon} /></span>
               <span className="row-main"><b style={{ whiteSpace: "normal" }}>{p.title}</b>
                 <span style={{ whiteSpace: "normal" }}>{p.sub}</span></span>
               <span className={`chip ${p.chipTone}`}>{p.chip}</span>
               <span className="chev"><Icon name="chev" size={18} /></span>
             </button>
-          ))}
+            ))}
+          </Paged>
           <div style={{ borderTop: "1px solid var(--line)", paddingTop: 13, marginTop: 4, fontSize: 13, color: "var(--muted)", lineHeight: 1.6 }}>
             Mitra aktif <b style={{ color: "var(--ink)" }}>{num(rows(d, "referral_partners").filter((r) => s(r.status) === "aktif").length)}</b> ·
             Akun Kasol <b style={{ color: "var(--ink)" }}>{num(rows(d, "global_identities").length)}</b> ·
@@ -2386,11 +2884,12 @@ function ContentDetail({ ctx, value }: { ctx: Ctx; value: unknown }) {
     if (value.length === 0) return <Empty title="Bagian ini masih kosong" text="Item yang ditambahkan akan tampil di sini." />;
     return (
       <div>
-        {value.map((item, i) => (
-          <button key={i} type="button" className="row-item"
-            aria-label={`Lihat detail ${itemTitle(item, `Item ${i + 1}`)}`}
+        <Paged items={value} label="item konten">
+          {(pageItems, offset) => pageItems.map((item, i) => (
+          <button key={offset + i} type="button" className="row-item"
+            aria-label={`Lihat detail ${itemTitle(item, `Item ${offset + i + 1}`)}`}
             onClick={() => openDetail(ctx, {
-              title: itemTitle(item, `Item ${i + 1}`),
+              title: itemTitle(item, `Item ${offset + i + 1}`),
               sub: "Bagian konten publik",
               icon: "konten", tone: "green", wide: true,
               fields: item && typeof item === "object"
@@ -2400,12 +2899,13 @@ function ContentDetail({ ctx, value }: { ctx: Ctx; value: unknown }) {
             })}>
             <span className="qico green"><Icon name="konten" /></span>
             <span className="row-main">
-              <b style={{ whiteSpace: "normal" }}>{itemTitle(item, `Item ${i + 1}`)}</b>
+              <b style={{ whiteSpace: "normal" }}>{itemTitle(item, `Item ${offset + i + 1}`)}</b>
               {itemSummary(item) && <span style={{ whiteSpace: "normal" }}>{itemSummary(item)}</span>}
             </span>
             <span className="chev"><Icon name="chev" size={18} /></span>
           </button>
-        ))}
+          ))}
+        </Paged>
       </div>
     );
   }
@@ -2413,8 +2913,10 @@ function ContentDetail({ ctx, value }: { ctx: Ctx; value: unknown }) {
     const entries = Object.entries(value as Row);
     if (entries.length === 0) return <Empty title="Bagian ini masih kosong" text="Pengaturan yang ditambahkan akan tampil di sini." />;
     return (
+      <Paged items={entries} label="pengaturan konten">
+        {(pageItems) => (
       <dl className="kv">
-        {entries.map(([key, item]) => (
+        {pageItems.map(([key, item]) => (
           <div key={key} style={{ display: "contents" }}>
             <dt>{titleCase(key)}</dt>
             <dd>{Array.isArray(item) && item.length > 0
@@ -2423,6 +2925,8 @@ function ContentDetail({ ctx, value }: { ctx: Ctx; value: unknown }) {
           </div>
         ))}
       </dl>
+        )}
+      </Paged>
     );
   }
   return <p style={{ lineHeight: 1.65, margin: 0 }}>{readableValue(value)}</p>;
@@ -2494,17 +2998,25 @@ function openHardwareDetail(ctx: Ctx, hardware: Row) {
               {specs.length > 0 && (
                 <section className="cd-card">
                   <h3>Spesifikasi</h3>
+                  <Paged items={specs} label="poin spesifikasi">
+                    {(pageItems, offset) => (
                   <ul className="cd-checklist">
-                    {specs.map((x, j) => <li key={j}>{x}</li>)}
+                    {pageItems.map((x, j) => <li key={offset + j}>{x}</li>)}
                   </ul>
+                    )}
+                  </Paged>
                 </section>
               )}
               {inBox.length > 0 && (
                 <section className="cd-card">
                   <h3>Isi paket</h3>
+                  <Paged items={inBox} label="item isi paket">
+                    {(pageItems, offset) => (
                   <ul className="cd-checklist">
-                    {inBox.map((x, j) => <li key={j}>{x}</li>)}
+                    {pageItems.map((x, j) => <li key={offset + j}>{x}</li>)}
                   </ul>
+                    )}
+                  </Paged>
                 </section>
               )}
             </div>
@@ -2558,9 +3070,13 @@ function openServiceDetail(ctx: Ctx, service: Row) {
               <section className="cd-card cd-card-wide">
                 <h3>Ruang lingkup layanan</h3>
                 {scope.length > 1 ? (
+                  <Paged items={scope} label="poin ruang lingkup">
+                    {(pageItems, offset) => (
                   <ul className="cd-checklist">
-                    {scope.map((line, j) => <li key={j}>{line}</li>)}
+                    {pageItems.map((line, j) => <li key={offset + j}>{line}</li>)}
                   </ul>
+                    )}
+                  </Paged>
                 ) : (
                   <p className="cd-lead" style={{ margin: 0 }}>
                     {s(x.desc) || "Ruang lingkup layanan belum dicatat."}
@@ -2612,39 +3128,78 @@ function Katalog({ ctx }: { ctx: Ctx }) {
         </button>
       </div>
 
-      {tab === "software" && (
-        products.filter((p) => match(s(p.name) + s(p.tagline))).length === 0
-          ? <Empty title="Tidak ada produk yang cocok" text="Coba kata kunci lain atau kosongkan pencarian untuk melihat seluruh katalog." />
-          : <div className="prod-grid">
-              {products.filter((p) => match(s(p.name) + s(p.tagline))).map((p) => (
+      {tab === "software" && (() => {
+        const found = products.filter((p) => match(s(p.name) + s(p.tagline)));
+        if (found.length === 0)
+          return <Empty title="Tidak ada produk yang cocok" text="Coba kata kunci lain atau kosongkan pencarian untuk melihat seluruh katalog." />;
+        const groups: { id: string; label: string; items: Row[] }[] = [
+          { id: "tayang", label: "Tayang", items: [] },
+          { id: "tampil", label: "Tampil", items: [] },
+          { id: "siap", label: "Siap", items: [] },
+          { id: "pengembangan", label: "Pengembangan", items: [] },
+          { id: "draf", label: "Draf", items: [] },
+          { id: "lainnya", label: "Status lain", items: [] },
+          { id: "tanpa", label: "Tanpa status", items: [] },
+        ];
+        for (const p of found) {
+          const st = s(p.status).toLowerCase();
+          const g = ["live", "tayang", "published"].includes(st) ? groups[0]
+            : st === "tampil" ? groups[1]
+            : ["ready", "siap"].includes(st) ? groups[2]
+            : st === "development" || st === "pengembangan" ? groups[3]
+            : st === "draft" || st === "draf" ? groups[4]
+            : st ? groups[5] : groups[6];
+          g?.items.push(p);
+        }
+        const blueprintTotal = buildBlueprintItems(d).length;
+        return groups.filter((g) => g.items.length > 0).map((g) => (
+          <section key={g.id} className="prod-group" aria-label={`Produk ${g.label}`}>
+            <h3 className="prod-group-title">{g.label} <span>{g.items.length}</span></h3>
+            <Paged key={`${g.id}-${q}`} items={g.items} label={`produk ${g.label.toLowerCase()}`}>
+              {(pageItems) => (
+            <div className="prod-grid">
+              {pageItems.map((p) => {
+                const ide = isIdeProduct(p);
+                return (
                 <button key={s(p.id)} className="prod" onClick={() => openProduct(ctx, p)}>
-                  <span className="qico orange" style={{ width: 46, height: 46, fontWeight: 800, fontSize: 17 }}>
+                  {p.visible === false && <span className="chip grey prod-hidden-badge">Sembunyi</span>}
+                  <span className="qico orange" style={{ width: 36, height: 36, fontWeight: 800, fontSize: 14 }}>
                     {initials(s(p.name))}
                   </span>
                   <h3>{s(p.name)}</h3>
                   <p>{s(p.tagline) || s(p.description) || "—"}</p>
-                  <div style={{ display: "flex", gap: 6, marginTop: 12, flexWrap: "wrap" }}>
-                    {statusChip(s(p.status))}
-                    {p.visible === false && <span className="chip grey">Sembunyi</span>}
-                    <span className="chip blue">{num(rows(d, "licenses").filter((l) => s(l.app_type) === s(p.app_type)).length)} lisensi</span>
-                    <span className="chip grey">{num(rows(d, "clients").filter((c) => s(c.app_type) === s(p.app_type)).length)} klien</span>
+                  <div style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap" }}>
+                    {ide
+                      ? <span className="chip orange">{num(blueprintTotal)} blueprint</span>
+                      : <>
+                          <span className="chip blue">{num(rows(d, "licenses").filter((l) => s(l.app_type) === s(p.app_type)).length)} lisensi</span>
+                          <span className="chip grey">{num(rows(d, "clients").filter((c) => s(c.app_type) === s(p.app_type)).length)} klien</span>
+                        </>}
                   </div>
                   <div className="price">
-                    {s(p.price_before_label) && <s>{s(p.price_before_label)}</s>}
-                    {s(p.price_label) || "Harga belum ditetapkan"}
+                    {ide
+                      ? "Harga per blueprint"
+                      : <>{s(p.price_label) || "Harga belum ditetapkan"}{s(p.price_before_label) && <s>{s(p.price_before_label)}</s>}</>}
                   </div>
                 </button>
-              ))}
+                );
+              })}
             </div>
-      )}
+              )}
+            </Paged>
+          </section>
+        ));
+      })()}
 
       {tab === "hardware" && (
         hardware.filter((h) => match(s(h.name) + s(h.category))).length === 0
           ? <Empty title="Belum ada hardware yang cocok" text="Hardware yang ditambahkan akan tampil di sini. Kosongkan pencarian untuk melihat seluruh katalog." />
-          : <div className="prod-grid">
-              {hardware.filter((h) => match(s(h.name) + s(h.category))).map((h, i) => (
-                <button key={s(h.id) || i} className="prod" onClick={() => openHardwareDetail(ctx, h)}>
-                  <span className="qico amber" style={{ width: 46, height: 46 }}><Icon name="box" size={23} /></span>
+          : <Paged key={q} items={hardware.filter((h) => match(s(h.name) + s(h.category)))} label="hardware">
+              {(pageItems, offset) => (
+            <div className="prod-grid">
+              {pageItems.map((h, i) => (
+                <button key={s(h.id) || offset + i} className="prod" onClick={() => openHardwareDetail(ctx, h)}>
+                  <span className="qico amber" style={{ width: 38, height: 38 }}><Icon name="box" size={23} /></span>
                   <h3>{s(h.name)}</h3>
                   <p>{s(h.desc)}</p>
                   <div style={{ display: "flex", gap: 6, marginTop: 12 }}>
@@ -2655,23 +3210,272 @@ function Katalog({ ctx }: { ctx: Ctx }) {
                 </button>
               ))}
             </div>
+              )}
+            </Paged>
       )}
 
       {tab === "jasa" && (
         services.filter((x) => match(s(x.title) + s(x.subtitle))).length === 0
           ? <Empty title="Belum ada jasa yang cocok" text="Jasa layanan yang ditambahkan akan tampil di sini. Kosongkan pencarian untuk melihat seluruh layanan." />
-          : <div className="prod-grid">
-              {services.filter((x) => match(s(x.title) + s(x.subtitle))).map((x, i) => (
-                <button key={s(x.id) || i} className="prod" onClick={() => openServiceDetail(ctx, x)}>
-                  <span className="qico green" style={{ width: 46, height: 46 }}><Icon name="pegawai" size={23} /></span>
+          : <Paged key={q} items={services.filter((x) => match(s(x.title) + s(x.subtitle)))} label="jasa layanan">
+              {(pageItems, offset) => (
+            <div className="prod-grid">
+              {pageItems.map((x, i) => (
+                <button key={s(x.id) || offset + i} className="prod" onClick={() => openServiceDetail(ctx, x)}>
+                  <span className="qico green" style={{ width: 38, height: 38 }}><Icon name="pegawai" size={23} /></span>
                   <h3>{s(x.title)}</h3>
                   <p>{s(x.desc)}</p>
                   <div style={{ marginTop: 12 }}><span className="chip green">{s(x.subtitle) || "Jasa"}</span></div>
                 </button>
               ))}
             </div>
+              )}
+            </Paged>
       )}
     </>
+  );
+}
+
+/* Skema referral BARU (keputusan nobi 13 Des 2026) — satu sumber
+   narasi di Control: tier mitra dari jumlah ITEM terverifikasi
+   sebulan kalender (Bronze 1-10 = 8%, Silver 11-50 = 10%,
+   Gold 51+ = 15%), persen tier final berlaku ke semua item bulan
+   itu, tier reset tiap bulan, fee per item cap Rp300.000/item,
+   mitra cair maks tanggal 7 bulan berikutnya, user biasa Bronze
+   tetap 8% cair maks tanggal 14, payout min Rp100.000, beli kode
+   sendiri tanpa fee, saldo fee tunai atau beli lisensi, diskon
+   pemakai kode 5% pembelian pertama. Tanpa poin, tanpa kumulatif
+   selamanya, tanpa cap per pesanan, tanpa syarat masa refund.
+   Perhitungan server beralih lewat draf
+   docs/referral-tier-bulanan.migration.sql (belum diterapkan). */
+const REFERRAL_SCHEME = {
+  basis: "item_bulanan",
+  bronze_max_items: 10, bronze_pct: 8,
+  silver_max_items: 50, silver_pct: 10,
+  gold_pct: 15, user_biasa_pct: 8,
+  fee_cap_per_item: 300000, payout_min: 100000,
+  payout_due_day_mitra: 7, payout_due_day_user_biasa: 14,
+  diskon_pemakai_kode_pct: 5,
+} as const;
+type ReferralScheme = typeof REFERRAL_SCHEME;
+/* Nilai tersimpan di settings.referral_config (Supabase) menimpa
+   bawaan skema; kunci lama tidak dibaca. */
+const referralSchemeFrom = (config: Row): ReferralScheme => ({
+  ...REFERRAL_SCHEME,
+  ...Object.fromEntries(Object.keys(REFERRAL_SCHEME)
+    .filter((k) => k !== "basis" && Number.isFinite(Number(config[k])))
+    .map((k) => [k, Number(config[k])])),
+} as ReferralScheme);
+const referralSchemeRows = (config: Row = {}): DetailField[] => {
+  const r = referralSchemeFrom(config);
+  return [
+  ["Tier mitra (item terverifikasi/bulan)",
+    `Bronze 1–${r.bronze_max_items} item ${r.bronze_pct}% · Silver ${r.bronze_max_items + 1}–${r.silver_max_items} item ${r.silver_pct}% · Gold ${r.silver_max_items + 1}+ item ${r.gold_pct}%`],
+  ["Persen final", "Berlaku ke semua item bulan itu; tier reset tiap bulan"],
+  ["Fee per item", `Maksimal ${rp(r.fee_cap_per_item)} per item`],
+  ["User biasa", `Bronze tetap ${r.user_biasa_pct}%`],
+  ["Pencairan", `Mitra maks tanggal ${r.payout_due_day_mitra}, user biasa maks tanggal ${r.payout_due_day_user_biasa} bulan berikutnya · minimal ${rp(r.payout_min)} · tunai atau beli lisensi`],
+  ["Diskon pemakai kode", `${r.diskon_pemakai_kode_pct}% pembelian pertama; beli kode sendiri tanpa fee`],
+  ];
+};
+
+/* Tab Promo & Referral semua kartu software. Isi dari tabel
+   Supabase: ide_bisnis_promos + pesanan referral (Ide Bisnis),
+   license_codes + code_redemptions per aplikasi, mitra referral,
+   dan konfigurasi referral di settings. Kosong tampil jujur. */
+function PromoReferralTab({ ctx, product }: { ctx: Ctx; product: Row }) {
+  const d = ctx.data;
+  const ide = isIdeProduct(product);
+  const appType = s(product.app_type);
+  const promos = ide ? rows(d, "ide_bisnis_promos") : [];
+  const codes = rows(d, "license_codes").filter((c) =>
+    (!s(c.app_type) || s(c.app_type) === appType) &&
+    ["discount", "referral", ""].includes(s(c.kind).toLowerCase()),
+  );
+  const redemptions = rows(d, "code_redemptions").filter((r) =>
+    !s(r.app_type) || s(r.app_type) === appType,
+  );
+  const partners = rows(d, "referral_partners").filter((r) =>
+    !s(r.app_type) || s(r.app_type) === appType,
+  );
+  const referralOrders = ide
+    ? rows(d, "ide_bisnis_orders").filter((o) => s(o.referral_code) || n(o.referral_fee) > 0)
+    : [];
+  const feeTotal = referralOrders.reduce((a, o) => a + n(o.referral_fee), 0);
+  const feeUnpaid = referralOrders
+    .filter((o) => !s(o.referral_paid_at))
+    .reduce((a, o) => a + n(o.referral_fee), 0);
+  // Aturan tampil dari skema baru, bukan config lama di settings
+  // (kumulatif/cap pesanan/refund/poin sudah tidak berlaku).
+  const configRows: DetailField[] = referralSchemeRows((settingValue(d, "referral_config") ?? {}) as Row);
+  const discountLabel = (c: Row) =>
+    c.discount_value === null || c.discount_value === undefined
+      ? "—"
+      : ["fixed", "nominal"].includes(s(c.discount_type).toLowerCase())
+        ? rp(c.discount_value)
+        : `${num(n(c.discount_value))}%`;
+
+  return (
+    <div>
+      <div className="cd-section-head">
+        <h3 className="cd-section-title">
+          Promo &amp; Referral{" "}
+          <span>{ide ? promos.length : codes.length}</span>
+        </h3>
+        <button className="btn small" onClick={() => ctx.crud(universalCodeConfig(product))}>+ Tambah kode</button>
+      </div>
+
+      <div className="cd-info-grid" style={{ marginBottom: 14 }}>
+        <CdInfoCard
+          title="Ringkasan"
+          rows={ide
+            ? [
+                ["Promo", `${num(promos.length)} promo (${num(promos.filter((x) => x.active === true).length)} aktif)`],
+                ["Pesanan referral", num(referralOrders.length)],
+                ["Fee referral tercatat", rp(feeTotal)],
+                ["Fee belum dicairkan", rp(feeUnpaid)],
+                ["Mitra referral", num(partners.length)],
+              ]
+            : [
+                ["Kode promo/referral", num(codes.length)],
+                ["Kode aktif", num(codes.filter((c) => ["active", "aktif"].includes(s(c.status).toLowerCase())).length)],
+                ["Pemakaian kode", `${num(redemptions.length)}×`],
+                ["Mitra referral", num(partners.length)],
+              ]}
+        />
+        <CdInfoCard title="Aturan referral" rows={configRows} />
+      </div>
+
+      {ide && (
+        <>
+          <h3 className="cd-section-title">Promo <span>{promos.length}</span></h3>
+          {promos.length === 0
+            ? <CdEmpty icon="wallet" title="Belum ada promo"
+                text="Belum ada promo aktif. Harga coret mengikuti harga katalog yang berlaku." />
+            : <Paged items={promos} label="promo">
+                {(pageItems, offset) => pageItems.map((promo, i) => (
+                <button key={s(promo.id) || offset + i} type="button" className="cd-item cd-item-btn"
+                  aria-label={`Lihat detail promo ${itemTitle(promo, `Promo ${offset + i + 1}`)}`}
+                  onClick={() => openPromoDetail(ctx, promo)}>
+                  <span className="qico amber"><Icon name="wallet" /></span>
+                  <span className="row-main">
+                    <b>{itemTitle(promo, `Promo ${offset + i + 1}`)}</b>
+                    <span>{itemSummary(promo) || "Promo Ide Bisnis"}</span>
+                  </span>
+                  {s(promo.status) && statusChip(s(promo.status))}
+                  <span className="chev"><Icon name="chev" size={18} /></span>
+                </button>
+                ))}
+              </Paged>}
+          <h3 className="cd-section-title" style={{ marginTop: 18 }}>
+            Pesanan referral <span>{referralOrders.length}</span>
+          </h3>
+          {referralOrders.length === 0
+            ? <CdEmpty icon="wallet" title="Belum ada pesanan referral"
+                text="Pesanan yang memakai kode referral akan tampil di sini beserta fee-nya." />
+            : <Paged items={referralOrders} label="pesanan referral">
+                {(pageItems) => pageItems.map((o) => (
+                <button key={s(o.id)} type="button" className="cd-item cd-item-btn"
+                  aria-label={`Lihat detail pesanan referral ${s(o.buyer_name) || "pembeli"}`}
+                  onClick={() => openOrderDetail(ctx, o)}>
+                  <span className="qico green"><Icon name="wallet" /></span>
+                  <span className="row-main">
+                    <b>{s(o.buyer_name) || "Pembeli"} · fee {rp(o.referral_fee)}</b>
+                    <span>
+                      {displayName(o.blueprint_slug)} · kode {s(o.referral_code) || "—"}
+                      {o.referral_tier_pct ? ` · tier tercatat ${num(n(o.referral_tier_pct))}%` : ""}
+                      {" · "}{fmtDateTime(o.created_at)}
+                      {verifiedSuffix(o.verified_at)}
+                      {orderHasProof(o) ? " · bukti pembayaran masuk" : " · bukti pembayaran belum ada"}
+                    </span>
+                  </span>
+                  {statusChip(s(o.status))}
+                  <span className="chev"><Icon name="chev" size={18} /></span>
+                </button>
+                ))}
+              </Paged>}
+        </>
+      )}
+
+      {!ide && (
+        <>
+          <h3 className="cd-section-title">Kode promo &amp; referral <span>{codes.length}</span></h3>
+          {codes.length === 0
+            ? <CdEmpty icon="key" title="Belum ada kode"
+                text="Kode diskon dan referral untuk aplikasi ini akan tampil di sini." />
+            : <Paged items={codes} label="kode">
+                {(pageItems) => pageItems.map((c) => (
+                <button key={s(c.id)} type="button" className="cd-item cd-item-btn"
+                  aria-label="Lihat detail kode promo dan referral"
+                  onClick={() => openCodeDetail(ctx, c)}>
+                  <span className="qico orange"><Icon name="key" /></span>
+                  <span className="row-main">
+                    <b>{titleCase(s(c.kind) || "Kode")} · diskon {discountLabel(c)}</b>
+                    <span>
+                      {s(c.app_type) ? titleCase(s(c.app_type)) : "Semua aplikasi"} · terpakai{" "}
+                      {num(n(c.discount_used_count) + n(c.redeem_used_count))}×
+                      {s(c.expires_at) ? ` · berakhir ${fmtDate(c.expires_at)}` : ""}
+                    </span>
+                  </span>
+                  {statusChip(s(c.status))}
+                  <span className="chev"><Icon name="chev" size={18} /></span>
+                </button>
+                ))}
+              </Paged>}
+          <h3 className="cd-section-title" style={{ marginTop: 18 }}>
+            Pemakaian kode <span>{redemptions.length}</span>
+          </h3>
+          {redemptions.length === 0
+            ? <CdEmpty icon="wallet" title="Belum ada pemakaian kode"
+                text="Pemakaian kode promo dan referral aplikasi ini akan tampil di sini." />
+            : <Paged items={redemptions} label="pemakaian kode">
+                {(pageItems) => pageItems.map((r) => (
+                <button key={s(r.id)} type="button" className="cd-item cd-item-btn"
+                  aria-label="Lihat detail pemakaian kode"
+                  onClick={() => openDetail(ctx, {
+                    title: "Pemakaian kode",
+                    sub: fmtDateTime(r.created_at),
+                    icon: "wallet", tone: "green", wide: true,
+                    avatarText: initials(s(r.referee_name) || "Kode"),
+                    avatarTone: "green",
+                    chips: <>{statusChip(s(r.status))}</>,
+                    stats: [
+                      ["Diskon", r.discount_value === null || r.discount_value === undefined ? "—" : rp(r.discount_value), undefined],
+                      ["Kanal", titleCase(s(r.channel) || "—"), undefined],
+                      ["Tanggal", fmtDate(r.created_at), fmtDateTime(r.created_at)],
+                      ["Status", statusLabel(r.status), undefined],
+                    ],
+                    cards: [{
+                      title: "Pemakaian",
+                      rows: [
+                        ["Nama", s(r.referee_name)],
+                        ["Kota", s(r.referee_city)],
+                        ["Aplikasi", s(r.app_type) ? titleCase(s(r.app_type)) : "Semua aplikasi"],
+                        ["Kanal", titleCase(s(r.channel))],
+                        ["Diskon", r.discount_value === null || r.discount_value === undefined ? "" : rp(r.discount_value)],
+                        ["Status", statusChip(s(r.status))],
+                      ],
+                    }],
+                    fields: [],
+                  })}>
+                  <span className="qico green"><Icon name="wallet" /></span>
+                  <span className="row-main">
+                    <b>{s(r.referee_name) || "Pemakaian kode"}</b>
+                    <span>
+                      {titleCase(s(r.channel) || "Kode")}
+                      {r.discount_value !== null && r.discount_value !== undefined
+                        ? ` · diskon ${rp(r.discount_value)}` : ""}
+                      {" · "}{fmtDateTime(r.created_at)}
+                    </span>
+                  </span>
+                  {statusChip(s(r.status))}
+                  <span className="chev"><Icon name="chev" size={18} /></span>
+                </button>
+                ))}
+              </Paged>}
+        </>
+      )}
+    </div>
   );
 }
 
@@ -2690,78 +3494,118 @@ function openProduct(ctx: Ctx, product: Row) {
   const activeLicenses = licenses.filter((l) => s(l.status) === "active").length;
   const clients = rows(d, "clients").filter((c) => s(c.app_type) === s(p.app_type));
   const devices = rows(d, "license_devices");
-  const isIde = s(p.name).toLowerCase().includes("ide bisnis");
+  const isIde = isIdeProduct(p);
   const isMasjid = s(p.name).toLowerCase().includes("manajemen masjid");
-  const blueprints = arr(siteValue(d, "ide_bisnis_catalog")) as Row[];
+  const blueprintItems = isIde ? buildBlueprintItems(d) : [];
+  const draftBlueprints = blueprintItems.filter((x) => x.status === "draf").length;
   const promos = rows(d, "ide_bisnis_promos");
   const orders = rows(d, "ide_bisnis_orders");
   const masjidSites = rows(d, "masjid_sites");
-  const features = arr(p.features).map(s).filter(Boolean);
+  const tutorials = arr(p.tutorials).map((x) => {
+    if (typeof x === "string") return { judul: "", url: x, durasi: "", deskripsi: "" };
+    const r = (x ?? {}) as Row;
+    return { judul: s(r.judul), url: s(r.url), durasi: s(r.durasi), deskripsi: s(r.deskripsi) };
+  }).filter((x) => x.url);
   const blank = "Belum tercatat";
   const quota = (v: unknown) => (v === null || v === undefined || s(v) === "" ? blank : num(n(v)));
 
-  const openKopiCms = () =>
-    ctx.open({
-      title: s(p.name),
-      sub: "Konten blueprint — Kopi Gerobakan",
-      icon: "laporan",
-      tone: "orange",
-      xl: true,
-      footerSlot: true,
-      body: <KopiCms onBack={ctx.close} />,
-    });
+  const alamatProyek = (
+    <CdInfoCard
+      title="Alamat proyek"
+      rows={[
+        ["URL live proyek", s(p.store_url)
+          ? <a key="live" href={s(p.store_url)} target="_blank" rel="noreferrer">{s(p.store_url)}</a>
+          : "Belum live"],
+        ["URL beta proyek", s(p.vercel_url)
+          ? <a key="beta" href={s(p.vercel_url)} target="_blank" rel="noreferrer">{s(p.vercel_url)}</a>
+          : "—"],
+      ]}
+    />
+  );
+  const tentang = (s(p.description) || s(p.tagline)) && (
+    <section className="cd-card cd-card-wide">
+      <h3>{isIde ? "Tentang Ide Bisnis" : "Tentang produk"}</h3>
+      {s(p.tagline) && <p className="cd-lead" style={{ margin: "0 0 6px", fontWeight: 700 }}>{s(p.tagline)}</p>}
+      {s(p.description) && <p className="cd-lead" style={{ margin: 0 }}>{s(p.description)}</p>}
+    </section>
+  );
+  const videoTutorial = tutorials.length > 0 && (
+    <section className="cd-card cd-card-wide">
+      <h3>Video tutorial YouTube ({tutorials.length})</h3>
+      <Paged items={tutorials} label="video tutorial">
+        {(pageItems, offset) => (
+      <ul className="cd-checklist cd-checklist-2col">
+        {pageItems.map((v, i) => (
+          <li key={offset + i}>
+            <a href={v.url} target="_blank" rel="noreferrer">
+              {v.judul || v.url}{v.durasi ? ` · ${v.durasi}` : ""}
+            </a>
+            {v.deskripsi ? ` — ${v.deskripsi}` : ""}
+          </li>
+        ))}
+      </ul>
+        )}
+      </Paged>
+    </section>
+  );
 
   const ringkasan = (
     <div className="cd-info-grid">
-      <CdInfoCard
-        title="Harga & tampil"
-        rows={[
-          ["Harga", s(p.price_label) || "Harga belum ditetapkan"],
-          ["Harga coret", s(p.price_before_label) || "—"],
-          ["Status produk", statusChip(s(p.status))],
-          ["Tampil di katalog", p.visible === false ? "Sembunyi" : "Tampil"],
-          ["Kode produk", s(p.kode_produk)
-            ? <span className="mono" key="kode">{s(p.kode_produk)}</span> : "—"],
-          ["Kode aplikasi", <span className="mono" key="app">{s(p.app_type) || "—"}</span>],
-        ]}
-      />
-      <CdInfoCard
-        title="Kapasitas"
-        rows={[
-          ["Klien tercatat", num(clients.length)],
-          ["Lisensi terbit", `${num(licenses.length)} (${num(activeLicenses)} aktif)`],
-          ["Kuota transaksi", quota(p.tx_quota)],
-          ["Maksimum perangkat", quota(p.max_devices)],
-          ["Maksimum pengguna", quota(p.max_users)],
-          ["Diperbarui", fmtDateTime(p.updated_at)],
-        ]}
-      />
-      {(s(p.description) || s(p.tagline)) && (
-        <section className="cd-card cd-card-wide">
-          <h3>Tentang produk</h3>
-          {s(p.tagline) && <p className="cd-lead" style={{ margin: "0 0 6px", fontWeight: 700 }}>{s(p.tagline)}</p>}
-          {s(p.description) && <p className="cd-lead" style={{ margin: 0 }}>{s(p.description)}</p>}
-        </section>
+      {isIde ? (
+        <>
+          <CdInfoCard
+            title="Identitas Ide Bisnis"
+            rows={[
+              ["Nama di katalog", s(p.name)],
+              ["Kode sistem", <span className="mono" key="app">{s(p.app_type) || "—"}</span>],
+              ["Kode produk", s(p.kode_produk)
+                ? <span className="mono" key="kode">{s(p.kode_produk)}</span> : "—"],
+              ["Status produk", statusChip(s(p.status))],
+              ["Tampil di katalog", p.visible === false ? "Sembunyi" : "Tampil"],
+            ]}
+          />
+          <CdInfoCard
+            title="Blueprint & penjualan"
+            rows={[
+              ["Blueprint", `${num(blueprintItems.length)} blueprint (${num(draftBlueprints)} draf)`],
+              ["Di katalog jualan", num(blueprintItems.filter((x) => x.inCatalog).length)],
+              ["Promo", num(promos.length)],
+              ["Pesanan", num(orders.length)],
+              ["Harga", "Di konten tiap blueprint"],
+              ["Diperbarui", fmtDateTime(p.updated_at)],
+            ]}
+          />
+        </>
+      ) : (
+        <>
+          <CdInfoCard
+            title="Harga & tampil"
+            rows={[
+              ["Harga", s(p.price_label) || "Harga belum ditetapkan"],
+              ["Harga coret", s(p.price_before_label) || "—"],
+              ["Status produk", statusChip(s(p.status))],
+              ["Tampil di katalog", p.visible === false ? "Sembunyi" : "Tampil"],
+              ["Kode produk", s(p.kode_produk)
+                ? <span className="mono" key="kode">{s(p.kode_produk)}</span> : "—"],
+              ["Kode aplikasi", <span className="mono" key="app">{s(p.app_type) || "—"}</span>],
+            ]}
+          />
+          <CdInfoCard
+            title="Kapasitas"
+            rows={[
+              ["Klien tercatat", num(clients.length)],
+              ["Lisensi terbit", `${num(licenses.length)} (${num(activeLicenses)} aktif)`],
+              ["Kuota transaksi", quota(p.tx_quota)],
+              ["Maksimum perangkat", quota(p.max_devices)],
+              ["Maksimum pengguna", quota(p.max_users)],
+              ["Diperbarui", fmtDateTime(p.updated_at)],
+            ]}
+          />
+        </>
       )}
-      {features.length > 0 && (
-        <section className="cd-card cd-card-wide">
-          <h3>Fitur utama ({features.length})</h3>
-          <ul className="cd-checklist cd-checklist-2col">
-            {features.map((f, i) => <li key={i}>{f}</li>)}
-          </ul>
-        </section>
-      )}
-      {(s(p.store_url) || s(p.vercel_url)) && (
-        <CdInfoCard
-          title="Tautan"
-          rows={[
-            ["Tautan toko", s(p.store_url)
-              ? <a key="store" href={s(p.store_url)} target="_blank" rel="noreferrer">{s(p.store_url)}</a> : "—"],
-            ["Tautan aplikasi", s(p.vercel_url)
-              ? <a key="app" href={s(p.vercel_url)} target="_blank" rel="noreferrer">{s(p.vercel_url)}</a> : "—"],
-          ]}
-        />
-      )}
+      {tentang}
+      {videoTutorial}
+      {alamatProyek}
     </div>
   );
 
@@ -2774,19 +3618,35 @@ function openProduct(ctx: Ctx, product: Row) {
             action={<button className="btn" onClick={() => ctx.crud(licenseConfig(p))}>
               + Tambah lisensi
             </button>} />
-        : licenses.map((l) => (
+        : <Paged items={licenses} label="lisensi">
+            {(pageItems) => pageItems.map((l) => {
+            const ownerClient =
+              clients.find((c) => s(c.id) === s(l.source_client_id)) ??
+              rows(d, "clients").find((c) => s(c.id) === s(l.source_client_id)) ??
+              rows(d, "clients").find((c) => s(c.unit_id) && s(c.unit_id) === s(l.outlet_ref)) ??
+              rows(d, "clients").find((c) =>
+                s(c.global_identity_id) && s(c.global_identity_id) === s(l.global_identity_id));
+            const ownerIdentity = rows(d, "global_identities")
+              .find((x) => s(x.id) === s(l.global_identity_id));
+            const ownerName = s(ownerClient?.nama_pemilik) || s(ownerIdentity?.display_name);
+            const ownerLabel = ownerName
+              ? `Pemilik: ${ownerName}`
+              : "Pemilik belum tercatat";
+            return (
             <button key={s(l.id)} type="button" className="cd-item cd-item-btn"
               aria-label={`Lihat detail lisensi ${titleCase(s(l.plan) || "lisensi")}`}
               onClick={() => openLicenseDetail(ctx, l, p)}>
               <span className="qico blue"><Icon name="key" /></span>
               <span className="row-main">
                 <b>{titleCase(s(l.plan) || "Lisensi")} · {s(l.outlet_ref) || "tanpa outlet"}</b>
-                <span>Serial {s(l.current_serial_masked) || "—"} · {devices.filter((x) => s(x.license_id) === s(l.id)).length} perangkat · berakhir {fmtDate(l.expires_at)}</span>
+                <span>{ownerLabel} · Serial {s(l.current_serial_masked) || "—"} · {devices.filter((x) => s(x.license_id) === s(l.id)).length} perangkat · berakhir {fmtDate(l.expires_at)}</span>
               </span>
               {statusChip(s(l.status))}
               <span className="chev"><Icon name="chev" size={18} /></span>
             </button>
-          ))}
+            );
+            })}
+          </Paged>}
     </div>
   );
 
@@ -2796,7 +3656,8 @@ function openProduct(ctx: Ctx, product: Row) {
       {masjidSites.length === 0
         ? <CdEmpty icon="konten" title="Belum ada situs masjid"
             text="Situs masjid yang terhubung dengan Manajemen Masjid akan tampil di sini." />
-        : masjidSites.map((m) => (
+        : <Paged items={masjidSites} label="situs masjid">
+            {(pageItems) => pageItems.map((m) => (
             <button key={s(m.id)} type="button" className="cd-item cd-item-btn"
               aria-label={`Lihat detail situs masjid ${s(m.nama)}`}
               onClick={() => openDetail(ctx, {
@@ -2844,7 +3705,8 @@ function openProduct(ctx: Ctx, product: Row) {
               {statusChip(s(m.status))}
               <span className="chev"><Icon name="chev" size={18} /></span>
             </button>
-          ))}
+            ))}
+          </Paged>}
       <p className="cd-note">
         Daftar situs yang terhubung dengan Manajemen Masjid. Masjid Neon
         dikelola sebagai produk terpisah.
@@ -2859,33 +3721,40 @@ function openProduct(ctx: Ctx, product: Row) {
           {
             id: "blueprint",
             label: "Blueprint & Konten",
-            count: blueprints.length,
+            count: blueprintItems.length,
             content: (
-              <IdeBisnisSection ctx={ctx} blueprints={blueprints} promos={promos}
-                orders={orders} onOpenKopiCms={openKopiCms} part="blueprint" />
+              <IdeBisnisSection ctx={ctx} orders={orders} part="blueprint" />
             ),
           },
           {
-            id: "promo",
-            label: "Promo",
+            id: "promo-referral",
+            label: "Promo & Referral",
             count: promos.length,
-            content: (
-              <IdeBisnisSection ctx={ctx} blueprints={blueprints} promos={promos}
-                orders={orders} onOpenKopiCms={openKopiCms} part="promo" />
-            ),
+            content: <PromoReferralTab ctx={ctx} product={p} />,
           },
           {
             id: "pesanan",
             label: "Pesanan",
             count: orders.length,
             content: (
-              <IdeBisnisSection ctx={ctx} blueprints={blueprints} promos={promos}
-                orders={orders} onOpenKopiCms={openKopiCms} part="pesanan" />
+              <IdeBisnisSection ctx={ctx} orders={orders} part="pesanan" />
             ),
           },
         ]
       : []),
-    { id: "lisensi", label: "Lisensi", count: licenses.length, content: lisensi },
+    ...(!isIde || licenses.length > 0
+      ? [{ id: "lisensi", label: "Lisensi", count: licenses.length, content: lisensi }]
+      : []),
+    ...(!isIde
+      ? [{
+          id: "promo-referral",
+          label: "Promo & Referral",
+          count: rows(d, "license_codes").filter((c) =>
+            (!s(c.app_type) || s(c.app_type) === s(p.app_type)) &&
+            ["discount", "referral", ""].includes(s(c.kind).toLowerCase())).length,
+          content: <PromoReferralTab ctx={ctx} product={p} />,
+        }]
+      : []),
     ...(isMasjid
       ? [{ id: "situs", label: "Situs Masjid", count: masjidSites.length, content: situsMasjid }]
       : []),
@@ -2905,24 +3774,37 @@ function openProduct(ctx: Ctx, product: Row) {
               <span className={`chip ${p.visible === false ? "grey" : "green"}`}>
                 {p.visible === false ? "Sembunyi dari katalog" : "Tampil di katalog"}
               </span>
-              <span className="chip blue">{licenses.length} lisensi</span>
-              <span className="chip grey">{clients.length} klien</span>
-              {isIde && <span className="chip orange">{blueprints.length} blueprint</span>}
+              {isIde
+                ? <>
+                    <span className="chip orange">{blueprintItems.length} blueprint</span>
+                    {draftBlueprints > 0 && <span className="chip amber">{draftBlueprints} draf</span>}
+                  </>
+                : <>
+                    <span className="chip blue">{licenses.length} lisensi</span>
+                    <span className="chip grey">{clients.length} klien</span>
+                  </>}
               {s(p.kode_produk) && <span className="chip orange mono">{s(p.kode_produk)}</span>}
             </>
           )}
-          stats={[
-            ["Harga", s(p.price_label) || "Belum ditetapkan",
-              s(p.price_before_label) ? `Harga coret ${s(p.price_before_label)}` : statusLabel(p.status)],
-            ["Lisensi", `${num(licenses.length)} terbit`, `${num(activeLicenses)} aktif`],
-            ["Klien", num(clients.length), clients.length === 0 ? "Belum ada klien tercatat" : "Tercatat memakai produk ini"],
-            isIde
-              ? ["Blueprint", `${num(blueprints.length)} blueprint`,
-                  `${num(orders.length)} pesanan · ${num(promos.length)} promo`]
-              : isMasjid
-                ? ["Situs Masjid", `${num(masjidSites.length)} situs`, "Terhubung ke Manajemen Masjid"]
-                : ["Diperbarui", fmtDate(p.updated_at), fmtDateTime(p.updated_at)],
-          ]}
+          stats={isIde
+            ? [
+                ["Blueprint", `${num(blueprintItems.length)} blueprint`,
+                  `${num(draftBlueprints)} draf`],
+                ["Di katalog jualan",
+                  num(blueprintItems.filter((x) => x.inCatalog).length),
+                  "Harga per blueprint"],
+                ["Pesanan", num(orders.length), `${num(promos.length)} promo`],
+                ["Diperbarui", fmtDate(p.updated_at), fmtDateTime(p.updated_at)],
+              ]
+            : [
+                ["Harga", s(p.price_label) || "Belum ditetapkan",
+                  s(p.price_before_label) ? `Harga coret ${s(p.price_before_label)}` : statusLabel(p.status)],
+                ["Lisensi", `${num(licenses.length)} terbit`, `${num(activeLicenses)} aktif`],
+                ["Klien", num(clients.length), clients.length === 0 ? "Belum ada klien tercatat" : "Tercatat memakai produk ini"],
+                isMasjid
+                  ? ["Situs Masjid", `${num(masjidSites.length)} situs`, "Terhubung ke Manajemen Masjid"]
+                  : ["Diperbarui", fmtDate(p.updated_at), fmtDateTime(p.updated_at)],
+              ]}
         />
         <SheetTabs
           className="cd-tabs"
@@ -2933,18 +3815,20 @@ function openProduct(ctx: Ctx, product: Row) {
     ),
     footer: (
       <>
-        <button className="btn" onClick={() => ctx.crud(productConfig(), p)}>
-          <Icon name="pencil" size={16} /> Ubah produk
+        <button className="btn" onClick={() => ctx.crud(productConfig(p), p)}>
+          <Icon name="pencil" size={16} /> {isIde ? "Ubah Ide Bisnis" : "Ubah produk"}
         </button>
-        <button className="btn ghost" onClick={() => ctx.crud(licenseConfig(p))}>
-          + Tambah lisensi
-        </button>
+        {!isIde && (
+          <button className="btn ghost" onClick={() => ctx.crud(licenseConfig(p))}>
+            + Tambah lisensi
+          </button>
+        )}
       </>
     ),
   };
   };
 
-  const isIde = s(product.name).toLowerCase().includes("ide bisnis");
+  const isIde = isIdeProduct(product);
   ctx.open({
     title: s(product.name),
     icon: "katalog", tone: "orange", wide: true, xl: isIde,
@@ -2953,154 +3837,454 @@ function openProduct(ctx: Ctx, product: Row) {
   });
 }
 
-/* ---------- Ide Bisnis: blueprint, promo, pesanan, CMS Kopi ---------- */
+/* ---------- Ide Bisnis: blueprint, promo, pesanan, editor CMS ----------
+   Daftar blueprint menggabungkan katalog jualan
+   (site_content.ide_bisnis_catalog) dan dokumen CMS
+   (ide_bisnis_cms_documents), jadi draf di luar katalog — Es Teh,
+   Seblak, Cuci Sepatu, revisi Geprek — tetap tampil dan bisa
+   diedit. Status kartu diambil dari status editor; harga tinggal
+   di konten blueprint (paket per blueprint), bukan kartu utama. */
+type BlueprintItem = {
+  slug: string;
+  name: string;
+  key: string;
+  chapterCount: number;
+  bundleApp: string;
+  packages: Record<string, Row>;
+  catalog: Row | null;
+  cms: Row | null;
+  /* Status HANYA dari baris ide_bisnis_cms_documents
+     (published=tayang, draft=draf). Tanpa baris dokumen:
+     "belum", tidak ada fallback draf dari katalog/terbitan. */
+  status: "tayang" | "draf" | "belum";
+  inCatalog: boolean;
+};
+
+const PACKAGE_ORDER = ["blueprint", "blueprint_app", "blueprint_app_template"];
+/* Paket baku bila harga blueprint belum diatur (draft / baru tayang
+   di luar katalog): editor harga tetap menyediakan tiga paket ini. */
+const DEFAULT_BLUEPRINT_PACKAGES: Record<string, Row> = {
+  blueprint: { label: "Blueprint Saja", price: null, priceBefore: null },
+  blueprint_app: { label: "Blueprint + Aplikasi", price: null, priceBefore: null },
+  blueprint_app_template: {
+    label: "Blueprint + Aplikasi + Template Siap Pakai",
+    price: null, priceBefore: null,
+  },
+};
+const packageEntries = (packages: Record<string, Row>): [string, Row][] => {
+  const keys = [
+    ...PACKAGE_ORDER.filter((k) => packages[k]),
+    ...Object.keys(packages).filter((k) => !PACKAGE_ORDER.includes(k)),
+  ];
+  return keys.map((k) => [k, packages[k] ?? {}]);
+};
+const packagePriceLabel = (pkg: Row): string =>
+  pkg.price === null || pkg.price === undefined || s(pkg.price) === ""
+    ? "Harga belum diatur"
+    : rp(pkg.price);
+const blueprintPriceSummary = (item: BlueprintItem): string => {
+  const prices = packageEntries(item.packages)
+    .map(([, pkg]) => pkg.price)
+    .filter((v) => v !== null && v !== undefined && s(v) !== "")
+    .map(n);
+  if (prices.length === 0) return "Harga paket belum diatur";
+  const lo = Math.min(...prices);
+  const hi = Math.max(...prices);
+  return lo === hi ? rp(lo) : `${rp(lo)} – ${rp(hi)}`;
+};
+
+function buildBlueprintItems(d: Bootstrap): BlueprintItem[] {
+  const catalog = arr(siteValue(d, "ide_bisnis_catalog")) as Row[];
+  const cmsDocs = rows(d, "ide_bisnis_cms_documents");
+  const bySlug = new Map<string, BlueprintItem>();
+  for (const b of catalog) {
+    const slug = s(b.slug) || s(b.key).toLowerCase();
+    if (!slug) continue;
+    bySlug.set(slug, {
+      slug,
+      name: s(b.name) || titleCase(slug),
+      key: s(b.key),
+      chapterCount: n(b.chapterCount),
+      bundleApp: s(b.bundleApp),
+      packages: (b.packages ?? {}) as Record<string, Row>,
+      catalog: b,
+      cms: null,
+      status: "belum",
+      inCatalog: true,
+    });
+  }
+  for (const doc of cmsDocs) {
+    const slug = s(doc.slug);
+    if (!slug) continue;
+    const docStatus = s(doc.status).toLowerCase();
+    const status: BlueprintItem["status"] =
+      docStatus === "published" || docStatus === "tayang" ? "tayang"
+        : docStatus === "draft" || docStatus === "draf" ? "draf" : "belum";
+    /* Harga draft tinggal di meta.pricing dokumen CMS (mis. Es Teh
+       Jumbo, Seblak Prasmanan 79/199/289; Cuci Sepatu/Helm/Tas
+       89/539/629) sampai blueprint masuk katalog jualan; editor
+       harga membacanya dari sini. Entri katalog yang paketnya ada
+       tapi harganya masih kosong tidak boleh menutupi meta.pricing:
+       harga katalog yang sudah terisi tetap menang (harga jualan),
+       yang kosong diisi dari meta.pricing per paket. Status kartu
+       tetap murni dari dokumen CMS, tidak diubah bacaan harga ini. */
+    const meta = (doc.meta ?? {}) as Row;
+    const pricing = (meta.pricing ?? {}) as Row;
+    const pricingPackages = (pricing.packages ?? {}) as Record<string, Row>;
+    const existing = bySlug.get(slug);
+    if (existing) {
+      existing.cms = doc;
+      existing.status = status;
+      if (s(doc.title)) existing.name = s(doc.title);
+      if (Object.keys(pricingPackages).length > 0) {
+        const merged: Record<string, Row> = { ...pricingPackages };
+        for (const [pkgKey, catalogPkg] of Object.entries(existing.packages)) {
+          const metaPkg = (pricingPackages[pkgKey] ?? {}) as Row;
+          const catalogPrice = (catalogPkg as Row)?.price;
+          merged[pkgKey] = {
+            ...metaPkg,
+            ...(catalogPkg as Row),
+            price: catalogPrice === null || catalogPrice === undefined
+              || s(catalogPrice) === ""
+              ? metaPkg.price ?? null
+              : catalogPrice,
+          };
+        }
+        existing.packages = merged;
+      }
+      if (!existing.bundleApp) existing.bundleApp = s(pricing.bundleApp ?? meta.bundleApp);
+    } else {
+      const counts = (meta.counts ?? {}) as Row;
+      bySlug.set(slug, {
+        slug,
+        name: s(doc.title) || titleCase(slug),
+        key: s(meta.key),
+        chapterCount: n(meta.chapterCount ?? counts.chapters ?? meta.chapters),
+        bundleApp: s(pricing.bundleApp ?? meta.bundleApp),
+        packages: pricingPackages,
+        catalog: null,
+        cms: doc,
+        status,
+        inCatalog: false,
+      });
+    }
+  }
+  const rank = (x: BlueprintItem) => x.status === "tayang" ? 0 : x.status === "draf" ? 1 : 2;
+  return [...bySlug.values()].sort((a, b) =>
+    rank(a) - rank(b) ||
+    n(a.catalog?.orderIndex ?? 99) - n(b.catalog?.orderIndex ?? 99) ||
+    a.name.localeCompare(b.name, "id"),
+  );
+}
+
+const blueprintStatusLabel = (status: BlueprintItem["status"]): string =>
+  status === "tayang" ? "Tayang" : status === "draf" ? "Draft" : "Belum ada dokumen";
+const blueprintStatusChip = (status: BlueprintItem["status"]): string =>
+  status === "tayang" ? "green" : status === "draf" ? "amber" : "grey";
+
+function openBlueprintEditor(ctx: Ctx, item: BlueprintItem) {
+  ctx.open({
+    title: "Ide Bisnis",
+    sub: `Konten blueprint — ${item.name}`,
+    icon: "laporan",
+    tone: "orange",
+    xl: true,
+    footerSlot: true,
+    body: (
+      <BlueprintCms
+        slug={item.slug}
+        title={item.name}
+        chapterCount={item.chapterCount}
+        onBack={ctx.close}
+      />
+    ),
+  });
+}
+
+function BlueprintPriceEditor({
+  item,
+  onDone,
+  onCancel,
+}: {
+  item: BlueprintItem;
+  onDone: () => void;
+  onCancel: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const entries = packageEntries(
+    Object.keys(item.packages).length > 0 ? item.packages : DEFAULT_BLUEPRINT_PACKAGES,
+  );
+  const [values, setValues] = useState<Record<string, { price: string; priceBefore: string }>>(
+    () => Object.fromEntries(entries.map(([k, pkg]) => [k, {
+      price: pkg.price === null || pkg.price === undefined ? "" : s(pkg.price),
+      priceBefore: pkg.priceBefore === null || pkg.priceBefore === undefined ? "" : s(pkg.priceBefore),
+    }])),
+  );
+  const [error, setError] = useState("");
+  const save = useMutation({
+    mutationFn: () => api.saveBlueprintPrices({
+      slug: item.slug,
+      name: item.name,
+      key: item.key,
+      chapterCount: item.chapterCount,
+      bundleApp: item.bundleApp,
+      tayang: item.status === "tayang",
+      packages: Object.fromEntries(entries.map(([k, pkg]) => [k, {
+        label: s(pkg.label) || k,
+        price: values[k]?.price.trim() ? Number(values[k]?.price) : null,
+        priceBefore: values[k]?.priceBefore.trim() ? Number(values[k]?.priceBefore) : null,
+      }])),
+    }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["control-bootstrap"] });
+      pushToast("success", `Harga paket ${item.name} tersimpan.`);
+      onDone();
+    },
+    onError: (e) => setError(e instanceof Error ? e.message : "Harga belum bisa disimpan."),
+  });
+  return (
+    <div>
+      <p className="cd-lead">
+        Harga tinggal di konten blueprint ini. Kosongkan bila paket belum dijual.
+      </p>
+      {entries.map(([k, pkg]) => (
+        <section key={k} className="cd-card" style={{ marginBottom: 12 }}>
+          <h3>{s(pkg.label) || titleCase(k)}</h3>
+          <div className="cms-field-grid">
+            <label className="cms-field">
+              <span className="cms-field-label">Harga (Rp)</span>
+              <CustomNumberInput
+                ariaLabel={`Harga ${s(pkg.label) || k}`}
+                value={values[k]?.price ?? ""}
+                onChange={(value) => setValues((v) => ({ ...v, [k]: { price: value, priceBefore: v[k]?.priceBefore ?? "" } }))}
+              />
+            </label>
+            <label className="cms-field">
+              <span className="cms-field-label">Harga coret (Rp)</span>
+              <CustomNumberInput
+                ariaLabel={`Harga coret ${s(pkg.label) || k}`}
+                value={values[k]?.priceBefore ?? ""}
+                onChange={(value) => setValues((v) => ({ ...v, [k]: { price: v[k]?.price ?? "", priceBefore: value } }))}
+              />
+            </label>
+          </div>
+        </section>
+      ))}
+      {error && <p className="cms-save-error" role="alert">{error}</p>}
+      <SheetFooter>
+        <button className="btn ghost" onClick={onCancel}>Batal</button>
+        <button className="btn" disabled={save.isPending} onClick={() => save.mutate()}>
+          {save.isPending ? "Menyimpan…" : "Simpan harga"}
+        </button>
+      </SheetFooter>
+    </div>
+  );
+}
+
+function openBlueprintDetail(ctx: Ctx, slug: string) {
+  const build = (fresh: Ctx): SheetRender => {
+    const item = buildBlueprintItems(fresh.data).find((x) => x.slug === slug);
+    if (!item) {
+      return {
+        title: "Blueprint",
+        body: <CdEmpty icon="laporan" title="Blueprint tidak ditemukan" text="Muat ulang data lalu coba lagi." />,
+      };
+    }
+    const tayang = item.status === "tayang";
+    return {
+      title: item.name,
+      sub: item.slug,
+      avatarText: initials(item.name),
+      avatarTone: "orange",
+      body: (
+        <div className="cd">
+          <DetailSummary
+            chips={(
+              <>
+                <span className={`chip ${blueprintStatusChip(item.status)}`}>
+                  {blueprintStatusLabel(item.status)}
+                </span>
+                {item.bundleApp && <span className="chip blue">Bundle {item.bundleApp}</span>}
+              </>
+            )}
+            stats={[
+              ["Status", blueprintStatusLabel(item.status),
+                tayang ? "Dibaca pembeli" : item.status === "draf" ? "Hanya di Control" : "Buat di editor"],
+              ["Jumlah bab", item.chapterCount ? `${num(item.chapterCount)} bab` : "—", undefined],
+              ["Harga paket", blueprintPriceSummary(item), undefined],
+              ["Diperbarui", fmtDate(item.cms?.updated_at ?? item.catalog?.updatedAt),
+                fmtDateTime(item.cms?.updated_at ?? item.catalog?.updatedAt)],
+            ]}
+          />
+          <div className="cd-info-grid">
+            <CdInfoCard
+              title="Blueprint"
+              rows={[
+                ["Nama blueprint", item.name],
+                ["Alamat", <span className="mono" key="slug">{item.slug}</span>],
+                ["Status", (
+                  <span className={`chip ${blueprintStatusChip(item.status)}`} key="st">
+                    {blueprintStatusLabel(item.status)}
+                  </span>
+                )],
+                ["Diperbarui", fmtDateTime(item.cms?.updated_at)],
+              ]}
+            />
+            <CdInfoCard
+              title="Katalog & harga"
+              rows={[
+                ["Katalog", item.inCatalog ? "Masuk katalog" : "Belum masuk katalog"],
+                ...packageEntries(item.packages).map(([k, pkg]) => [
+                  s(pkg.label) || titleCase(k),
+                  pkg.priceBefore !== null && pkg.priceBefore !== undefined && s(pkg.priceBefore)
+                    ? `${rp(pkg.priceBefore)} → ${packagePriceLabel(pkg)}`
+                    : packagePriceLabel(pkg),
+                ] as DetailField),
+                ...(packageEntries(item.packages).length === 0
+                  ? [["Harga paket", "Belum diatur — harga diatur per blueprint saat masuk katalog"] as DetailField]
+                  : []),
+              ]}
+            />
+          </div>
+          {!item.inCatalog && (
+            <p className="cd-note">
+              Blueprint draft ini hanya tampil di Control dan belum bisa dibeli.
+              Ia tampil di sini supaya tidak hilang dari pengelolaan.
+            </p>
+          )}
+        </div>
+      ),
+      footer: (
+        <>
+          <button className="btn" onClick={() => openBlueprintEditor(fresh, item)}>
+            <Icon name="pencil" size={16} /> Buka editor konten
+          </button>
+          <button
+            className="btn ghost"
+              onClick={() => fresh.open({
+                title: `Harga paket — ${item.name}`,
+                sub: "Harga konten blueprint",
+                icon: "wallet", tone: "amber", wide: true, footerSlot: true,
+                body: (
+                  <BlueprintPriceEditor item={item} onDone={fresh.close} onCancel={fresh.close} />
+                ),
+              })}
+            >
+              Ubah harga
+          </button>
+        </>
+      ),
+    };
+  };
+  ctx.open({
+    title: "Blueprint Ide Bisnis",
+    icon: "laporan", tone: "orange", wide: true,
+    body: null,
+    render: build,
+  });
+}
+
+/* Maks 10 per halaman (aturan daftar/tabel): semua draft CMS
+   tampil satu halaman, tidak ada yang tersembunyi di halaman 2. */
+const BLUEPRINT_PAGE_SIZE = 10;
+
+function BlueprintList({ ctx, items }: { ctx: Ctx; items: BlueprintItem[] }) {
+  const [subTab, setSubTab] = useState<"blueprint" | "draft">("blueprint");
+  const [page, setPage] = useState(1);
+  /* Tab mengikuti status dokumen: Tayang di Blueprint, Draft
+     (dan yang belum ada dokumennya) di Draft Blueprint. */
+  const tayang = items.filter((x) => x.status === "tayang");
+  const draft = items.filter((x) => x.status !== "tayang");
+  const list = subTab === "blueprint" ? tayang : draft;
+  const pageCount = Math.max(1, Math.ceil(list.length / BLUEPRINT_PAGE_SIZE));
+  const safePage = Math.min(page, pageCount);
+  const pageItems = list.slice(
+    (safePage - 1) * BLUEPRINT_PAGE_SIZE,
+    safePage * BLUEPRINT_PAGE_SIZE,
+  );
+  const switchTab = (next: "blueprint" | "draft") => {
+    setSubTab(next);
+    setPage(1);
+  };
+  return (
+    <div>
+      <div className="tabs" role="tablist" aria-label="Daftar blueprint">
+        <button className={subTab === "blueprint" ? "on" : ""} onClick={() => switchTab("blueprint")}>
+          Blueprint · {tayang.length}
+        </button>
+        <button className={subTab === "draft" ? "on" : ""} onClick={() => switchTab("draft")}>
+          Draft Blueprint · {draft.length}
+        </button>
+      </div>
+      {pageItems.length === 0
+        ? <CdEmpty icon="laporan" title="Belum ada blueprint"
+            text={subTab === "blueprint"
+              ? "Belum ada blueprint tayang. Yang draft ada di tab Draft Blueprint."
+              : "Belum ada blueprint draft."} />
+        : pageItems.map((item) => (
+            <button
+              key={item.slug}
+              type="button"
+              className="cd-item cd-item-btn"
+              aria-label={`Lihat detail blueprint ${item.name}`}
+              onClick={() => openBlueprintDetail(ctx, item.slug)}
+            >
+              <span className="qico orange"><Icon name="laporan" /></span>
+              <span className="row-main">
+                <b>{item.name}</b>
+                <span>
+                  {item.chapterCount ? `${num(item.chapterCount)} bab · ` : ""}
+                  {item.bundleApp ? `bundle ${item.bundleApp} · ` : ""}
+                  {blueprintPriceSummary(item)}
+                </span>
+              </span>
+              <span className={`chip ${blueprintStatusChip(item.status)}`}>
+                {blueprintStatusLabel(item.status)}
+              </span>
+              <span className="chev"><Icon name="chev" size={18} /></span>
+            </button>
+          ))}
+      {pageCount > 1 && (
+        <div className="pager">
+          <button className="btn ghost small" disabled={safePage <= 1}
+            onClick={() => setPage(safePage - 1)}>
+            Sebelumnya
+          </button>
+          <span>Halaman {safePage} dari {pageCount}</span>
+          <button className="btn ghost small" disabled={safePage >= pageCount}
+            onClick={() => setPage(safePage + 1)}>
+            Berikutnya
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function IdeBisnisSection({
   ctx,
-  blueprints,
-  promos,
   orders,
-  onOpenKopiCms,
   part,
 }: {
   ctx: Ctx;
-  blueprints: Row[];
-  promos: Row[];
   orders: Row[];
-  onOpenKopiCms: () => void;
-  part: "blueprint" | "promo" | "pesanan";
+  part: "blueprint" | "pesanan";
 }) {
-  const isKopi = (b: Row) =>
-    /kopi/i.test(`${s(b.name)} ${s(b.key)} ${s(b.slug)}`);
-  const hasKopi = blueprints.some(isKopi);
-
-  const kopiRow = (b: Row | null) => (
-    <button
-      type="button"
-      className="cd-item cd-item-btn cd-item-highlight"
-      onClick={onOpenKopiCms}
-      aria-label="Kelola konten Kopi Gerobakan"
-    >
-      <span className="qico orange"><Icon name="laporan" /></span>
-      <span className="row-main">
-        <b>{b ? s(b.name) : "Kopi Gerobakan"}</b>
-        <span>
-          {b
-            ? `${n(b.chapterCount)} bab · bundle ${s(b.bundleApp) || "—"} · ${arr(b.packages).length} paket · `
-            : ""}
-          Kelola bab, materi, checklist, worksheet, SOP, status Draf/Tayang, dan pratinjau pembeli
-        </span>
-      </span>
-      <span className="chip orange">Kelola konten</span>
-      {b && statusChip(s(b.status))}
-      <span className="chev"><Icon name="chev" size={18} /></span>
-    </button>
-  );
-
   if (part === "blueprint") {
+    const items = buildBlueprintItems(ctx.data);
+    const draftCount = items.filter((x) => x.status === "draf").length;
     return (
       <div>
-        <h3 className="cd-section-title">Blueprint Ide Bisnis <span>{blueprints.length}</span></h3>
+        <h3 className="cd-section-title">
+          Blueprint Ide Bisnis <span>{items.length}</span>
+          {draftCount > 0 && <span className="chip amber">{draftCount} draft</span>}
+        </h3>
         <p className="cd-lead">
-          Kelola bab, materi, checklist, worksheet, dan dokumen SOP blueprint.
-          Status Tayang menentukan versi yang dibaca pembeli.
+          Klik blueprint untuk membuka detail dan editor kontennya: nama, bab,
+          checklist, worksheet, dokumen SOP, dan pratinjau pembeli. Status
+          Draft/Tayang di editor menentukan status blueprint.
         </p>
-        {blueprints.length === 0 && !hasKopi ? (
-          <CdEmpty icon="laporan" title="Belum ada blueprint"
-            text="Blueprint Ide Bisnis yang ditambahkan akan tampil di sini." />
-        ) : (
-          blueprints.map((b, i) =>
-            isKopi(b) ? (
-              <div key={s(b.key) || i}>{kopiRow(b)}</div>
-            ) : (
-              <button key={s(b.key) || i} type="button" className="cd-item cd-item-btn"
-                aria-label={`Lihat detail blueprint ${s(b.name)}`}
-                onClick={() => openDetail(ctx, {
-                  title: s(b.name) || "Blueprint Ide Bisnis",
-                  sub: `${n(b.chapterCount)} bab · bundle ${s(b.bundleApp) || "—"}`,
-                  icon: "laporan", tone: "orange", wide: true,
-                  avatarText: initials(s(b.name) || "Blueprint"),
-                  avatarTone: "orange",
-                  chips: (
-                    <>
-                      {s(b.status) ? statusChip(s(b.status)) : <span className="chip grey">Tanpa status</span>}
-                      <span className="chip orange">{n(b.chapterCount)} bab</span>
-                      <span className="chip grey">{arr(b.packages).length} paket</span>
-                      {s(b.bundleApp) && <span className="chip blue">Bundle {s(b.bundleApp)}</span>}
-                    </>
-                  ),
-                  stats: [
-                    ["Jumlah bab", `${n(b.chapterCount)} bab`, undefined],
-                    ["Paket", `${arr(b.packages).length} paket`,
-                      arr(b.packages).length > 0
-                        ? arr(b.packages).map((pkg, j) => itemTitle(pkg, `Paket ${j + 1}`)).join(" · ")
-                        : "Belum ada paket"],
-                    ["Bundle aplikasi", s(b.bundleApp) || "—", undefined],
-                    ["Status", statusLabel(b.status), "Versi Tayang dibaca pembeli"],
-                  ],
-                  cards: [
-                    {
-                      title: "Blueprint",
-                      rows: [
-                        ["Nama blueprint", s(b.name)],
-                        ["Jumlah bab", `${n(b.chapterCount)} bab`],
-                        ["Status", s(b.status) ? statusChip(s(b.status)) : ""],
-                      ],
-                    },
-                    {
-                      title: "Paket & bundle",
-                      rows: [
-                        ["Bundle aplikasi", s(b.bundleApp)],
-                        ["Jumlah paket", `${arr(b.packages).length} paket`],
-                        ["Paket", arr(b.packages).length > 0
-                          ? arr(b.packages).map((pkg, j) => itemTitle(pkg, `Paket ${j + 1}`)).join(" · ")
-                          : ""],
-                      ],
-                    },
-                  ],
-                  fields: [],
-                  note: "Konten blueprint ini dikelola dari katalog Ide Bisnis. Status Tayang menentukan versi yang dibaca pembeli.",
-                })}>
-                <span className="qico orange"><Icon name="laporan" /></span>
-                <span className="row-main">
-                  <b>{s(b.name)}</b>
-                  <span>{n(b.chapterCount)} bab · bundle {s(b.bundleApp) || "—"} · {arr(b.packages).length} paket</span>
-                </span>
-                <span className="chip grey">Konten blueprint</span>
-                {statusChip(s(b.status))}
-                <span className="chev"><Icon name="chev" size={18} /></span>
-              </button>
-            ),
-          )
-        )}
-        {!hasKopi && kopiRow(null)}
-      </div>
-    );
-  }
-
-  if (part === "promo") {
-    return (
-      <div>
-        <div className="cd-section-head">
-          <h3 className="cd-section-title">Promo produk <span>{promos.length}</span></h3>
-          <button className="btn small" onClick={() => ctx.crud(promoConfig())}>+ Tambah promo</button>
-        </div>
-        {promos.length === 0
-          ? <CdEmpty icon="wallet" title="Belum ada promo"
-              text="Belum ada promo aktif. Harga coret mengikuti harga katalog yang berlaku."
-/>
-          : promos.map((promo, i) => (
-              <button key={s(promo.id) || i} type="button" className="cd-item cd-item-btn"
-                aria-label={`Lihat detail promo ${itemTitle(promo, `Promo ${i + 1}`)}`}
-                onClick={() => openPromoDetail(ctx, promo)}>
-                <span className="qico amber"><Icon name="wallet" /></span>
-                <span className="row-main">
-                  <b>{itemTitle(promo, `Promo ${i + 1}`)}</b>
-                  <span>{itemSummary(promo) || "Promo Ide Bisnis"}</span>
-                </span>
-                {s(promo.status) && statusChip(s(promo.status))}
-                <span className="chev"><Icon name="chev" size={18} /></span>
-              </button>
-            ))}
+        <BlueprintList ctx={ctx} items={items} />
       </div>
     );
   }
@@ -3113,22 +4297,23 @@ function IdeBisnisSection({
       </div>
       {orders.length === 0 ? (
         <CdEmpty icon="wallet" title="Belum ada pesanan"
-          text="Belum ada pesanan Ide Bisnis yang masuk."
-/>
+          text="Belum ada pesanan Ide Bisnis yang masuk." />
       ) : (
-        orders.map((o) => (
+        <Paged items={orders} label="pesanan">
+          {(pageItems) => pageItems.map((o) => (
           <button key={s(o.id)} type="button" className="cd-item cd-item-btn"
             aria-label={`Lihat detail pesanan ${s(o.buyer_name) || "pembeli"}`}
             onClick={() => openOrderDetail(ctx, o)}>
             <span className="qico green"><Icon name="wallet" /></span>
             <span className="row-main">
               <b>{s(o.buyer_name) || "Pembeli"} · {rp(o.amount)}</b>
-              <span>{displayName(o.blueprint_slug)} · Paket {displayName(o.package_key)} · {fmtDateTime(o.created_at)}{o.has_proof ? " · bukti bayar masuk" : ""}</span>
+              <span>{displayName(o.blueprint_slug)} · Paket {displayName(o.package_key)} · {fmtDateTime(o.created_at)}{verifiedSuffix(o.verified_at)}{orderHasProof(o) ? " · bukti pembayaran masuk" : " · bukti pembayaran belum ada"}</span>
             </span>
             {statusChip(s(o.status))}
             <span className="chev"><Icon name="chev" size={18} /></span>
           </button>
-        ))
+          ))}
+        </Paged>
       )}
     </div>
   );
@@ -3151,11 +4336,8 @@ const PARTNER_STATUS_OPTS = [
   { value: "suspend", label: "Suspend" },
   { value: "ditolak", label: "Ditolak" },
 ];
-const PARTNER_TIER_OPTS = [
-  { value: "bronze", label: "Bronze" },
-  { value: "silver", label: "Silver" },
-  { value: "gold", label: "Gold" },
-];
+/* Tier mitra tidak dipilih manual: dihitung dari item terverifikasi
+   sebulan kalender dan reset tiap bulan (lihat REFERRAL_SCHEME). */
 
 /* Multi kontak: satu kontak bisa punya beberapa orang (nama + WA),
    masing-masing dengan status/jabatannya. */
@@ -3317,7 +4499,6 @@ function ContactForm({
   );
   const [statusKlien, setStatusKlien] = useState(s(contact?.status_klien) || "baru");
   const [statusMitra, setStatusMitra] = useState(s(contact?.status_mitra) || "aktif");
-  const [tierMitra, setTierMitra] = useState(s(contact?.tier_mitra) || "bronze");
   const [kodeReferral, setKodeReferral] = useState("");
   const appOptions = [
     ...new Set([
@@ -3359,7 +4540,7 @@ function ContactForm({
         kinds: kinds.filter((k): k is "klien" | "mitra" => k === "klien" || k === "mitra"),
         statusKlien: kinds.includes("klien") ? statusKlien : "",
         statusMitra: kinds.includes("mitra") ? statusMitra : "",
-        tierMitra: kinds.includes("mitra") ? tierMitra : "",
+        tierMitra: "", // tier dihitung bulanan, bukan isian manual
         kodeReferral: kodeReferral.trim(),
         appType,
         statusKontak: statusKontak.trim(),
@@ -3478,8 +4659,10 @@ function ContactForm({
         {kinds.includes("mitra") && (
           <div className="crud-field">
             <span className="crud-label">Tier mitra</span>
-            <ChipSelect label="Tier mitra" value={tierMitra}
-              options={PARTNER_TIER_OPTS} onChange={setTierMitra} />
+            <span className="crud-hint">
+              Otomatis dari item terverifikasi bulan ini: Bronze 1–10 item 8%,
+              Silver 11–50 item 10%, Gold 51+ item 15%. Reset tiap bulan.
+            </span>
           </div>
         )}
         {kinds.includes("klien") && (
@@ -3684,20 +4867,22 @@ function Klien({ ctx }: { ctx: Ctx }) {
             <div><h2>Verifikasi pesanan ({pending.length})</h2>
               <div className="card-sub">Pesanan Ide Bisnis yang menunggu pembayaran atau verifikasi.</div></div>
           </div>
-          {pending.map((o) => (
+          <Paged items={pending} label="pesanan menunggu">
+            {(pageItems) => pageItems.map((o) => (
             <button key={s(o.id)} type="button" className="row-item"
               aria-label={`Lihat detail pesanan ${s(o.buyer_name) || "pembeli"}`}
               onClick={() => openOrderDetail(ctx, o, { allowReject: true })}>
               <span className="qico amber"><Icon name="wallet" /></span>
               <span className="row-main">
                 <b>{s(o.buyer_name) || "Pembeli"} · {rp(o.amount)}</b>
-                <span>{displayName(o.blueprint_slug)} · Paket {displayName(o.package_key)} · {displayName(o.payment_method)} · {fmtDateTime(o.created_at)}
-                  {o.has_proof ? " · bukti bayar sudah masuk" : " · belum ada bukti bayar"}</span>
+                <span>{displayName(o.blueprint_slug)} · Paket {displayName(o.package_key)} · {displayName(o.payment_method)} · {fmtDateTime(o.created_at)}{verifiedSuffix(o.verified_at)}
+                  {orderHasProof(o) ? " · bukti pembayaran sudah masuk" : " · belum ada bukti pembayaran"}</span>
               </span>
               {statusChip(s(o.status))}
               <span className="chev"><Icon name="chev" size={18} /></span>
             </button>
-          ))}
+            ))}
+          </Paged>
         </section>
       )}
 
@@ -3736,8 +4921,9 @@ function Klien({ ctx }: { ctx: Ctx }) {
                     ? "Kontak yang diarsipkan akan tampil di sini dan bisa dipulihkan kapan saja."
                     : "Coba ubah filter peran atau kata kunci pencarian."}
                 />
-              : filtered.map((c, i) => (
-                  <button key={s(c.identity_key) || i} className="row-item" onClick={() => openContact(ctx, c)}>
+              : <Paged key={`${filter}-${q}`} items={filtered} label="kontak">
+                  {(pageItems, offset) => pageItems.map((c, i) => (
+                  <button key={s(c.identity_key) || offset + i} className="row-item" onClick={() => openContact(ctx, c)}>
                     <span className="avatar" style={{ width: 42, height: 42 }}>{initials(s(c.nama))}</span>
                     <span className="row-main">
                       <b>{s(c.nama) || "Tanpa nama"}</b>
@@ -3745,15 +4931,15 @@ function Klien({ ctx }: { ctx: Ctx }) {
                         {arr(c.app_types).length > 0 ? ` · ${arr(c.app_types).map(s).join(", ")}` : ""}</span>
                     </span>
                     {kinds(c).includes("klien") && <span className="chip blue">Klien{s(c.status_klien) ? ` · ${statusLabel(c.status_klien)}` : ""}</span>}
-                    {kinds(c).includes("mitra") && <span className="chip orange">Mitra{s(c.tier_mitra) ? ` · ${titleCase(s(c.tier_mitra))}` : ""}{s(c.status_mitra) && s(c.status_mitra) !== "aktif" ? ` · ${statusLabel(c.status_mitra)}` : ""}</span>}
-                    {s(c.status_kontak_utama) && <span className="chip grey">{s(c.status_kontak_utama)}</span>}
+                    {kinds(c).includes("mitra") && <span className="chip orange">Mitra{s(c.status_mitra) && s(c.status_mitra) !== "aktif" ? ` · ${statusLabel(c.status_mitra)}` : ""}</span>}
                     {extraContactsOf(c).length > 0 && (
                       <span className="chip blue">+{extraContactsOf(c).length} kontak</span>
                     )}
                     {isContactArchived(c) && <span className="chip grey">Arsip</span>}
                     <span className="chev"><Icon name="chev" size={18} /></span>
                   </button>
-                ))}
+                  ))}
+                </Paged>}
           </section>
         </>
       ) : (
@@ -3813,7 +4999,7 @@ function Outreach({ ctx, page, setPage }: { ctx: Ctx; page: number; setPage: (p:
     if (kategori !== "semua" && (s(o.kategori) || "Tanpa kategori") !== kategori) return false;
     return `${s(o.nama)} ${s(o.nomor_wa)} ${s(o.alamat)}`.toLowerCase().includes(q.trim().toLowerCase());
   });
-  const pageSize = 25;
+  const pageSize = LIST_PAGE_SIZE;
   const pages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const safePage = Math.min(page, pages - 1);
   const slice = filtered.slice(safePage * pageSize, safePage * pageSize + pageSize);
@@ -3865,11 +5051,8 @@ function Outreach({ ctx, page, setPage }: { ctx: Ctx; page: number; setPage: (p:
                 </button>
               );
             })}
-        <div className="pager">
-          <button className="btn ghost" disabled={safePage === 0} onClick={() => setPage(safePage - 1)}>Sebelumnya</button>
-          <span>Halaman {safePage + 1} dari {pages}</span>
-          <button className="btn ghost" disabled={safePage >= pages - 1} onClick={() => setPage(safePage + 1)}>Berikutnya</button>
-        </div>
+        <Pager page={safePage} pages={pages} total={filtered.length}
+          label="kontak outreach" onPage={setPage} />
       </section>
     </>
   );
@@ -3880,12 +5063,16 @@ function Outreach({ ctx, page, setPage }: { ctx: Ctx; page: number; setPage: (p:
 function CdInfoCard({
   title,
   rows: infoRows,
+  className = "",
+  children,
 }: {
   title: string;
   rows: [string, ReactNode][];
+  className?: string;
+  children?: ReactNode;
 }) {
   return (
-    <section className="cd-card">
+    <section className={`cd-card ${className}`.trim()}>
       <h3>{title}</h3>
       <dl className="cd-rows">
         {infoRows.map(([label, value]) => (
@@ -3895,6 +5082,7 @@ function CdInfoCard({
           </div>
         ))}
       </dl>
+      {children}
     </section>
   );
 }
@@ -3998,60 +5186,80 @@ function OutletDetailModal({ ctx, outlet: x, contactName, licenses, devices, onC
               </div>
             </section>
 
-            <div className="cd-info-grid">
-              <CdInfoCard
-                title="Identitas usaha"
-                rows={[
-                  ["Nama usaha", s(x.nama_usaha) || blank],
-                  ["Nama pemilik", s(x.nama_pemilik) || blank],
-                  ["WhatsApp", <span className="mono" key="wa">{s(x.no_whatsapp) || blank}</span>],
-                  ["Email", s(x.email) || blank],
-                  ["Aplikasi", titleCase(s(x.app_type)) || blank],
-                ]}
-              />
-              <CdInfoCard
-                title="Alamat"
-                rows={[
-                  ["Alamat lengkap", alamat || blank],
-                  ["Desa / kelurahan", s(x.desa) || blank],
-                  ["Kecamatan", s(x.kecamatan) || blank],
-                  ["Kota / kabupaten", s(x.kabkota) || blank],
-                  ["Provinsi", s(x.provinsi) || blank],
-                ]}
-              />
-              <CdInfoCard
-                title="Lisensi & perangkat"
-                rows={[
-                  ["Status lisensi", statusLabel(x.license_status)],
-                  ["Serial lisensi", <span className="mono" key="serial">{s(x.license_serial_masked) || blank}</span>],
-                  ["Lisensi berakhir", fmtDate(x.license_expires_at)],
-                  ["Kode perangkat", <span className="mono" key="device">{s(x.device_code) || blank}</span>],
-                  ["Perangkat", [s(x.device_type), s(x.os)].filter(Boolean).join(" · ") || blank],
-                ]}
-              />
-              <CdInfoCard
-                title="Pembayaran & asal"
-                rows={[
-                  ["Dibayar", n(x.price_paid) > 0 ? rp(x.price_paid) : "Belum ada pembayaran tercatat"],
-                  ["Diskon pembelian", n(x.purchase_discount) > 0 ? rp(x.purchase_discount) : "—"],
-                  ["Kode referral", <span className="mono" key="ref">{s(x.referred_by_code) || "—"}</span>],
-                  ["Sumber", [s(x.lead_source), s(x.source)].filter(Boolean).map(titleCase).join(" · ") || blank],
-                  ["Status usaha", statusLabel(x.status)],
-                ]}
-              />
-              <CdInfoCard
-                title="Aktivitas"
-                rows={[
-                  ["Terdaftar", fmtDate(x.created_at)],
-                  ["Pertama terlihat", fmtDateTime(x.first_seen)],
-                  ["Terakhir terlihat", fmtDateTime(x.last_seen)],
-                  ["Terverifikasi", fmtDate(x.verified_at)],
-                  ["Diaktifkan", fmtDate(x.activated_at)],
-                ]}
-              />
-              {s(x.notes) && (
-                <CdInfoCard title="Catatan" rows={[["Catatan", s(x.notes)]]} />
-              )}
+            {/* Dua kolom mandiri, bukan grid baris: kartu Pembayaran yang
+                tinggi (foto bukti) tidak lagi mendorong Aktivitas ke
+                bawah meninggalkan celah kosong di kolom kiri — Aktivitas
+                naik tepat di bawah Lisensi & perangkat. Di HP urutan
+                kartu kembali seperti semula (cd-morder-*). */}
+            <div className="cd-info-columns">
+              <div className="cd-info-col">
+                <CdInfoCard
+                  className="cd-morder-1"
+                  title="Identitas usaha"
+                  rows={[
+                    ["Nama usaha", s(x.nama_usaha) || blank],
+                    ["Nama pemilik", s(x.nama_pemilik) || blank],
+                    ["WhatsApp", <span className="mono" key="wa">{s(x.no_whatsapp) || blank}</span>],
+                    ["Email", s(x.email) || blank],
+                    ["Aplikasi", titleCase(s(x.app_type)) || blank],
+                  ]}
+                />
+                <CdInfoCard
+                  className="cd-morder-3"
+                  title="Lisensi & perangkat"
+                  rows={[
+                    ["Status lisensi", statusLabel(x.license_status)],
+                    ["Serial lisensi", <span className="mono" key="serial">{s(x.license_serial_masked) || blank}</span>],
+                    ["Lisensi berakhir", fmtDate(x.license_expires_at)],
+                    ["Kode perangkat", <span className="mono" key="device">{s(x.device_code) || blank}</span>],
+                    ["Perangkat", [s(x.device_type), s(x.os)].filter(Boolean).join(" · ") || blank],
+                  ]}
+                />
+                <CdInfoCard
+                  className="cd-morder-5"
+                  title="Aktivitas"
+                  rows={[
+                    ["Terdaftar", fmtDate(x.created_at)],
+                    ["Pertama terlihat", fmtDateTime(x.first_seen)],
+                    ["Terakhir terlihat", fmtDateTime(x.last_seen)],
+                    ["Terverifikasi", fmtDate(x.verified_at)],
+                    ["Diaktifkan", fmtDate(x.activated_at)],
+                  ]}
+                />
+                {s(x.notes) && (
+                  <CdInfoCard className="cd-morder-6" title="Catatan" rows={[["Catatan", s(x.notes)]]} />
+                )}
+              </div>
+              <div className="cd-info-col">
+                <CdInfoCard
+                  className="cd-morder-2"
+                  title="Alamat"
+                  rows={[
+                    ["Alamat lengkap", alamat || blank],
+                    ["Desa / kelurahan", s(x.desa) || blank],
+                    ["Kecamatan", s(x.kecamatan) || blank],
+                    ["Kota / kabupaten", s(x.kabkota) || blank],
+                    ["Provinsi", s(x.provinsi) || blank],
+                  ]}
+                />
+                <CdInfoCard
+                  className="cd-morder-4"
+                  title="Pembayaran & asal"
+                  rows={[
+                    ["Dibayar", n(x.price_paid) > 0 ? rp(x.price_paid) : "Belum ada pembayaran tercatat"],
+                    ["Diskon pembelian", n(x.purchase_discount) > 0 ? rp(x.purchase_discount) : "—"],
+                    ["Bukti pembayaran", clientHasProof(x) ? "Foto bukti sudah masuk" : "Belum ada foto bukti"],
+                    ["Kode referral", <span className="mono" key="ref">{s(x.referred_by_code) || "—"}</span>],
+                    ["Sumber", [s(x.lead_source), s(x.source)].filter(Boolean).map(titleCase).join(" · ") || blank],
+                    ["Status usaha", statusLabel(x.status)],
+                  ]}
+                >
+                  <div className="proof-section">
+                    <h3>Foto bukti pembayaran</h3>
+                    <ClientProofField client={x} />
+                  </div>
+                </CdInfoCard>
+              </div>
             </div>
 
             <div>
@@ -4059,7 +5267,8 @@ function OutletDetailModal({ ctx, outlet: x, contactName, licenses, devices, onC
               {licenses.length === 0
                 ? <CdEmpty icon="key" title="Belum ada lisensi terkait"
                     text="Belum ada lisensi aplikasi ini yang terhubung ke akun kontak pemilik usaha." />
-                : licenses.map((l) => (
+                : <Paged items={licenses} label="lisensi">
+                    {(pageItems) => pageItems.map((l) => (
                     <button key={s(l.id)} type="button" className="cd-item cd-item-btn"
                       aria-label={`Lihat detail lisensi ${titleCase(s(l.app_type))}`}
                       onClick={() => { onClose(); openLicenseDetail(ctx, l); }}>
@@ -4075,7 +5284,8 @@ function OutletDetailModal({ ctx, outlet: x, contactName, licenses, devices, onC
                       {statusChip(s(l.status))}
                       <span className="chev"><Icon name="chev" size={18} /></span>
                     </button>
-                  ))}
+                    ))}
+                  </Paged>}
             </div>
           </div>
         </div>
@@ -4105,7 +5315,9 @@ function ContactDetail({ ctx, c, gone = false }: { ctx: Ctx; c: Row; gone?: bool
   const clientRows = rows(d, "clients").filter(
     (x) => s(x.id) === s(c.client_id) || (c.global_identity_id && s(x.global_identity_id) === s(c.global_identity_id)));
   const partner = rows(d, "referral_partners").find(
-    (x) => s(x.id) === s(c.partner_id) || (c.global_identity_id && s(x.global_identity_id) === s(c.global_identity_id)));
+    (x) => s(x.id) === s(c.partner_id) ||
+      (c.global_identity_id && s(x.global_identity_id) === s(c.global_identity_id)) ||
+      (s(c.kode_referral) && s(x.code) === s(c.kode_referral)));
   const wallet = partner
     ? rows(d, "referral_wallets").find((w) => s(w.partner_id) === s(partner.id))
     : undefined;
@@ -4126,6 +5338,48 @@ function ContactDetail({ ctx, c, gone = false }: { ctx: Ctx; c: Row; gone?: bool
            s(o.buyer_wa).replace(/\D/g, "").endsWith(s(c.wa).replace(/\D/g, "").slice(-9)));
   const redemptions = rows(d, "code_redemptions").filter(
     (r) => partner && s(r.referrer_partner_id) === s(partner.id));
+  /* Ringkasan referral bulan ini — rumus sama persis RPC
+     referral_monthly_summary yang dibaca dashboard mitra
+     (account_my_ide_referral): item terverifikasi bulan berjalan,
+     tier mitra bulanan/user biasa Bronze 8%, fee per item cap
+     Rp300rb, fee TES dipisah dan tidak bisa dicairkan. */
+  const refGid = s(partner?.global_identity_id) || s(c.global_identity_id);
+  const refIsMitra = partner?.is_mitra === true;
+  const refPeriod = (() => {
+    const now = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Jakarta" }));
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-01`;
+  })();
+  const refCode = s(partner?.code) || s(c.kode_referral);
+  const refItemsAll = rows(d, "referral_items").filter((i) =>
+    ((refGid && s(i.owner_gid) === refGid) ||
+      (refCode && s(i.referral_code) === refCode)) &&
+    s(i.status) === "terverifikasi" &&
+    !(refGid && s(i.buyer_gid) === refGid));
+  const refItems = refItemsAll.filter((i) => s(i.period_month).slice(0, 10) === refPeriod);
+  const refTier = !refIsMitra
+    ? { name: "Bronze", pct: 8 }
+    : refItems.length >= 51 ? { name: "Gold", pct: 15 }
+    : refItems.length >= 11 ? { name: "Silver", pct: 10 }
+    : { name: "Bronze", pct: 8 };
+  const refFeeOf = (i: Row) => Math.min(300000, Math.floor(n(i.item_price) * refTier.pct / 100));
+  const refFee = refItems.reduce((a, i) => a + refFeeOf(i), 0);
+  const refFeeTest = refItems.filter((i) => i.is_test === true)
+    .reduce((a, i) => a + refFeeOf(i), 0);
+  /* Fee per item mengikuti tier bulan verifikasinya sendiri
+     (period_month), bukan tier bulan berjalan. */
+  const refFeeOfItem = (i: Row) => {
+    const period = s(i.period_month).slice(0, 10);
+    const count = refItemsAll.filter((x) => s(x.period_month).slice(0, 10) === period).length;
+    const pct = !refIsMitra ? 8 : count >= 51 ? 15 : count >= 11 ? 10 : 8;
+    return Math.min(300000, Math.floor(n(i.item_price) * pct / 100));
+  };
+  const refItemsSorted = [...refItemsAll].sort((a, b) =>
+    s(b.verified_at).localeCompare(s(a.verified_at)));
+  const refPayoutDue = (() => {
+    const [y = 0, m = 0] = refPeriod.split("-").map(Number);
+    const due = new Date(y, m, refIsMitra ? 7 : 14);
+    return fmtDate(due.toISOString());
+  })();
   const kinds = arr(c.kinds).map(s);
   // Penghalang hapus permanen dari data yang sudah termuat, supaya dialog
   // konfirmasi menyebut penyebabnya di depan — kontak berriwayat keuangan
@@ -4142,10 +5396,8 @@ function ContactDetail({ ctx, c, gone = false }: { ctx: Ctx; c: Row; gone?: bool
       n(wallet.rupiah_balance) > 0 ||
       n(wallet.withdrawable) > 0)
   ) {
-    const poin = n(wallet.points_balance) + n(wallet.points_pending);
     deleteBlockers.push(
-      `saldo dompet mitra${poin > 0 ? ` ${num(poin)} poin` : ""}` +
-        (n(wallet.rupiah_balance) > 0 ? ` (${rp(wallet.rupiah_balance)})` : ""),
+      `saldo dompet mitra${n(wallet.rupiah_balance) > 0 ? ` (${rp(wallet.rupiah_balance)})` : ""}`,
     );
   }
   if (payouts.length > 0) {
@@ -4261,10 +5513,11 @@ function ContactDetail({ ctx, c, gone = false }: { ctx: Ctx; c: Row; gone?: bool
       ? ["Status klien", statusLabel(c.status_klien), arr(c.app_types).map(s).filter(Boolean).join(", ") || undefined]
       : ["Pesanan", `${orders.length} pesanan`, orders.length > 0 ? rp(orders.reduce((a, o) => a + n(o.amount), 0)) : undefined],
     kinds.includes("mitra")
-      ? ["Mitra", `${statusLabel(c.status_mitra)} · ${titleCase(s(c.tier_mitra) || "bronze")}`, s(c.kode_referral) || undefined]
+      ? ["Mitra", statusLabel(c.status_mitra), s(c.kode_referral) || undefined]
       : ["Riwayat WA", `${waMsgs.length} pesan`, undefined],
     partner
-      ? ["Bisa dicairkan", wallet ? rp(wallet.withdrawable) : "—", wallet ? `${num(n(wallet.points_balance))} poin` : "Dompet belum dibuat"]
+      ? ["Fee terkumpul", `${rp(refFee)}${refFeeTest > 0 && refFeeTest === refFee ? " TES" : ""}`,
+         `Siap dicairkan ${wallet ? rp(wallet.withdrawable) : "—"}${refFeeTest > 0 ? " · fee TES tidak bisa dicairkan" : ""}`]
       : ["Nilai klien", n(c.nilai_klien) > 0 ? rp(c.nilai_klien) : "—", `Terakhir terlihat ${fmtDateTime(c.last_seen)}`],
   ];
 
@@ -4331,14 +5584,18 @@ function ContactDetail({ ctx, c, gone = false }: { ctx: Ctx; c: Row; gone?: bool
       {memberships.length > 0 && (
         <section className="cd-card cd-card-wide">
           <h3>Peran per aplikasi</h3>
+          <Paged items={memberships} label="peran aplikasi">
+            {(pageItems) => (
           <div className="cd-chip-row">
-            {memberships.map((m) => (
+            {pageItems.map((m) => (
               <span key={s(m.id)} className="chip grey">
                 {titleCase(s(m.app_key))} · {titleCase(s(m.role))}
                 {s(m.status) && s(m.status) !== "active" ? ` · ${statusLabel(m.status)}` : ""}
               </span>
             ))}
           </div>
+            )}
+          </Paged>
         </section>
       )}
     </div>
@@ -4373,7 +5630,8 @@ function ContactDetail({ ctx, c, gone = false }: { ctx: Ctx; c: Row; gone?: bool
       {clientRows.length === 0
         ? <CdEmpty icon="katalog" title="Belum ada data usaha"
             text="Kontak ini belum punya data usaha/outlet sebagai klien." />
-        : clientRows.map((x) => (
+        : <Paged items={clientRows} label="usaha/outlet">
+            {(pageItems) => pageItems.map((x) => (
             <button key={s(x.id)} type="button" className="cd-item cd-item-btn"
               aria-label={`Lihat detail usaha ${s(x.nama_usaha) || s(x.nama_pemilik) || "outlet"}`}
               onClick={() => setOutletId(s(x.id))}>
@@ -4383,6 +5641,7 @@ function ContactDetail({ ctx, c, gone = false }: { ctx: Ctx; c: Row; gone?: bool
                 <span>{titleCase(s(x.app_type))} · {[s(x.kecamatan), s(x.kabkota), s(x.provinsi)].filter(Boolean).join(", ") || "Wilayah belum tercatat"}</span>
                 <span>
                   {n(x.price_paid) > 0 ? `Dibayar ${rp(x.price_paid)}` : "Belum ada pembayaran tercatat"}
+                  {clientHasProof(x) ? " · bukti pembayaran masuk" : " · bukti pembayaran belum ada"}
                   {n(x.purchase_discount) > 0 ? ` · diskon ${rp(x.purchase_discount)}` : ""}
                   {s(x.referred_by_code) ? ` · referral ${s(x.referred_by_code)}` : ""}
                   {` · terakhir terlihat ${fmtDateTime(x.last_seen)}`}
@@ -4391,7 +5650,8 @@ function ContactDetail({ ctx, c, gone = false }: { ctx: Ctx; c: Row; gone?: bool
               {statusChip(s(x.license_status) || s(x.status))}
               <span className="chev"><Icon name="chev" size={18} /></span>
             </button>
-          ))}
+            ))}
+          </Paged>}
     </div>
   );
 
@@ -4399,33 +5659,76 @@ function ContactDetail({ ctx, c, gone = false }: { ctx: Ctx; c: Row; gone?: bool
     <div>
       <div className="cd-stat-row">
         <div className="cd-stat">
-          <span>Saldo poin</span>
-          <b>{wallet ? `${num(n(wallet.points_balance))} poin` : "—"}</b>
-          <small>{wallet ? `Menunggu ${num(n(wallet.points_pending))} · terkumpul ${num(n(wallet.points_earned))}` : "Dompet belum dibuat"}</small>
+          <span>Fee terkumpul bulan ini</span>
+          <b>{rp(refFee)}{refFeeTest > 0 && refFeeTest === refFee ? " TES" : ""}</b>
+          <small>
+            {refTier.name} {refTier.pct}% · {refItems.length} item terverifikasi
+            {refFeeTest > 0 ? ` · termasuk TES ${rp(refFeeTest)}` : ""}
+            {` · fee sungguhan ${rp(refFee - refFeeTest)}`}
+          </small>
         </div>
         <div className="cd-stat">
-          <span>Bisa dicairkan</span>
+          <span>Siap dicairkan</span>
           <b>{wallet ? rp(wallet.withdrawable) : "—"}</b>
-          <small>{wallet ? `Saldo rupiah ${rp(wallet.rupiah_balance)}` : "—"}</small>
+          <small>
+            {!wallet ? "Dompet belum dibuat"
+              : refFeeTest > 0 && refFee - refFeeTest === 0
+                ? `Fee TES tidak bisa dicairkan · saldo fee ${rp(wallet.rupiah_balance)} · minimal Rp100.000, cair maksimal ${refPayoutDue}`
+                : `Saldo fee ${rp(wallet.rupiah_balance)} · minimal Rp100.000, cair maksimal ${refPayoutDue}`}
+          </small>
         </div>
         <div className="cd-stat">
           <span>Referral terpakai</span>
-          <b>{redemptions.length}×</b>
-          <small>{payouts.length === 0 ? "Belum ada pencairan" : `${payouts.length} pencairan tercatat`}</small>
+          <b>{refItemsAll.length}×</b>
+          <small>{refItems.length} item bulan ini · rincian + tanggal verifikasi di bawah</small>
         </div>
       </div>
       <CdInfoCard
         title="Data mitra"
         rows={[
           ["Kode referral", <span className="mono" key="kode">{s(partner.code) || s(c.kode_referral) || "—"}</span>],
-          ["Status", statusLabel(partner.status)],
-          ["Tier", titleCase(s(partner.tier) || "bronze")],
+          ["Status", `${statusLabel(partner.status)} · ${refIsMitra ? "Mitra terdaftar" : "User biasa"}`],
+          ["Tier bulan ini", `${refTier.name} ${refTier.pct}% · ${refItems.length} item terverifikasi bulan ini, reset tiap bulan`],
+          ["Jadwal cair", `Maksimal ${refPayoutDue} · minimal Rp100.000 · tunai atau beli lisensi`],
           ["Pencairan", payouts.length === 0
             ? "Belum ada pencairan"
-            : payouts.map((p) => `${rp(p.amount_rupiah)} (${statusLabel(p.status)})`).join(" · ")],
+            : payouts.slice(0, LIST_PAGE_SIZE)
+                .map((p) => `${rp(p.amount_rupiah)} (${statusLabel(p.status)}, verifikasi ${verifiedText(p.processed_at)})`).join(" · ") +
+              (payouts.length > LIST_PAGE_SIZE
+                ? ` · +${payouts.length - LIST_PAGE_SIZE} pencairan lagi`
+                : "")],
           ["Terdaftar sejak", `${fmtDate(partner.created_at)}${s(partner.registered_via) ? ` · via ${s(partner.registered_via)}` : ""}`],
         ]}
       />
+      <h3 className="cd-section-title" style={{ marginTop: 18 }}>
+        Item referral terverifikasi <span>{refItemsSorted.length}</span>
+      </h3>
+      {refItemsSorted.length === 0
+        ? <CdEmpty icon="trophy" title="Belum ada item terverifikasi"
+            text="Item dari penjualan terverifikasi akan tampil di sini beserta tanggal verifikasinya, yang menentukan bulan tier." />
+        : <Paged items={refItemsSorted} label="item referral">
+            {(pageItems) => pageItems.map((i) => (
+            <div key={s(i.id)} className="cd-item">
+              <span className="qico green"><Icon name="trophy" /></span>
+              <span className="row-main">
+                <b>{titleCase(s(i.app_type))} · {rp(i.item_price)} · fee {rp(refFeeOfItem(i))}{i.is_test === true ? " (TES)" : ""}</b>
+                <span>
+                  Tanggal verifikasi {verifiedText(i.verified_at)}
+                  {" · bulan tier "}
+                  {s(i.period_month)
+                    ? new Date(s(i.period_month)).toLocaleDateString("id-ID", {
+                        month: "long", year: "numeric", timeZone: "Asia/Jakarta",
+                      })
+                    : "—"}
+                  {s(i.item_ref) ? ` · ${s(i.item_ref)}` : ""}
+                </span>
+              </span>
+              {i.is_test === true
+                ? <span className="chip amber">TES</span>
+                : statusChip(s(i.status))}
+            </div>
+            ))}
+          </Paged>}
     </div>
   ) : (
     <CdEmpty
@@ -4443,19 +5746,21 @@ function ContactDetail({ ctx, c, gone = false }: { ctx: Ctx; c: Row; gone?: bool
       text="Belum ada pesanan Ide Bisnis dari kontak ini." />
   ) : (
     <div>
-      {orders.map((o) => (
+      <Paged items={orders} label="pesanan">
+        {(pageItems) => pageItems.map((o) => (
         <button key={s(o.id)} type="button" className="cd-item cd-item-btn"
           aria-label={`Lihat detail pesanan ${displayName(o.blueprint_slug)}`}
           onClick={() => openOrderDetail(ctx, o)}>
           <span className="qico amber"><Icon name="wallet" /></span>
           <span className="row-main">
             <b>{displayName(o.blueprint_slug)} · {rp(o.amount)}</b>
-            <span>Paket {displayName(o.package_key)} · {fmtDateTime(o.created_at)}{o.has_proof ? " · bukti bayar masuk" : ""}</span>
+            <span>Paket {displayName(o.package_key)} · {fmtDateTime(o.created_at)}{verifiedSuffix(o.verified_at)}{orderHasProof(o) ? " · bukti pembayaran masuk" : " · bukti pembayaran belum ada"}</span>
           </span>
           {statusChip(s(o.status))}
           <span className="chev"><Icon name="chev" size={18} /></span>
         </button>
-      ))}
+        ))}
+      </Paged>
     </div>
   );
 
@@ -4464,7 +5769,8 @@ function ContactDetail({ ctx, c, gone = false }: { ctx: Ctx; c: Row; gone?: bool
       text="Belum ada pesan WhatsApp yang tercatat untuk kontak ini." />
   ) : (
     <div>
-      {waMsgs.map((m) => (
+      <Paged items={waMsgs} label="pesan WhatsApp">
+        {(pageItems) => pageItems.map((m) => (
         <button key={s(m.id)} type="button" className="cd-item cd-item-btn cd-wa"
           aria-label="Lihat detail pesan WhatsApp"
           onClick={() => openWaDetail(ctx, m)}>
@@ -4475,7 +5781,8 @@ function ContactDetail({ ctx, c, gone = false }: { ctx: Ctx; c: Row; gone?: bool
           </span>
           <span className="chev"><Icon name="chev" size={18} /></span>
         </button>
-      ))}
+        ))}
+      </Paged>
     </div>
   );
 
@@ -4485,7 +5792,7 @@ function ContactDetail({ ctx, c, gone = false }: { ctx: Ctx; c: Row; gone?: bool
         <section className="cd-summary" aria-label="Ringkasan kontak">
           <div className="cd-chip-row">
             {kinds.includes("klien") && <span className="chip blue">Klien · {statusLabel(c.status_klien)}</span>}
-            {kinds.includes("mitra") && <span className="chip orange">Mitra · {statusLabel(c.status_mitra)} · {titleCase(s(c.tier_mitra) || "bronze")}</span>}
+            {kinds.includes("mitra") && <span className="chip orange">Mitra · {statusLabel(c.status_mitra)}</span>}
             {archived && <span className="chip grey">Arsip</span>}
             {identity
               ? <span className="chip green">Akun Kasol terhubung</span>
@@ -4754,7 +6061,7 @@ function Laporan({ ctx }: { ctx: Ctx }) {
         <div className="kpi" style={{ "--kpi-c": "var(--blue)" } as React.CSSProperties}>
           <span className="k-label"><span className="k-dot" />Saldo dompet mitra</span>
           <div className="k-num" style={{ fontSize: 26 }}>{rp(sum(wallets, "rupiah_balance"))}</div>
-          <span className="k-note info">{num(sum(wallets, "points_balance"))} poin di {wallets.length} dompet</span>
+          <span className="k-note info">Bisa dicairkan {rp(sum(wallets, "withdrawable"))} · {wallets.length} dompet</span>
         </div>
       </div>
 
@@ -4764,9 +6071,11 @@ function Laporan({ ctx }: { ctx: Ctx }) {
           <div className="spacer"><button className="btn small" onClick={() => ctx.crud(orderConfig())}>+ Tambah pesanan</button></div>
         </div>
         {orders.length === 0 ? <Empty title="Belum ada pesanan" text="Pesanan Ide Bisnis yang masuk akan tampil di sini." /> : (
+          <Paged items={orders} label="pesanan">
+            {(pageItems) => (
           <div className="table-wrap"><table className="data">
-            <thead><tr><th>Pembeli</th><th>Blueprint</th><th>Paket</th><th style={{ textAlign: "right" }}>Nominal</th><th>Tanggal</th><th>Status</th><th aria-label="Detail" /></tr></thead>
-            <tbody>{orders.map((o) => (
+            <thead><tr><th>Pembeli</th><th>Blueprint</th><th>Paket</th><th style={{ textAlign: "right" }}>Nominal</th><th>Tanggal pesanan</th><th>Tanggal verifikasi</th><th>Bukti pembayaran</th><th>Status</th><th aria-label="Detail" /></tr></thead>
+            <tbody>{pageItems.map((o) => (
               <tr key={s(o.id)} className="clickable-row" tabIndex={0}
                 aria-label={`Lihat detail pesanan ${s(o.buyer_name) || "pembeli"}`}
                 onClick={() => openOrderDetail(ctx, o)}
@@ -4779,39 +6088,44 @@ function Laporan({ ctx }: { ctx: Ctx }) {
                 <td><b>{s(o.buyer_name) || "—"}</b><br /><span style={{ color: "var(--muted)" }}>{s(o.buyer_wa)}</span></td>
                 <td>{displayName(o.blueprint_slug)}</td><td>{displayName(o.package_key)}</td>
                 <td style={{ textAlign: "right", fontWeight: 800 }}>{rp(o.amount)}</td>
-                <td>{fmtDate(o.created_at)}</td><td>{statusChip(s(o.status))}</td>
+                <td>{fmtDate(o.created_at)}</td><td>{verifiedText(o.verified_at)}</td><td>{orderProofChip(o)}</td><td>{statusChip(s(o.status))}</td>
                 <td><span className="chev"><Icon name="chev" size={18} /></span></td>
               </tr>))}
             </tbody></table></div>
+            )}
+          </Paged>
         )}
       </section>
 
       <div className="grid-2">
         <section className="card">
           <div className="card-head">
-            <div><h2>Pencairan mitra ({payouts.length})</h2><div className="card-sub">Permintaan pencairan saldo dan poin mitra.</div></div>
+            <div><h2>Pencairan mitra ({payouts.length})</h2><div className="card-sub">Permintaan pencairan saldo fee mitra, tunai atau beli lisensi. Mitra maks tanggal 7, user biasa maks tanggal 14 bulan berikutnya.</div></div>
             <div className="spacer"><button className="btn small" onClick={() => ctx.crud(payoutConfig())}>+ Tambah</button></div>
           </div>
           {payouts.length === 0 ? <Empty title="Belum ada pencairan" text="Permintaan pencairan mitra akan tampil di sini." /> :
-            payouts.map((p) => (
+            <Paged items={payouts} label="pencairan">
+              {(pageItems) => pageItems.map((p) => (
               <button key={s(p.id)} type="button" className="row-item"
                 aria-label={`Lihat detail pencairan ${rp(p.amount_rupiah)}`}
                 onClick={() => openPayoutDetail(ctx, p)}>
                 <span className="qico amber"><Icon name="wallet" /></span>
                 <span className="row-main"><b>{rp(p.amount_rupiah)}</b>
-                  <span>{s(p.bank_name)} · {num(n(p.points_used))} poin · {fmtDate(p.created_at)}</span></span>
+                  <span>{s(p.bank_name) || (s(p.payout_type) === "beli_lisensi" ? "Beli lisensi" : titleCase(s(p.payout_type)))} · {fmtDate(p.created_at)}{verifiedSuffix(p.processed_at)}</span></span>
                 {statusChip(s(p.status))}
                 <span className="chev"><Icon name="chev" size={18} /></span>
               </button>
-            ))}
+              ))}
+            </Paged>}
         </section>
         <section className="card">
           <div className="card-head">
             <div><h2>Kode diskon & referral</h2><div className="card-sub">{codes.length} kode · {redemptions.length}× terpakai · diskon terpakai {rp(sum(redemptions, "discount_value"))}</div></div>
-            <div className="spacer"><button className="btn small" onClick={() => ctx.crud(codeConfig())}>+ Tambah kode</button></div>
+            <div className="spacer"><button className="btn small" onClick={() => ctx.crud(universalCodeConfig())}>+ Tambah kode</button></div>
           </div>
           {codes.length === 0 ? <Empty title="Belum ada kode" text="Kode diskon dan referral yang dibuat akan tampil di sini." /> :
-            codes.slice(0, 12).map((c) => (
+            <Paged items={codes} label="kode">
+              {(pageItems) => pageItems.map((c) => (
               <button key={s(c.id)} type="button" className="row-item"
                 aria-label={`Lihat detail kode ${s(c.code_masked)}`}
                 onClick={() => openCodeDetail(ctx, c)}>
@@ -4823,8 +6137,8 @@ function Laporan({ ctx }: { ctx: Ctx }) {
                 {statusChip(s(c.status))}
                 <span className="chev"><Icon name="chev" size={18} /></span>
               </button>
-            ))}
-          {codes.length > 12 && <p style={{ color: "var(--muted)", fontSize: 12.5 }}>Menampilkan 12 dari {codes.length} kode.</p>}
+              ))}
+            </Paged>}
         </section>
       </div>
     </>
@@ -4911,7 +6225,8 @@ function AgentAI({ ctx }: { ctx: Ctx }) {
       <section className="card">
         {tab === "draft" && (outputs.length === 0
           ? <Empty title="Belum ada draft" text="Hasil kerja Agent AI yang menunggu tinjauan akan tampil di sini." />
-          : outputs.map((o) => (
+          : <Paged items={outputs} label="draft">
+              {(pageItems) => pageItems.map((o) => (
               <button key={s(o.id)} className="row-item" onClick={() => openAgentDraftDetail(ctx, o)}>
                 <span className="qico blue"><Icon name="agent" /></span>
                 <span className="row-main"><b>{s(o.judul) || "Tanpa judul"}</b>
@@ -4919,10 +6234,12 @@ function AgentAI({ ctx }: { ctx: Ctx }) {
                 {statusChip(s(o.status))}
                 <span className="chev"><Icon name="chev" size={18} /></span>
               </button>
-            )))}
+              ))}
+            </Paged>)}
         {tab === "tugas" && (tasks.length === 0
           ? <Empty title="Belum ada tugas" text="Tugas Agent AI yang dijadwalkan dan dijalankan akan tampil di sini." />
-          : tasks.map((t) => (
+          : <Paged items={tasks} label="tugas">
+              {(pageItems) => pageItems.map((t) => (
               <button key={s(t.id)} type="button" className="row-item"
                 aria-label={`Lihat detail tugas ${s(t.agent)} ${s(t.tipe)}`}
                 onClick={() => openAgentTaskDetail(ctx, t)}>
@@ -4933,10 +6250,12 @@ function AgentAI({ ctx }: { ctx: Ctx }) {
                 {statusChip(s(t.status))}
                 <span className="chev"><Icon name="chev" size={18} /></span>
               </button>
-            )))}
+              ))}
+            </Paged>)}
         {tab === "materi" && (materials.length === 0
           ? <Empty title="Bank materi masih kosong" text="Materi konten yang disiapkan untuk Agent AI akan tampil di sini." />
-          : materials.slice(0, 40).map((m) => (
+          : <Paged items={materials} label="materi">
+              {(pageItems) => pageItems.map((m) => (
               <button key={s(m.id)} type="button" className="row-item"
                 aria-label={`Lihat detail materi ${s(m.judul) || "tanpa judul"}`}
                 onClick={() => openMaterialDetail(ctx, m)}>
@@ -4946,9 +6265,8 @@ function AgentAI({ ctx }: { ctx: Ctx }) {
                 {m.dipakai === true ? <span className="chip green">Dipakai</span> : <span className="chip grey">Belum dipakai</span>}
                 <span className="chev"><Icon name="chev" size={18} /></span>
               </button>
-            )))}
-        {tab === "materi" && materials.length > 40 &&
-          <p style={{ color: "var(--muted)", fontSize: 12.5 }}>Menampilkan 40 dari {materials.length} materi.</p>}
+              ))}
+            </Paged>)}
       </section>
 
       <section className="card">
@@ -5022,7 +6340,8 @@ function Pegawai({ ctx }: { ctx: Ctx }) {
         </div>
         {employees.length === 0
           ? <Empty title="Belum ada pegawai tercatat" text="Tambahkan anggota tim pertama untuk mulai mengelola peran dan akses Control." />
-          : employees.map((employee) => (
+          : <Paged items={employees} label="pegawai">
+              {(pageItems) => pageItems.map((employee) => (
               <button key={s(employee.id)} type="button" className="row-item"
                 aria-label={`Lihat detail pegawai ${s(employee.nama)}`}
                 onClick={() => openEmployeeDetail(ctx, employee)}>
@@ -5035,7 +6354,8 @@ function Pegawai({ ctx }: { ctx: Ctx }) {
                 {statusChip(s(employee.status) || "aktif")}
                 <span className="chev"><Icon name="chev" size={18} /></span>
               </button>
-            ))}
+              ))}
+            </Paged>}
       </section>
 
       <div className="grid-2">
@@ -5046,7 +6366,8 @@ function Pegawai({ ctx }: { ctx: Ctx }) {
           </div>
           {jobs.length === 0
             ? <Empty title="Belum ada lowongan" text="Lowongan pekerjaan yang dibuka akan tampil di sini." />
-            : jobs.map((job) => (
+            : <Paged items={jobs} label="lowongan">
+                {(pageItems) => pageItems.map((job) => (
                 <button key={s(job.id)} type="button" className="row-item"
                   aria-label={`Lihat detail lowongan ${s(job.judul)}`}
                   onClick={() => openJobDetail(ctx, job)}>
@@ -5058,7 +6379,8 @@ function Pegawai({ ctx }: { ctx: Ctx }) {
                   {statusChip(s(job.status))}
                   <span className="chev"><Icon name="chev" size={18} /></span>
                 </button>
-              ))}
+                ))}
+              </Paged>}
         </section>
 
         <section className="card">
@@ -5068,7 +6390,8 @@ function Pegawai({ ctx }: { ctx: Ctx }) {
           </div>
           {candidates.length === 0
             ? <Empty title="Belum ada kandidat" text="Kandidat yang melamar akan tampil di sini untuk ditindaklanjuti." />
-            : candidates.map((candidate) => (
+            : <Paged items={candidates} label="kandidat">
+                {(pageItems) => pageItems.map((candidate) => (
                 <button key={s(candidate.id)} type="button" className="row-item"
                   aria-label={`Lihat detail kandidat ${s(candidate.nama)}`}
                   onClick={() => openCandidateDetail(ctx, candidate)}>
@@ -5080,7 +6403,8 @@ function Pegawai({ ctx }: { ctx: Ctx }) {
                   {statusChip(s(candidate.status))}
                   <span className="chev"><Icon name="chev" size={18} /></span>
                 </button>
-              ))}
+                ))}
+              </Paged>}
         </section>
       </div>
     </>
@@ -5107,7 +6431,8 @@ function Kontak({ ctx }: { ctx: Ctx }) {
         </div>
         {inbox.length === 0
           ? <Empty title="Kotak masuk masih kosong" text="Pesan yang masuk akan tampil di sini untuk ditindaklanjuti." />
-          : inbox.map((message) => (
+          : <Paged items={inbox} label="pesan masuk">
+              {(pageItems) => pageItems.map((message) => (
               <button key={s(message.id)} type="button" className="row-item"
                 aria-label={`Lihat detail pesan ${s(message.subjek) || "masuk"}`}
                 onClick={() => openInboxDetail(ctx, message)}>
@@ -5120,7 +6445,8 @@ function Kontak({ ctx }: { ctx: Ctx }) {
                 {statusChip(s(message.status) || "baru")}
                 <span className="chev"><Icon name="chev" size={18} /></span>
               </button>
-            ))}
+              ))}
+            </Paged>}
       </section>
       <section className="card">
         <div className="card-head"><div><h2>Riwayat WhatsApp</h2>
@@ -5129,10 +6455,12 @@ function Kontak({ ctx }: { ctx: Ctx }) {
         </div>
         {crmWa.length + outreachWa.length === 0
           ? <Empty title="Belum ada riwayat WhatsApp" text="Pesan WhatsApp yang dikirim dari Control akan tercatat di sini." />
-          : [...crmWa, ...outreachWa]
-              .sort((a, b) => s(b.created_at).localeCompare(s(a.created_at)))
-              .slice(0, 15)
-              .map((m) => (
+          : <Paged
+              items={[...crmWa, ...outreachWa]
+                .sort((a, b) => s(b.created_at).localeCompare(s(a.created_at)))}
+              label="pesan WhatsApp"
+            >
+              {(pageItems) => pageItems.map((m) => (
                 <button key={s(m.id)} type="button" className="row-item"
                   aria-label="Lihat detail pesan WhatsApp"
                   onClick={() => openWaDetail(ctx, m)}>
@@ -5142,6 +6470,7 @@ function Kontak({ ctx }: { ctx: Ctx }) {
                   <span className="chev"><Icon name="chev" size={18} /></span>
                 </button>
               ))}
+            </Paged>}
       </section>
     </>
   );
@@ -5184,7 +6513,9 @@ function openContentSectionDetail(ctx: Ctx, row: Row) {
 
 function Konten({ ctx }: { ctx: Ctx }) {
   const d = ctx.data;
-  const content = rows(d, "site_content");
+  // Konten Web khusus konten perusahaan; dokumen legal dikelola dari
+  // editor Pengaturan → Legal, bukan dicampur di sini.
+  const content = rows(d, "site_content").filter((r) => s(r.key) !== "legal_documents");
   const label = (key: string) => CONTENT_LABELS[key] ?? titleCase(key);
   return (
     <section className="card">
@@ -5198,14 +6529,16 @@ function Konten({ ctx }: { ctx: Ctx }) {
         </div>
       </div>
       {content.length === 0 ? <Empty title="Belum ada konten web" text="Konten halaman publik yang ditambahkan akan tampil di sini." /> :
-        content.map((row) => (
+        <Paged items={content} label="bagian konten">
+          {(pageItems) => pageItems.map((row) => (
           <button key={s(row.key)} className="row-item" onClick={() => openContentSectionDetail(ctx, row)}>
             <span className="qico green"><Icon name="konten" /></span>
             <span className="row-main"><b>{label(s(row.key))}</b>
               <span>{readableValue(row.value)} · diperbarui {fmtDate(row.updated_at)}</span></span>
             <span className="chev"><Icon name="chev" size={18} /></span>
           </button>
-        ))}
+          ))}
+        </Paged>}
     </section>
   );
 }
@@ -5305,9 +6638,17 @@ function openProviderDetail(ctx: Ctx, index: number) {
   });
 }
 
+/* Dokumen legal hasil editor (site_content.legal_documents), bila ada. */
+function legalDocsFromData(d: Bootstrap | undefined): { docs: Record<string, string> | null; updatedAt: string | null } {
+  const row = rows(d, "site_content").find((r) => s(r.key) === "legal_documents");
+  const value = (row?.value ?? null) as Row | null;
+  const docs = (value?.docs ?? null) as Record<string, string> | null;
+  return { docs, updatedAt: value ? s(value.updated_at) || null : null };
+}
+
 /* ---------- Pengaturan + Otak AI Global ---------- */
 function Pengaturan({ ctx }: { ctx: Ctx }) {
-  const [tab, setTab] = useState<"usaha" | "ai" | "referral">("usaha");
+  const [tab, setTab] = useState<"usaha" | "ai" | "referral" | "legal">("usaha");
   const d = ctx.data;
   const biz = (settingValue(d, "biz_info") ?? {}) as Row;
   const bank = (settingValue(d, "bank_info") ?? {}) as Row;
@@ -5327,7 +6668,8 @@ function Pengaturan({ ctx }: { ctx: Ctx }) {
       <div className="tabs" role="tablist" aria-label="Tab pengaturan">
         <button className={tab === "usaha" ? "on" : ""} onClick={() => setTab("usaha")}>Profil usaha & pembayaran</button>
         <button className={tab === "ai" ? "on" : ""} onClick={() => setTab("ai")}>Otak AI Global · {providers.length} layanan AI</button>
-        <button className={tab === "referral" ? "on" : ""} onClick={() => setTab("referral")}>Referral & poin</button>
+        <button className={tab === "referral" ? "on" : ""} onClick={() => setTab("referral")}>Referral & fee</button>
+        <button className={tab === "legal" ? "on" : ""} onClick={() => setTab("legal")}>Legal</button>
       </div>
 
       {tab === "usaha" && (
@@ -5462,7 +6804,8 @@ function Pengaturan({ ctx }: { ctx: Ctx }) {
             </div>
             {Object.keys(links).length === 0
               ? <p style={{ color: "var(--muted)" }}>Belum ada tautan aplikasi.</p>
-              : Object.entries(links).map(([app, url]) => (
+              : <Paged items={Object.entries(links)} label="tautan aplikasi">
+                  {(pageItems) => pageItems.map(([app, url]) => (
                   <button key={app} type="button" className="row-item"
                     aria-label={`Lihat detail tautan ${titleCase(app)}`}
                     onClick={() => openDetail(ctx, {
@@ -5479,7 +6822,8 @@ function Pengaturan({ ctx }: { ctx: Ctx }) {
                     <span className="row-main"><b>{titleCase(app)}</b><span>{s(url)}</span></span>
                     <span className="chev"><Icon name="chev" size={18} /></span>
                   </button>
-                ))}
+                  ))}
+                </Paged>}
           </section>
         </div>
       )}
@@ -5499,11 +6843,12 @@ function Pengaturan({ ctx }: { ctx: Ctx }) {
           </div>
           {providers.length === 0
             ? <section className="card"><Empty title="Otak AI Global belum aktif" text="Sambungkan layanan AI dan isi API key-nya agar Agent AI bisa membuat draft dan menjalankan tugas." /></section>
-            : providers.map((p, i) => (
-                <section className="card clickable-card" key={s(p.id) || i}
+            : <Paged items={providers} label="layanan AI">
+                {(pageItems, offset) => pageItems.map((p, i) => (
+                <section className="card clickable-card" key={s(p.id) || offset + i}
                   role="button" tabIndex={0}
-                  aria-label={`Lihat detail layanan AI ${s(p.nama) || `Layanan AI ${i + 1}`}`}
-                  onClick={() => openProviderDetail(ctx, i)}
+                  aria-label={`Lihat detail layanan AI ${s(p.nama) || `Layanan AI ${offset + i + 1}`}`}
+                  onClick={() => openProviderDetail(ctx, offset + i)}
                   onKeyDown={(e) => {
                     if (e.key === "Enter" || e.key === " ") {
                       e.preventDefault();
@@ -5512,7 +6857,7 @@ function Pengaturan({ ctx }: { ctx: Ctx }) {
                   }}>
                   <div className="card-head">
                     <span className="qico blue"><Icon name="agent" /></span>
-                    <div><h2>{s(p.nama) || `Layanan AI ${i + 1}`}</h2>
+                    <div><h2>{s(p.nama) || `Layanan AI ${offset + i + 1}`}</h2>
                       <div className="card-sub mono">{s(p.baseUrl) || "Alamat bawaan layanan AI"}</div></div>
                     <div className="spacer" style={{ display: "flex", alignItems: "center", gap: 8 }}>
                       {p.aktif === true ? <span className="chip green">Aktif</span> : <span className="chip grey">Nonaktif</span>}
@@ -5523,10 +6868,11 @@ function Pengaturan({ ctx }: { ctx: Ctx }) {
                     <dt>API key</dt><dd className="mono">{p.apiKeyConfigured === true ? s(p.apiKeyMasked) : "Belum diisi"}</dd>
                     <dt>Model</dt><dd className="mono">{arr(p.models).map(s).join(", ") || "—"}</dd>
                     <dt>Model cadangan</dt><dd className="mono">{s(p.fallbackModel) || "—"}</dd>
-                    <dt>Prioritas</dt><dd>#{i + 1}{i === 0 ? " (utama)" : " (cadangan)"}</dd>
+                    <dt>Prioritas</dt><dd>#{offset + i + 1}{offset + i === 0 ? " (utama)" : " (cadangan)"}</dd>
                   </dl>
                 </section>
-              ))}
+                ))}
+              </Paged>}
           <section className="card">
             <div className="card-head"><div><h2>Pemakaian Agent AI</h2><div className="card-sub">Aktivitas tugas, draft, dan penggunaan layanan AI.</div></div></div>
             <dl className="kv">
@@ -5542,24 +6888,70 @@ function Pengaturan({ ctx }: { ctx: Ctx }) {
       {tab === "referral" && (
         <section className="card">
           <div className="card-head">
-            <div><h2>Referral & poin</h2><div className="card-sub">Aturan poin, komisi, dan pencairan mitra.</div></div>
+            <div><h2>Referral &amp; fee</h2><div className="card-sub">Tier bulanan per item terverifikasi, fee rupiah, dan pencairan. Berlaku untuk semua produk dan jasa Kasir Solo.</div></div>
             <div className="spacer">
               <button
                 className="btn small"
                 onClick={() => ctx.crud(
                   settingConfig(
                     "referral_config",
-                    "Referral & Poin",
+                    "Referral & Fee",
                     "wallet",
                     "orange",
-                    [{ key: "value", label: "Aturan referral dan poin", type: "textarea", format: "json", rows: 12, hint: "Atur nilai poin, komisi, dan batas pencairan mitra." }],
-                    { value: JSON.stringify(referral, null, 2) },
+                    [
+                      { key: "bronze_max_items", label: "Bronze maks. item/bulan", type: "number", required: true },
+                      { key: "bronze_pct", label: "Fee Bronze (%)", type: "number", required: true },
+                      { key: "silver_max_items", label: "Silver maks. item/bulan", type: "number", required: true },
+                      { key: "silver_pct", label: "Fee Silver (%)", type: "number", required: true },
+                      { key: "gold_pct", label: "Fee Gold (%)", type: "number", required: true, hint: "Gold untuk item di atas batas Silver. Persen tier final berlaku ke semua item bulan itu; tier reset tiap bulan." },
+                      { key: "user_biasa_pct", label: "Fee user biasa (%)", type: "number", required: true, hint: "User biasa tetap Bronze." },
+                      { key: "fee_cap_per_item", label: "Cap fee per item (Rp)", type: "number", required: true },
+                      { key: "payout_min", label: "Minimal pencairan (Rp)", type: "number", required: true },
+                      { key: "payout_due_day_mitra", label: "Mitra cair maks. tanggal", type: "number", required: true, hint: "Bulan berikutnya. Saldo bisa dicairkan tunai atau dipakai membeli lisensi." },
+                      { key: "payout_due_day_user_biasa", label: "User biasa cair maks. tanggal", type: "number", required: true, hint: "Bulan berikutnya." },
+                      { key: "diskon_pemakai_kode_pct", label: "Diskon pemakai kode (%)", type: "number", required: true, hint: "Pembelian pertama pemakai kode. Beli kode sendiri tidak menghasilkan fee." },
+                    ],
+                    referralSchemeFrom(referral),
                     (values) => {
-                      try {
-                        return JSON.parse(s(values.value) || "{}") as unknown;
-                      } catch {
-                        throw new Error("Aturan referral dan poin belum valid.");
+                      const num = (k: string) => {
+                        const v = Number(values[k]);
+                        if (!Number.isFinite(v) || v < 0) throw new Error("Aturan referral harus berupa angka nol atau lebih.");
+                        return v;
+                      };
+                      const pct = (k: string) => {
+                        const v = num(k);
+                        if (v > 100) throw new Error("Persen referral tidak boleh lebih dari 100%.");
+                        return v;
+                      };
+                      const day = (k: string) => {
+                        const v = num(k);
+                        if (!Number.isInteger(v) || v < 1 || v > 28) throw new Error("Tanggal pencairan harus bilangan bulat 1–28.");
+                        return v;
+                      };
+                      const bronzeMax = num("bronze_max_items");
+                      const silverMax = num("silver_max_items");
+                      if (!Number.isInteger(bronzeMax) || !Number.isInteger(silverMax) || bronzeMax < 1 || silverMax <= bronzeMax) {
+                        throw new Error("Batas item harus bilangan bulat dan Silver lebih besar dari Bronze.");
                       }
+                      // Hanya kunci skema baru yang ditulis; seluruh
+                      // field lama (poin, diskon tetap, siklus cair,
+                      // masa refund, cap per pesanan) tidak dibawa.
+                      return {
+                        basis: "item_bulanan",
+                        bronze_max_items: bronzeMax, bronze_pct: pct("bronze_pct"),
+                        silver_max_items: silverMax, silver_pct: pct("silver_pct"),
+                        gold_pct: pct("gold_pct"), user_biasa_pct: pct("user_biasa_pct"),
+                        fee_cap_per_item: num("fee_cap_per_item"),
+                        payout_min: num("payout_min"),
+                        payout_due_day_mitra: day("payout_due_day_mitra"),
+                        payout_due_day_user_biasa: day("payout_due_day_user_biasa"),
+                        diskon_pemakai_kode_pct: pct("diskon_pemakai_kode_pct"),
+                        tiers: [
+                          { max_items: bronzeMax, pct: pct("bronze_pct") },
+                          { max_items: silverMax, pct: pct("silver_pct") },
+                          { max_items: null, pct: pct("gold_pct") },
+                        ],
+                      };
                     },
                   ),
                   settingRow("referral_config"),
@@ -5569,15 +6961,47 @@ function Pengaturan({ ctx }: { ctx: Ctx }) {
               </button>
             </div>
           </div>
-          {Object.keys(referral).length === 0
-            ? <Empty title="Aturan referral belum ditetapkan" text="Aturan referral dan poin akan tampil di sini setelah ditetapkan." />
-            : <dl className="kv">
-                {Object.entries(referral).map(([k, v]) => (
-                  <div key={k} style={{ display: "contents" }}>
-                    <dt>{titleCase(k)}</dt><dd>{s(v)}</dd>
-                  </div>
-                ))}
-              </dl>}
+          <dl className="kv">
+            {referralSchemeRows(referral).map(([k, v]) => (
+              <div key={k} style={{ display: "contents" }}>
+                <dt>{k}</dt><dd>{v}</dd>
+              </div>
+            ))}
+            <div style={{ display: "contents" }}>
+              <dt>Status aturan</dt>
+              <dd>{referral.basis === "item_bulanan"
+                ? "Tersimpan di pengaturan referral."
+                : "Skema baru belum tersimpan di pengaturan; simpan lewat Ubah aturan. Perhitungan fee server beralih sesudah migrasi bulanan diterapkan."}</dd>
+            </div>
+          </dl>
+        </section>
+      )}
+
+      {tab === "legal" && (
+        <section className="card">
+          <div className="card-head">
+            <div>
+              <h2>Editor dokumen legal</h2>
+              <div className="card-sub">
+                Syarat &amp; Ketentuan, Kebijakan Privasi, Kebijakan Refund, dan
+                klausul khusus per aplikasi. Berlaku mulai 13 Desember 2026.
+              </div>
+            </div>
+          </div>
+          <LegalEditor
+            initialDocs={legalDocsFromData(d).docs}
+            updatedAt={legalDocsFromData(d).updatedAt ? fmtDateTime(legalDocsFromData(d).updatedAt) : null}
+            onSave={async (docs) => {
+              try {
+                await api.saveLegalDocuments({ docs });
+                pushToast("success", "Dokumen legal tersimpan dan tayang di halaman legal.");
+                ctx.refresh();
+              } catch (e) {
+                pushToast("error", userErrorMessage(e, "Dokumen legal belum tersimpan. Periksa koneksi lalu coba lagi."));
+                throw e;
+              }
+            }}
+          />
         </section>
       )}
     </>
@@ -5609,15 +7033,19 @@ function Sinkronisasi({ ctx, onPanel }: { ctx: Ctx; onPanel: () => void }) {
       </section>
       <section className="card">
         <div className="card-head"><div><h2>Rincian data</h2><div className="card-sub">Jumlah data pada pembaruan terakhir.</div></div></div>
+        <Paged items={d.tables} label="bagian data">
+          {(pageItems) => (
         <div className="table-wrap"><table className="data">
           <thead><tr><th>Bagian</th><th style={{ textAlign: "right" }}>Data</th><th>Status</th></tr></thead>
-          <tbody>{d.tables.map((t) => (
+          <tbody>{pageItems.map((t) => (
             <tr key={t.name}>
               <td><b>{t.label}</b></td>
               <td style={{ textAlign: "right", fontWeight: 800 }}>{num(t.count)}</td>
               <td>{t.ok ? <span className="chip green">Terbaru</span> : <span className="chip red">Belum termuat</span>}</td>
             </tr>))}
           </tbody></table></div>
+          )}
+        </Paged>
       </section>
     </>
   );
@@ -5631,14 +7059,16 @@ function Bantuan({ ctx }: { ctx: Ctx }) {
         <h2>Panduan Control</h2>
         <div className="card-sub">Pilih menu untuk membuka area kerja dan melihat data yang perlu ditindaklanjuti.</div>
       </div></div>
-      {MENUS.filter((m) => m.id !== "bantuan").map((m) => (
+      <Paged items={MENUS.filter((m) => m.id !== "bantuan")} label="menu panduan">
+        {(pageItems) => pageItems.map((m) => (
         <button key={m.id} className="row-item" onClick={() => ctx.go(m.id)}>
           <span className="qico blue"><Icon name={m.id} /></span>
           <span className="row-main"><b>{m.title}</b><span>{m.desc}</span></span>
           {ctx.badge(m.id) > 0 && <span className="chip red">{ctx.badge(m.id)}</span>}
           <span className="chev"><Icon name="chev" size={18} /></span>
         </button>
-      ))}
+        ))}
+      </Paged>
     </section>
   );
 }
@@ -5666,7 +7096,7 @@ function SearchResults({ ctx, query }: { ctx: Ctx; query: string }) {
       {products.map((p) => (
         <button key={s(p.id)} className="row-item" onClick={() => openProduct(ctx, p)}>
           <span className="qico orange"><Icon name="katalog" /></span>
-          <span className="row-main"><b>{s(p.name)}</b><span>Produk · {s(p.price_label) || "Harga belum ditetapkan"}</span></span>
+          <span className="row-main"><b>{s(p.name)}</b><span>Produk · {isIdeProduct(p) ? "Harga per blueprint" : s(p.price_label) || "Harga belum ditetapkan"}</span></span>
           {statusChip(s(p.status))}
         </button>
       ))}
@@ -5692,7 +7122,7 @@ function SearchResults({ ctx, query }: { ctx: Ctx; query: string }) {
           aria-label={`Lihat detail pesanan ${s(o.buyer_name)}`}
           onClick={() => openOrderDetail(ctx, o)}>
           <span className="qico green"><Icon name="wallet" /></span>
-          <span className="row-main"><b>{s(o.buyer_name)} · {rp(o.amount)}</b><span>Pesanan {displayName(o.blueprint_slug)}</span></span>
+          <span className="row-main"><b>{s(o.buyer_name)} · {rp(o.amount)}</b><span>Pesanan {displayName(o.blueprint_slug)}{orderHasProof(o) ? " · bukti pembayaran masuk" : " · bukti pembayaran belum ada"}</span></span>
           {statusChip(s(o.status))}
         </button>
       ))}

@@ -15,6 +15,8 @@ Sebelum memeriksa atau mengubah aplikasi klien, baca `CONTEXT.md`. File tersebut
 
 - Jangan menjalankan `git add`, commit, atau push tanpa perintah eksplisit pemilik.
 - LIVE memerlukan perintah eksplisit tersendiri untuk setiap rilis. Perubahan kode, persetujuan perbaikan, atau rilis BETA bukan izin untuk rilis LIVE.
+- Kerja lokal dulu dan batch; "lokal" = preview yang terlihat pemilik. Push tidak memicu deploy (2026-12-13): `git.deploymentEnabled: false` di `vercel.json` semua root folder, deploy hanya via hook `manual-main` per proyek atas perintah pemilik. Jangan disconnect Git, jangan `github.enabled: false`, Ignored Build Step Automatic.
+- Pekerjaan proyek dari sesi utama wajib dikabarkan konteksnya ke sesi proyek terkait agar sesi itu tidak ngelantur (2026-12-13).
 - Sebelum perubahan yang berdampak luas, jelaskan bukti, rencana, risiko, dan tunggu keputusan pemilik.
 - Sebelum rilis, ikuti `DEPLOYMENT.md` dan aturan rilis dalam `CONTEXT.md`; periksa perubahan, pola rahasia, drift mirror, versi/cache, serta vendor yang wajib ikut dikirim.
 

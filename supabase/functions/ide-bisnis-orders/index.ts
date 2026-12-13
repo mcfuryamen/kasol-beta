@@ -6,6 +6,7 @@
 //   POST /functions/v1/ide-bisnis-orders
 //   headers: Authorization: Bearer <JWT sesi Akun Kasol>, apikey: <anon key>
 //   body salah satu:
+//     { action: 'validate_code', blueprint_key, package_key, code?, referral_code?, promo_code? }
 //     { action: 'validate_promo', blueprint_key, package_key, promo_code }
 //     { action: 'create', blueprint_key, package_key, payment_method,
 //       referral_code?, note?, promo_code? }
@@ -135,6 +136,7 @@ async function sessionIdentity(
 const ORDER_COLUMNS =
   'id,created_at,updated_at,blueprint_key,blueprint_slug,package_key,' +
   'bundle_app,amount,amount_before_discount,promo_code,promo_discount,' +
+  'referral_discount,discount_source,' +
   'payment_method,referral_code,note,status,' +
   'proof_path,proof_uploaded_at,verified_at';
 
@@ -191,6 +193,39 @@ async function catalogPick(
 
 const normalizePromoCode = (v: unknown) =>
   String(v || '').trim().toUpperCase().slice(0, 32);
+
+
+/** Validator kode bersama: referral 5% pembelian pertama + promo, terbesar saja. */
+async function validateCode(
+  body: JsonRecord, gid: string, origin: string | null,
+): Promise<Response> {
+  const blueprintKey = String(body.blueprint_key || '');
+  const packageKey = String(body.package_key || '');
+  if (!BLUEPRINT_KEYS.has(blueprintKey) || !PACKAGE_KEYS.has(packageKey)) {
+    return fail('invalid_request', 400, origin);
+  }
+  const pick = await catalogPick(blueprintKey, packageKey);
+  if (!pick) return fail('not_available', 409, origin);
+  const referral = String(body.referral_code || body.code || '').trim().slice(0, 64) || null;
+  const promoCode = normalizePromoCode(body.promo_code) || null;
+  const rpc = await serviceRest('/rest/v1/rpc/referral_validate_code', {
+    method: 'POST',
+    body: JSON.stringify({
+      p_code: referral || promoCode,
+      p_amount: pick.price,
+      p_app_type: 'idebisnis',
+      p_buyer_gid: gid,
+      p_promo_code: referral ? promoCode : null,
+      p_item_key: blueprintKey,
+      p_package_key: packageKey,
+    }),
+  });
+  if (rpc.status !== 200 || !rpc.data || typeof rpc.data !== 'object') {
+    return fail('server_error', 500, origin);
+  }
+  const v = rpc.data as JsonRecord;
+  return json({ ok: v.ok === true, validation: v }, v.ok === true ? 200 : 400, origin);
+}
 
 /** Preview promo: hitung server-side, error generik promo_invalid. */
 async function validatePromo(
@@ -283,64 +318,31 @@ async function createOrder(
   const { entry, price, bundleApp } = pick;
   const promoCode = normalizePromoCode(body.promo_code);
 
-  if (promoCode) {
-    // Redeem atomik di DB: kunci baris promo, cek kuota/per-akun, hitung
-    // diskon, insert pesanan, naikkan used_count dalam satu transaksi.
-    const rpc = await serviceRest('/rest/v1/rpc/ide_bisnis_create_order_with_promo', {
-      method: 'POST',
-      body: JSON.stringify({
-        p_global_identity_id: identity.gid,
-        p_buyer_name: identity.nama,
-        p_buyer_wa: identity.wa,
-        p_blueprint_key: blueprintKey,
-        p_blueprint_slug: entry.slug,
-        p_package_key: packageKey,
-        p_bundle_app: packageKey === 'blueprint' ? null : bundleApp,
-        p_amount: price,
-        p_payment_method: paymentMethod,
-        p_referral_code: referral,
-        p_note: note,
-        p_promo_code: promoCode,
-      }),
-    });
-    if (rpc.status !== 200 || !rpc.data || typeof rpc.data !== 'object') {
-      const msg = JSON.stringify(rpc.data || '');
-      if (msg.includes('promo_invalid')) return fail('promo_invalid', 400, origin);
-      console.error(`ide-bisnis-orders create promo gagal: HTTP ${rpc.status}`);
-      return fail('server_error', 500, origin);
-    }
-    return json({ ok: true, order: publicOrder(rpc.data as JsonRecord) }, 201, origin);
-  }
-
-  const inserted = await serviceRest(
-    `/rest/v1/ide_bisnis_orders?select=${ORDER_COLUMNS}`,
-    {
-      method: 'POST',
-      headers: { Prefer: 'return=representation' },
-      body: JSON.stringify({
-        global_identity_id: identity.gid,
-        buyer_name: identity.nama,
-        buyer_wa: identity.wa,
-        blueprint_key: blueprintKey,
-        blueprint_slug: entry.slug,
-        package_key: packageKey,
-        bundle_app: packageKey === 'blueprint' ? null : bundleApp,
-        amount: price,
-        amount_before_discount: price,
-        promo_code: null,
-        promo_discount: 0,
-        payment_method: paymentMethod,
-        referral_code: referral,
-        note,
-        status: 'menunggu_pembayaran',
-      }),
-    },
-  );
-  if (inserted.status !== 201 || !Array.isArray(inserted.data) || !inserted.data[0]) {
-    console.error(`ide-bisnis-orders create gagal: HTTP ${inserted.status}`);
+  const rpc = await serviceRest('/rest/v1/rpc/ide_bisnis_create_order_v2', {
+    method: 'POST',
+    body: JSON.stringify({
+      p_global_identity_id: identity.gid,
+      p_buyer_name: identity.nama,
+      p_buyer_wa: identity.wa,
+      p_blueprint_key: blueprintKey,
+      p_blueprint_slug: entry.slug,
+      p_package_key: packageKey,
+      p_bundle_app: packageKey === 'blueprint' ? null : bundleApp,
+      p_amount: price,
+      p_payment_method: paymentMethod,
+      p_referral_code: referral,
+      p_note: note,
+      p_promo_code: promoCode || null,
+    }),
+  });
+  if (rpc.status !== 200 || !rpc.data || typeof rpc.data !== 'object') {
+    const msg = JSON.stringify(rpc.data || '');
+    if (msg.includes('promo_invalid')) return fail('promo_invalid', 400, origin);
+    if (msg.includes('referral_invalid')) return fail('referral_invalid', 400, origin);
+    console.error(`ide-bisnis-orders create gagal: HTTP ${rpc.status}`);
     return fail('server_error', 500, origin);
   }
-  return json({ ok: true, order: publicOrder(inserted.data[0] as JsonRecord) }, 201, origin);
+  return json({ ok: true, order: publicOrder(rpc.data as JsonRecord) }, 201, origin);
 }
 
 async function listOrders(gid: string, origin: string | null): Promise<Response> {
@@ -520,6 +522,7 @@ Deno.serve(async (req) => {
     const identity = await sessionIdentity(userJwt);
     if (!identity) return fail('not_signed_in', 401, origin);
     switch (body.action) {
+      case 'validate_code': return await validateCode(body, identity.gid, origin);
       case 'validate_promo': return await validatePromo(body, identity.gid, origin);
       case 'create': return await createOrder(body, identity, origin);
       case 'list': return await listOrders(identity.gid, origin);

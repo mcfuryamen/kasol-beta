@@ -1,3 +1,12 @@
+-- ============================================================
+-- SUPERSEDED 13 Des 2026 — JANGAN JALANKAN ULANG.
+-- Skema lama di bawah (kumulatif selamanya, cap per pesanan,
+-- cair sesudah masa refund) digantikan skema tier bulanan per
+-- item: docs/referral-tier-bulanan.migration.sql (draf, belum
+-- diterapkan). Berkas ini dipertahankan sebagai catatan skema
+-- yang pernah/ sedang berjalan di produksi sampai migrasi baru
+-- diterapkan atas persetujuan eksplisit nobi.
+-- ============================================================
 -- Tier referral Ide Bisnis (keputusan nobi 2026-12-12).
 -- Penjualan terverifikasi kumulatif per pemilik kode: 0-10 fee 8%,
 -- 11-50 fee 10%, 51+ fee 15%. Cap Rp300.000/pesanan. Naik tier berlaku

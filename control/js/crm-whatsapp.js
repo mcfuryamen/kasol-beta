@@ -14,7 +14,7 @@ const TEMPLATES = {
   ],
   mitra: [
     'Halo {nama} 👋 Saya dari Mesin Kasir Solo. Terima kasih sudah bergabung sebagai mitra{kode}. Ada yang bisa kami bantu terkait program referral atau portal mitra?',
-    'Halo {nama} 😊 Mau menyapa dan memastikan semuanya lancar sebagai mitra Mesin Kasir Solo. Kalau ada pertanyaan soal kode referral, poin, atau pencairan, silakan kabari ya.',
+    'Halo {nama} 😊 Mau menyapa dan memastikan semuanya lancar sebagai mitra Mesin Kasir Solo. Kalau ada pertanyaan soal kode referral, fee, atau pencairan, silakan kabari ya.',
   ],
 };
 

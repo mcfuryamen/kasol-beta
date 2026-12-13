@@ -2,11 +2,28 @@
 
 Repository ini berisi semua aplikasi Kasir Solo dalam satu monorepo. Setiap aplikasi di-deploy secara terpisah ke Vercel sebagai **static site tanpa build step**.
 
-> **Catatan:** Deploy **TIDAK lagi memakai GitHub Actions.** Semua workflow `.github/workflows/*` sudah dihapus. Deploy sekarang otomatis oleh **Vercel git integration** (auto-detect) per project.
+> **Catatan berlaku (2026-12-13) — deploy mandiri per proyek:** push ke GitHub
+> **TIDAK memicu deployment apa pun**. Semua root folder proyek Vercel beta +
+> LIVE berisi `"git": { "deploymentEnabled": false }` di `vercel.json`
+> (ter-push `e4daf14` kasol-beta, `eb1b67c` kasol). Deploy hanya jalan saat
+> **deploy hook `manual-main`** proyek itu dipanggil, atas perintah pemilik.
+> 14 proyek tim mcfury punya hook itu: 9 beta kasol-beta (idebisnisbeta,
+> tpabeta, control-beta, comp-beta, laundrybeta, mitrabeta, masjid-beta,
+> rosok-beta, kaki5beta) + 5 LIVE kasol (control, rosok, tpa, shop, kaki5);
+> petalbrook tanpa Git dilewati. Git tetap terhubung di semua proyek —
+> **jangan disconnect** (hook hilang, terbukti uji 2026-12-13) dan **jangan**
+> pakai `github.enabled: false` (mematikan hook). Ignored Build Step =
+> Automatic; perintah custom `git diff` pernah dicabut karena error
+> "Not a git repository" (`.vercelignore` membuang `.git`; baris itu sudah
+> dibersihkan). URL hook rahasia, ada di dashboard Vercel tiap proyek,
+> jangan ditulis ke repo/chat. Deploy **tidak memakai GitHub Actions**.
 >
-> **Catatan (2026-08):** Selective deploy memakai fitur **Vercel "Skip Unaffected Projects"** via **npm workspaces** — bukan `vercel-ignore.sh`. Detail di bawah.
->
-> **Catatan (2026-08-28) — ALUR RILIS 2-MIRROR:** Folder kerja TIDAK pernah langsung di-push ke GitHub. Rilis mengalir melalui 2 mirror lokal: **`kasol-beta`** (→ GitHub BETA, subdomain `vercel.app`) dan **`kasol`** (→ GitHub LIVE, custom domain `kasirsolo.com`). Lihat [§ Alur Rilis](#-alur-rilis-2-mirror).
+> Prosedur lama di dokumen ini yang berbunyi "push → Vercel deploy otomatis /
+> selective deploy / Skip Unaffected Projects" adalah **superseded** per
+> 2026-12-13 dan hanya disimpan sebagai riwayat, ditandai di tiap bagiannya.
+> Alur 2-mirror tetap dipakai untuk memindahkan snapshot beta → LIVE, tetapi
+> push hasil mirror tidak lagi men-deploy; sesudah push, deploy proyek tujuan
+> dipanggil lewat hook-nya atas perintah pemilik.
 
 ## 📁 Struktur Aplikasi
 
@@ -32,11 +49,13 @@ kasol/
 └── README.md
 ```
 
-## 🚀 Deployment (Vercel Git Integration — No GitHub Actions)
+## 🚀 Deployment (deploy hook per proyek — No GitHub Actions)
 
-Setiap aplikasi = **satu Vercel project terpisah**, terhubung ke repo ini dengan **Root Directory** menunjuk ke folder aplikasinya. Begitu ada **push ke branch utama**, Vercel **otomatis deploy** hanya project yang foldernya berubah.
+Setiap aplikasi = **satu Vercel project terpisah**, terhubung ke repo ini dengan **Root Directory** menunjuk ke folder aplikasinya, berisi `git.deploymentEnabled: false` di `vercel.json` root foldernya, dan punya deploy hook `manual-main`. **Push tidak men-deploy apa pun**; deploy dipanggil per proyek lewat hook atas perintah pemilik.
 
-### Selective Deploy: Skip Unaffected Projects (npm workspaces)
+> Bagian "Selective Deploy" dan "Cara Kerja" di bawah ini **superseded** (riwayat sebelum 2026-12-13): dulu push memicu deploy otomatis project yang foldernya berubah.
+
+### [SUPERSEDED] Selective Deploy: Skip Unaffected Projects (npm workspaces)
 
 Repo memakai **npm workspaces** supaya Vercel bisa otomatis cuma build project yang foldernya berubah. Konfigurasi ada di `package.json` root:
 
@@ -67,7 +86,7 @@ Repo memakai **npm workspaces** supaya Vercel bisa otomatis cuma build project y
 
 > ⚠️ **PENTING — jangan pakai `vercel-ignore.sh` lagi.** Kalau project masih punya **Ignored Build Step** yang mengarah ke script itu, hapus field-nya di dashboard (Settings → Build and Deployment → bersihkan kolom *Ignored Build Step*). Karena file `vercel-ignore.sh` nggak ada di repo, kalau dibiarkan script-nya bakal fail dan Vercel fallback deploy semua project.
 
-### Cara Kerja:
+### [SUPERSEDED] Cara Kerja lama (push = deploy otomatis):
 1. **Push perubahan di `rosok/`** → project Vercel Rosok deploy otomatis (project lain skip)
 2. **Push perubahan di `kaki5/`** → project Vercel Kaki5 deploy otomatis (project lain skip)
 3. **Push perubahan di `shop/`** → project Vercel Shop deploy otomatis (project lain skip)
@@ -86,6 +105,11 @@ Untuk setiap aplikasi, buat Vercel project dan hubungkan ke repo dengan:
 | kaki5 | `kasir-kaki5` | `kaki5/` | (kosong) | `.` |
 | control | `control` | `control/` | `node scripts/build-env-loader.mjs` | `.` |
 
+> **Syarat proyek baru (2026-12-13):** `vercel.json` root folder wajib berisi
+> `"git": { "deploymentEnabled": false }`, buat deploy hook `manual-main`
+> branch main di Settings → Git → Deploy Hooks, Ignored Build Step biarkan
+> Automatic, Git jangan di-disconnect.
+>
 > **Catatan control:** `control/` memakai satu build command kecil (`scripts/build-env-loader.mjs`) yang menulis `js/env-loader.js` dari **Vercel environment variables** saat deploy — key Supabase **tidak pernah di-commit**. Env diisi lewat konektor **Vercel + Supabase**.
 
 ### Environment Variables
@@ -142,21 +166,23 @@ melalui **2 mirror lokal** yang masing-masing mewakili satu lingkungan deploy:
 # 1. Folder kerja — edit & uji, commit lokal bila perlu
 # 2. Rilis BETA — jalankan dari folder kerja:
 .\push-beta.ps1
-#    → sinkron worktree ke mirror kasol-beta, squash pull-request sekali,
-#      push GitHub BETA main → Vercel deploy URL <app>.vercel.app (beta)
+#    → sinkron worktree ke mirror kasol-beta, squash sekali, push GitHub BETA
+#      main (push TIDAK men-deploy) → panggil hook manual-main proyek beta
+#      atas perintah pemilik → deploy URL <app>.vercel.app (beta)
 # 3. Tes di URL beta. Jika ada error → kembali ke langkah 1 & ulangi.
 # 4. Rilis LIVE (hanya dari beta yang sudah stabil) — jalankan dari mirror beta:
 .\push-live.ps1
-#    → fetch beta main → sinkron ke mirror kasol, squash sekali,
-#      push GitHub LIVE main → Vercel deploy URL <app>.kasirsolo.com (live)
+#    → fetch beta main → sinkron ke mirror kasol, squash sekali, push GitHub
+#      LIVE main (push TIDAK men-deploy) → panggil hook manual-main proyek
+#      LIVE atas perintah eksplisit pemilik → deploy <app>.kasirsolo.com
 ```
 
 > ⚠️ **Aturan:** Folder kerja **tidak boleh push langsung ke GitHub**.
 > - History GitHub selalu bersih: setiap rilis di-squash **satu commit snapshot**,
 >   tanpa secret, tanpa riwayat kerja menengah.
 > - LIVE hanya menerima snapshot dari BETA yang sudah stabil & lolos uji.
-> - Selective deploy ditangani Vercel via **npm workspaces** ("Skip Unaffected
->   Projects") — per-app otomatis, tanpa script `vercel-ignore.sh`.
+> - ~~Selective deploy via npm workspaces~~ **superseded 2026-12-13**: push tidak
+>   men-deploy; deploy per proyek via hook `manual-main` (lihat catatan atas).
 
 ## 🔗 Domain Mapping (Opsional)
 
@@ -175,7 +201,7 @@ Setiap app punya **2 proyek Vercel** (dua environment) yang masing-masing terhub
 | **BETA** | `mcfuryamen/kasol-beta` | `<app>.vercel.app` | Snapshot stabil sementara dari folder kerja, untuk pengujian |
 | **LIVE** | `mcfuryamen/kasol` | `<app>.kasirsolo.com` | Snapshot beta yang sudah stabil & disetujui klien |
 
-**Alur kaitannya:** pengembangan berjalan dari folder kerja → `push-beta.ps1` (sync ke mirror beta, squash, push GitHub BETA main → deploy `<app>.vercel.app`). Stabil → `push-live.ps1` (fetch beta main, sync ke mirror live, squash, push GitHub LIVE main → deploy `<app>.kasirsolo.com`). Ini menjaga LIVE tetap bersih & fungsional.
+**Alur kaitannya:** pengembangan berjalan dari folder kerja → batch lokal → push atas persetujuan pemilik (push tidak men-deploy) → deploy proyek beta via hook `manual-main` atas perintah pemilik → tes di `<app>.vercel.app`. Stabil + perintah eksplisit LIVE → push repo kasol → deploy proyek LIVE via hook-nya. Ini menjaga LIVE tetap bersih & fungsional dan kuota Vercel tidak terbakar push kecil-kecil.
 
 ## 📊 Monitoring
 
@@ -184,5 +210,5 @@ Setiap Vercel project punya dashboard sendiri: deployment history, analytics & t
 ---
 
 **Aplikasi:** rosok, retail, kaki5, shop, control
-**Deployment:** Vercel git integration (auto-detect), per-app isolated
+**Deployment:** deploy hook `manual-main` per proyek, push tidak memicu deploy (2026-12-13)
 **Framework:** Static HTML/JS (tanpa build, kecuali admin punya 1 build hook kecil)

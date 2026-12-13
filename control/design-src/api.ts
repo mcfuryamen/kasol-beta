@@ -53,7 +53,7 @@ async function refreshToken(force = false): Promise<void> {
 }
 
 /** Masuk admin: kata sandi diteruskan ke /api/login, tidak disimpan.
- *  Cookie sesi HttpOnly tersimpan di browser (30 hari) supaya refresh
+ *  Cookie sesi HttpOnly tersimpan di browser sampai Keluar supaya refresh
  *  tidak meminta kata sandi lagi. */
 async function controlLogin(args: { password: string }): Promise<{ ok: true }> {
   const r = await fetch("/api/login", {
@@ -133,23 +133,24 @@ const getRows = async (path: string): Promise<Row[]> => {
 
 /* ---------- bootstrap ---------- */
 const TABLES: { name: string; label: string; select: string; limit: number }[] = [
-  { name: "products", label: "Produk", limit: 200, select: "id,app_type,name,tagline,description,price_label,price_before_label,features,icon,color,order_index,visible,status,kode_produk,tx_quota,store_url,vercel_url,active,max_devices,max_users,gate,created_at,updated_at" },
-  { name: "clients", label: "Klien", limit: 500, select: "id,app_type,nama_usaha,nama_pemilik,no_whatsapp,provinsi,kabkota,kecamatan,desa,alamat_detail,first_seen,last_seen,created_at,license_status,license_expires_at,lead_source,status,source,email,notes,verified_at,activated_at,device_type,os,tx_month,tx_used,global_identity_id,purchase_discount,price_paid,referred_by_code,device_code" },
+  { name: "products", label: "Produk", limit: 200, select: "id,app_type,name,tagline,description,price_label,price_before_label,features,tutorials,icon,color,order_index,visible,status,kode_produk,tx_quota,store_url,vercel_url,active,max_devices,max_users,gate,created_at,updated_at" },
+  { name: "clients", label: "Klien", limit: 500, select: "id,app_type,nama_usaha,nama_pemilik,no_whatsapp,provinsi,kabkota,kecamatan,desa,alamat_detail,first_seen,last_seen,created_at,license_status,license_expires_at,lead_source,status,source,email,notes,verified_at,activated_at,device_type,os,tx_month,tx_used,global_identity_id,purchase_discount,price_paid,referred_by_code,device_code,unit_id,bukti_url,nama_pembayar" },
   { name: "crm_contacts", label: "Kontak klien & mitra", limit: 500, select: "identity_key,nama,wa,kota,provinsi,kinds,client_id,partner_id,status_klien,status_mitra,tier_mitra,kode_referral,app_type,app_types,nilai_klien,last_seen,global_identity_id" },
   { name: "global_identities", label: "Akun Kasol", limit: 500, select: "id,phone_e164,display_name,status,created_at" },
-  { name: "licenses", label: "Lisensi", limit: 500, select: "id,global_identity_id,product_id,app_type,outlet_ref,plan,max_devices,status,expires_at,tx_month,tx_used,transfer_count,created_at" },
+  { name: "licenses", label: "Lisensi", limit: 500, select: "id,global_identity_id,product_id,app_type,outlet_ref,source_client_id,plan,max_devices,status,expires_at,tx_month,tx_used,transfer_count,created_at" },
   { name: "license_devices", label: "Perangkat lisensi", limit: 500, select: "id,license_id,device_code,device_label,status,activated_at,last_seen" },
   { name: "app_memberships", label: "Peran aplikasi", limit: 500, select: "id,global_identity_id,app_key,role,outlet_ref,status,expires_at,created_at" },
-  { name: "license_codes", label: "Kode lisensi/diskon", limit: 500, select: "id,kind,app_type,discount_type,discount_value,discount_max_uses,discount_used_count,grant_plan,redeem_max_uses,redeem_used_count,status,expires_at,price_paid,created_at" },
-  { name: "code_redemptions", label: "Pemakaian kode", limit: 500, select: "id,channel,app_type,discount_value,points_awarded,status,created_at,referee_name,referee_city,referrer_partner_id,referrer_client_id" },
-  { name: "referral_partners", label: "Mitra", limit: 500, select: "id,code,app_type,global_identity_id,client_id,nama,no_whatsapp,email,kota,provinsi,status,tier,notes,approved_at,created_at,produk_interest,registered_via" },
+  { name: "license_codes", label: "Kode lisensi/diskon", limit: 500, select: "id,kind,app_type,discount_type,discount_value,max_discount,min_purchase,discount_max_uses,discount_used_count,grant_plan,redeem_max_uses,redeem_used_count,status,expires_at,notes,price_paid,created_at" },
+  { name: "code_redemptions", label: "Pemakaian kode", limit: 500, select: "id,channel,app_type,discount_value,status,created_at,referee_name,referee_city,referrer_partner_id,referrer_client_id" },
+  { name: "referral_partners", label: "Mitra", limit: 500, select: "id,code,app_type,global_identity_id,client_id,nama,no_whatsapp,email,kota,provinsi,status,tier,notes,approved_at,created_at,produk_interest,registered_via,is_mitra,mitra_since" },
+  { name: "referral_items", label: "Item referral", limit: 1000, select: "id,owner_gid,referral_code,buyer_gid,app_type,order_ref,item_ref,item_price,verified_at,period_month,status,is_test" },
   { name: "referral_wallets", label: "Dompet mitra", limit: 500, select: "id,partner_id,client_id,app_type,points_balance,points_pending,points_earned,rupiah_balance,withdrawable,created_at,updated_at" },
-  { name: "payout_requests", label: "Pencairan mitra", limit: 200, select: "id,wallet_id,partner_id,client_id,amount_rupiah,points_used,payout_type,bank_name,status,admin_note,processed_at,paid_at,created_at" },
+  { name: "payout_requests", label: "Pencairan mitra", limit: 200, select: "id,wallet_id,partner_id,client_id,amount_rupiah,payout_type,bank_name,status,admin_note,processed_at,paid_at,created_at" },
   { name: "crm_whatsapp_messages", label: "Riwayat WA klien", limit: 200, select: "id,client_id,partner_id,contact_type,phone_e164,message_text,source,opened_whatsapp,created_at" },
   { name: "outreach_contacts", label: "Outreach", limit: 1000, select: "id,nama,alamat,kategori,nomor_wa,status,catatan,sent_count,last_contact_at,source,created_at,updated_at" },
   { name: "outreach_whatsapp_messages", label: "Riwayat WA outreach", limit: 200, select: "id,outreach_contact_id,phone_e164,message_text,source,opened_whatsapp,created_at" },
   { name: "masjid_sites", label: "Situs masjid", limit: 200, select: "id,outlet_ref,slug,nama,status,created_at,updated_at" },
-  { name: "ide_bisnis_orders", label: "Pesanan Ide Bisnis", limit: 200, select: "id,created_at,updated_at,global_identity_id,buyer_name,buyer_wa,blueprint_key,blueprint_slug,package_key,bundle_app,amount,payment_method,referral_code,note,status,proof_uploaded_at,verified_at,promo_code,promo_discount,amount_before_discount,referral_fee,referral_tier_pct,referral_sale_no,referral_ready_at,referral_paid_at" },
+  { name: "ide_bisnis_orders", label: "Pesanan Ide Bisnis", limit: 200, select: "id,created_at,updated_at,global_identity_id,buyer_name,buyer_wa,blueprint_key,blueprint_slug,package_key,bundle_app,amount,payment_method,referral_code,note,status,proof_path,proof_uploaded_at,verified_at,promo_code,promo_discount,amount_before_discount,referral_fee,referral_tier_pct,referral_sale_no,referral_ready_at,referral_paid_at" },
   { name: "ide_bisnis_promos", label: "Promo Ide Bisnis", limit: 200, select: "id,code,description,discount_type,discount_value,max_discount,min_amount,starts_at,ends_at,quota,per_account_limit,used_count,active,blueprint_keys,package_keys,created_at,updated_at" },
   { name: "ide_bisnis_cms_documents", label: "CMS blueprint", limit: 100, select: "id,slug,title,status,meta,created_at,updated_at" },
   { name: "agent_tasks", label: "Tugas Agent AI", limit: 200, select: "id,agent,tipe,status,priority,attempts,max_attempts,last_error,claimed_at,finished_at,created_at,updated_at" },
@@ -211,12 +212,42 @@ function normalize(table: string, rowsIn: Row[]): Row[] {
       return row;
     });
   }
+  if (table === "ide_bisnis_orders") {
+    // Path bukti pembayaran privat tidak disimpan di klien; cukup
+    // penanda ada/tidak. Gambarnya dibuka lewat orderPaymentProof.
+    return rowsIn.map((r) => {
+      const { proof_path, ...rest } = r;
+      return {
+        ...rest,
+        has_proof:
+          r.has_proof === true || Boolean(proof_path) || Boolean(r.proof_uploaded_at),
+      };
+    });
+  }
+  if (table === "clients") {
+    // Path foto bukti pembayaran aplikasi privat tidak disimpan di
+    // klien; cukup penanda ada/tidak. Gambarnya dibuka lewat
+    // clientPaymentProof (signed URL).
+    return rowsIn.map((r) => {
+      const { bukti_url, ...rest } = r;
+      return { ...rest, has_proof: r.has_proof === true || Boolean(bukti_url) };
+    });
+  }
   if (table === "ide_bisnis_promos") {
     return rowsIn.map((r) => ({
       ...r,
       name: r.code,
       status: r.active === true ? "aktif" : "nonaktif",
       discount_type: r.discount_type === "fixed" ? "nominal" : r.discount_type,
+    }));
+  }
+  if (table === "license_codes") {
+    return rowsIn.map((r) => ({
+      ...r,
+      discount_type: r.discount_type === "fixed" ? "nominal" : r.discount_type,
+      status: r.status === "active" ? "aktif"
+        : r.status === "inactive" ? "nonaktif"
+        : r.status === "expired" ? "kedaluwarsa" : r.status,
     }));
   }
   if (table === "employees") {
@@ -439,6 +470,7 @@ const DELETE_ENTITIES = new Set([
 const DROP_KEYS = new Set([
   "_crud_origin", "_crud_updated_at", "created_at", "updated_at",
   "current_serial_masked", "license_serial_masked", "code_masked",
+  "has_proof", "proof_path", "bukti_url",
   "nama", "jabatan", "peran", "no_whatsapp", "tanggal_mulai", "catatan",
   "judul", "lokasi", "tipe", "deskripsi", "subjek", "pesan", "sumber",
   "name_status",
@@ -487,6 +519,7 @@ function cleanData(entity: string, input: Row): Row {
     delete out.email;
   }
   if (entity === "promo") {
+    for (const k of ["kind", "app_type", "grant_plan", "expires_at", "discount_max_uses", "min_purchase", "notes", "code_masked"]) delete out[k];
     out.code = String(input.code ?? input.name ?? "").toUpperCase();
     delete out.name;
     out.active = input.status === "aktif" || input.active === true;
@@ -506,6 +539,7 @@ function cleanData(entity: string, input: Row): Row {
     out.bundle_app = input.bundle_app ?? null;
   }
   if (entity === "code") {
+    for (const k of ["name", "description", "quota", "per_account_limit", "min_amount", "starts_at", "ends_at", "blueprint_keys", "package_keys"]) delete out[k];
     if (input.code_masked && !String(input.code_masked).includes("•")) out.code = input.code_masked;
     if (out.discount_type === "nominal") out.discount_type = "fixed";
     if (out.status === "aktif") out.status = "active";
@@ -590,6 +624,8 @@ async function saveContact(args: CrudArgs): Promise<{ ok: true; externalId: stri
     ? String(input.status_klien) : "baru";
   const statusMitra = ["pending", "aktif", "ditolak", "nonaktif", "suspend"].includes(String(input.status_mitra))
     ? String(input.status_mitra) : "aktif";
+  // Kolom tier lama hanya diisi nilai awal; tier fee dihitung bulanan
+  // dari item terverifikasi (skema 13 Des 2026), bukan dari kolom ini.
   const tier = ["bronze", "silver", "gold"].includes(String(input.tier_mitra))
     ? String(input.tier_mitra) : "bronze";
 
@@ -818,58 +854,404 @@ async function deleteCrudRecord(args: { entity: string; externalId: string; orig
   return { ok: true as const, externalId };
 }
 
-/* ---------- CMS Kopi (privat, tayang diterbitkan) ---------- */
-const KOPI_SLUG = "kopi-gerobakan";
-const KOPI_PUBLIC_KEY = "ide_bisnis_cms_kopi_gerobakan";
+/* ---------- CMS blueprint Ide Bisnis (privat, tayang diterbitkan) ----------
+   Satu editor untuk semua blueprint: dokumen di
+   ide_bisnis_cms_documents per slug (termasuk draf di luar katalog
+   jualan). Status Draf/Tayang di editor menentukan status kartu dan,
+   untuk blueprint yang sudah masuk katalog, status/visible entri
+   katalognya. Tayang menerbitkan salinan ke site_content
+   ide_bisnis_cms_<slug>; kembali ke Draf menarik terbitan itu. */
+const cmsPublicKey = (slug: string) =>
+  `ide_bisnis_cms_${slug.replace(/[^a-z0-9]+/gi, "_").toLowerCase()}`;
 
-async function getKopiCms() {
-  const rowsIn = await getRows(
-    `/rest/v1/ide_bisnis_cms_documents?select=slug,title,status,content,meta,updated_at&slug=eq.${KOPI_SLUG}`,
+export type BlueprintCmsResult = {
+  exists: boolean;
+  slug: string;
+  title: string;
+  status: "draf" | "tayang" | "belum";
+  content: import("./cms/types").CmsContent | null;
+  updatedAt: string | null;
+};
+
+/* Status editor HANYA dari baris ide_bisnis_cms_documents.
+   Tanpa baris dokumen statusnya "belum" — tidak ada fallback
+   draf/tayang dari katalog jualan atau terbitan site_content. */
+async function getBlueprintCms(args: { slug: string; title?: string }): Promise<BlueprintCmsResult> {
+  const slug = args.slug.trim();
+  const docs = await getRows(
+    `/rest/v1/ide_bisnis_cms_documents?select=slug,title,status,content,meta,created_at,updated_at&slug=eq.${encodeURIComponent(slug)}`,
   );
-  const row = rowsIn[0];
-  if (!row) return { exists: false, status: "draf" as const, content: null as import("./cms/types").CmsContent | null, updatedAt: null as string | null };
-  const content = ((row.content as Row)?.content ?? row.content) as
-    import("./cms/types").CmsContent | null;
+  const row = docs[0];
+  if (!row) {
+    return {
+      exists: false, slug, title: args.title ?? slug,
+      status: "belum", content: null, updatedAt: null,
+    };
+  }
+  const raw = row.content as Row | null;
+  const content = ((raw?.content ?? raw) ?? null) as import("./cms/types").CmsContent | null;
+  const docStatus = String(row.status ?? "").toLowerCase();
   return {
-    exists: true,
-    status: row.status === "published" ? ("tayang" as const) : ("draf" as const),
+    exists: true, slug,
+    title: String(row.title ?? args.title ?? slug),
+    status: docStatus === "published" ? "tayang" : docStatus === "draft" ? "draf" : "belum",
     content,
     updatedAt: (row.updated_at as string) ?? null,
   };
 }
 
-async function saveKopiCms(args: { status: string; content: unknown }) {
-  const status = args.status === "tayang" ? "published" : "draft";
+async function saveBlueprintCms(args: {
+  slug: string; title: string; status: string; content: unknown;
+}) {
+  const slug = args.slug.trim();
+  if (!/^[a-z0-9][a-z0-9-]*$/.test(slug)) throw new Error("Alamat blueprint tidak valid.");
+  if (args.status !== "tayang" && args.status !== "draf") {
+    throw new Error("Pilih status Draf atau Tayang dulu sebelum menyimpan.");
+  }
+  const tayang = args.status === "tayang";
+  const status = tayang ? "published" : "draft";
   const now = new Date().toISOString();
+  const publicKey = cmsPublicKey(slug);
+  const existing = await getRows(
+    `/rest/v1/ide_bisnis_cms_documents?select=slug,meta&slug=eq.${encodeURIComponent(slug)}`,
+  );
+  const oldMeta = (existing[0]?.meta ?? {}) as Row;
   await rest(
     "POST",
     "/rest/v1/ide_bisnis_cms_documents?on_conflict=slug",
     [{
-      slug: KOPI_SLUG,
-      title: "Kopi Gerobakan",
+      slug,
+      title: args.title.trim() || slug,
       status,
       content: args.content,
-      meta: { public_key: KOPI_PUBLIC_KEY, ...(status === "published" ? { published_at: now } : {}) },
+      meta: {
+        ...oldMeta,
+        public_key: publicKey,
+        ...(tayang ? { published_at: now } : { unpublished_at: now }),
+      },
       updated_at: now,
     }],
     { Prefer: "resolution=merge-duplicates,return=representation" },
   );
-  if (status === "published") {
-    const value = { status: "tayang", content: args.content, updatedAt: now };
-    const existing = await getRows(
-      `/rest/v1/site_content?select=key&key=eq.${KOPI_PUBLIC_KEY}`,
+  // Terbitan publik mengikuti tombol Draf/Tayang.
+  const pubs = await getRows(`/rest/v1/site_content?select=key,value&key=eq.${publicKey}`);
+  if (tayang) {
+    const value = { status: "tayang", slug, title: args.title, content: args.content, updatedAt: now };
+    if (pubs.length) await rest("PATCH", `/rest/v1/site_content?key=eq.${publicKey}`, { value });
+    else await rest("POST", "/rest/v1/site_content", [{ key: publicKey, value }]);
+  } else if (pubs.length) {
+    const old = (pubs[0]?.value ?? {}) as Row;
+    await rest("PATCH", `/rest/v1/site_content?key=eq.${publicKey}`, {
+      value: { ...old, status: "draf", updatedAt: now },
+    });
+  }
+  /* Entri katalog jualan mengikuti status editor. Web Ide Bisnis
+     membaca daftar jualan dari ide_bisnis_catalog, BUKAN dari
+     dokumen CMS — jadi Tayang untuk blueprint baru (belum ada
+     entri katalog) wajib MEMBUAT entri katalognya dari
+     meta.pricing, kalau tidak blueprint tayang di Control tapi
+     tidak pernah nongol di web. Entri yang sudah ada: status/
+     visible mengikuti editor, harga kosong diisi meta.pricing. */
+  const catalogRows = await getRows(
+    "/rest/v1/site_content?select=key,value&key=eq.ide_bisnis_catalog",
+  );
+  const catalog = Array.isArray(catalogRows[0]?.value) ? catalogRows[0].value : [];
+  const pricing = (oldMeta.pricing ?? {}) as Row;
+  const pricingPackages = (pricing.packages ?? {}) as Record<string, Row>;
+  const counts = (oldMeta.counts ?? {}) as Row;
+  const contentRow = (args.content ?? {}) as Row;
+  const chapterCount = Array.isArray(contentRow.chapters)
+    ? contentRow.chapters.length
+    : Number(oldMeta.chapterCount ?? counts.chapters ?? 0) || 0;
+  let found = false;
+  let changed = false;
+  const next = catalog.map((entry) => {
+    const e = (entry ?? {}) as Row;
+    if (String(e.slug ?? "") !== slug) return entry;
+    found = true;
+    const wantStatus = tayang ? "tampil" : "draft";
+    const oldPkgs = (e.packages ?? {}) as Record<string, Row>;
+    const packages: Record<string, Row> = { ...oldPkgs };
+    for (const [pkgKey, metaPkg] of Object.entries(pricingPackages)) {
+      const cur = (oldPkgs[pkgKey] ?? {}) as Row;
+      if (cur.price === null || cur.price === undefined || cur.price === "") {
+        packages[pkgKey] = { ...metaPkg, ...cur, price: metaPkg.price ?? null };
+        changed = true;
+      }
+    }
+    if (e.status !== wantStatus || e.visible !== tayang) changed = true;
+    return {
+      ...e,
+      name: args.title.trim() || e.name || slug,
+      bundleApp: e.bundleApp || pricing.bundleApp || oldMeta.bundleApp || "",
+      chapterCount: chapterCount || e.chapterCount || 0,
+      packages,
+      status: wantStatus,
+      visible: tayang,
+      updatedAt: now,
+    };
+  });
+  if (!found && tayang) {
+    const maxOrder = next.reduce(
+      (m, e) => Math.max(m, Number((e as Row)?.orderIndex ?? 0) || 0), 0,
     );
-    if (existing.length) {
-      await rest("PATCH", `/rest/v1/site_content?key=eq.${KOPI_PUBLIC_KEY}`, { value });
+    next.push({
+      key: String(oldMeta.key ?? "") || `IB-${slug.toUpperCase()}`,
+      slug,
+      name: args.title.trim() || slug,
+      description: String(oldMeta.description ?? oldMeta.tagline ?? ""),
+      bundleApp: String(pricing.bundleApp ?? oldMeta.bundleApp ?? ""),
+      chapterCount,
+      packages: pricingPackages,
+      status: "tampil",
+      visible: true,
+      orderIndex: maxOrder + 1,
+      updatedAt: now,
+    });
+    changed = true;
+  }
+  if (changed) {
+    if (catalogRows.length) {
+      await rest("PATCH", "/rest/v1/site_content?key=eq.ide_bisnis_catalog", { value: next });
     } else {
-      await rest("POST", "/rest/v1/site_content", [{ key: KOPI_PUBLIC_KEY, value }]);
+      await rest("POST", "/rest/v1/site_content", [{ key: "ide_bisnis_catalog", value: next }]);
     }
   }
   return { ok: true as const, updatedAt: now };
 }
 
+/** Harga paket blueprint tinggal di konten blueprint (entri katalog
+    per blueprint), bukan di kartu produk Ide Bisnis. */
+async function saveBlueprintPrices(args: {
+  slug: string;
+  name?: string;
+  key?: string;
+  chapterCount?: number;
+  bundleApp?: string;
+  tayang?: boolean;
+  packages: Record<string, { label?: string; price: number | null; priceBefore: number | null }>;
+}) {
+  const rowsIn = await getRows(
+    "/rest/v1/site_content?select=key,value&key=eq.ide_bisnis_catalog",
+  );
+  const catalog = Array.isArray(rowsIn[0]?.value) ? rowsIn[0].value : [];
+  let found = false;
+  const now = new Date().toISOString();
+  const next = catalog.map((entry) => {
+    const e = (entry ?? {}) as Row;
+    if (String(e.slug ?? "") !== args.slug) return entry;
+    found = true;
+    const oldPkgs = (e.packages ?? {}) as Record<string, Row>;
+    const packages: Record<string, Row> = { ...oldPkgs };
+    for (const [key, pkg] of Object.entries(args.packages)) {
+      packages[key] = {
+        ...(oldPkgs[key] ?? {}),
+        label: pkg.label ?? oldPkgs[key]?.label ?? key,
+        price: pkg.price,
+        priceBefore: pkg.priceBefore,
+      };
+    }
+    return { ...e, packages, updatedAt: now };
+  });
+  /* Blueprint di luar katalog (draft / baru tayang): simpan harga
+     membuat entri katalognya. Draft tetap tidak tampil di web
+     (status draft, visible false); yang tayang langsung tampil. */
+  if (!found) {
+    const packages: Record<string, Row> = {};
+    for (const [key, pkg] of Object.entries(args.packages)) {
+      packages[key] = { label: pkg.label ?? key, price: pkg.price, priceBefore: pkg.priceBefore };
+    }
+    const maxOrder = next.reduce(
+      (m, e) => Math.max(m, Number((e as Row)?.orderIndex ?? 0) || 0), 0,
+    );
+    next.push({
+      key: args.key || `IB-${args.slug.toUpperCase()}`,
+      slug: args.slug,
+      name: args.name || args.slug,
+      description: "",
+      bundleApp: args.bundleApp || "",
+      chapterCount: args.chapterCount ?? 0,
+      packages,
+      status: args.tayang ? "tampil" : "draft",
+      visible: Boolean(args.tayang),
+      orderIndex: maxOrder + 1,
+      updatedAt: now,
+    });
+  }
+  if (rowsIn.length) {
+    await rest("PATCH", "/rest/v1/site_content?key=eq.ide_bisnis_catalog", { value: next });
+  } else {
+    await rest("POST", "/rest/v1/site_content", [{ key: "ide_bisnis_catalog", value: next }]);
+  }
+  /* Samakan meta.pricing dokumen CMS dengan harga yang baru disimpan
+     supaya editor Draft Blueprint selalu membaca harga yang sama dari
+     meta.pricing. Hanya kolom meta yang disentuh — status dokumen
+     (draft/published) tetap apa adanya. */
+  const docs = await getRows(
+    `/rest/v1/ide_bisnis_cms_documents?select=slug,meta&slug=eq.${encodeURIComponent(args.slug)}`,
+  );
+  if (docs.length) {
+    const oldMeta = (docs[0]?.meta ?? {}) as Row;
+    const oldPricing = (oldMeta.pricing ?? {}) as Row;
+    const oldPricingPackages = (oldPricing.packages ?? {}) as Record<string, Row>;
+    const pricingPackages: Record<string, Row> = { ...oldPricingPackages };
+    for (const [key, pkg] of Object.entries(args.packages)) {
+      pricingPackages[key] = {
+        ...(oldPricingPackages[key] ?? {}),
+        label: pkg.label ?? oldPricingPackages[key]?.label ?? key,
+        price: pkg.price,
+        priceBefore: pkg.priceBefore,
+      };
+    }
+    await rest(
+      "PATCH",
+      `/rest/v1/ide_bisnis_cms_documents?slug=eq.${encodeURIComponent(args.slug)}`,
+      {
+        meta: {
+          ...oldMeta,
+          pricing: {
+            ...oldPricing,
+            bundleApp: args.bundleApp
+              || String(oldPricing.bundleApp ?? oldMeta.bundleApp ?? ""),
+            packages: pricingPackages,
+          },
+        },
+        updated_at: now,
+      },
+    );
+  }
+  return { ok: true as const, updatedAt: now };
+}
+
+/* Bukti pembayaran pesanan Ide Bisnis: gambar privat di bucket
+   `bukti` dibuka lewat signed URL berumur pendek dari /api/rest
+   (storageSign). Yang tampil di kartu thumbnail terkompres
+   (thumbnailUrl); gambar asli (url) hanya untuk preview saat diklik.
+   Berlaku semua status pesanan, termasuk yang sudah terverifikasi.
+   Path-nya hanya lewat sesaat, tidak dirender/disimpan. */
+async function orderPaymentProof(args: { orderId: string }): Promise<{
+  hasProof: boolean;
+  uploadedAt: string | null;
+  url: string | null;
+  thumbnailUrl: string | null;
+}> {
+  const rowsIn = await getRows(
+    `/rest/v1/ide_bisnis_orders?id=eq.${encodeURIComponent(args.orderId)}` +
+      `&select=id,status,proof_path,proof_uploaded_at&limit=1`,
+  );
+  const order = rowsIn[0];
+  if (!order) {
+    throw new Error(
+      "Pesanan tidak ditemukan. Muat ulang daftar pesanan lalu coba lagi.",
+    );
+  }
+  const uploadedAt =
+    typeof order.proof_uploaded_at === "string" && order.proof_uploaded_at
+      ? order.proof_uploaded_at
+      : null;
+  const proofPath =
+    typeof order.proof_path === "string" ? order.proof_path.trim() : "";
+  if (!proofPath) return { hasProof: false, uploadedAt, url: null, thumbnailUrl: null };
+  await refreshToken();
+  const call = () =>
+    fetch("/api/rest", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json", "x-session-key": token },
+      body: JSON.stringify({
+        storageSign: true,
+        bucket: "bukti",
+        path: proofPath,
+        orderId: args.orderId,
+        unitId: "",
+      }),
+    });
+  let r = await call();
+  if (r.status === 401) {
+    await refreshToken(true);
+    r = await call();
+    if (r.status === 401) throw new AuthRequiredError();
+  }
+  const body = (await r.json().catch(() => null)) as Row | null;
+  const url = body && typeof body.url === "string" ? body.url : "";
+  if (!r.ok || !url.startsWith("https://")) {
+    throw new Error("Bukti pembayaran belum bisa dibuka. Coba lagi sebentar lagi.");
+  }
+  const thumbnailUrl =
+    body && typeof body.thumbnailUrl === "string" && body.thumbnailUrl.startsWith("https://")
+      ? body.thumbnailUrl
+      : null;
+  return { hasProof: true, uploadedAt, url, thumbnailUrl };
+}
+
+/* Foto bukti pembayaran aplikasi klien: gambar privat di bucket
+   `bukti` (clients.bukti_url) dibuka lewat signed URL berumur pendek
+   dari /api/rest (storageSign, kepemilikan unit divalidasi server).
+   Yang tampil di kartu thumbnail terkompres (thumbnailUrl); gambar
+   asli (url) hanya untuk preview saat diklik. Berlaku semua status
+   klien. Path hanya lewat sesaat. */
+async function clientPaymentProof(args: { clientId: string }): Promise<{
+  hasProof: boolean;
+  uploadedAt: string | null;
+  url: string | null;
+  thumbnailUrl: string | null;
+}> {
+  const rowsIn = await getRows(
+    `/rest/v1/clients?id=eq.${encodeURIComponent(args.clientId)}` +
+      `&select=id,unit_id,status,bukti_url&limit=1`,
+  );
+  const client = rowsIn[0];
+  if (!client) {
+    throw new Error(
+      "Klien tidak ditemukan. Muat ulang daftar klien lalu coba lagi.",
+    );
+  }
+  const proofPath =
+    typeof client.bukti_url === "string" ? client.bukti_url.trim() : "";
+  if (!proofPath) return { hasProof: false, uploadedAt: null, url: null, thumbnailUrl: null };
+  const unitId =
+    typeof client.unit_id === "string" ? client.unit_id.trim() : "";
+  if (!unitId) {
+    throw new Error(
+      "Bukti pembayaran belum bisa dibuka karena unit klien belum tercatat.",
+    );
+  }
+  await refreshToken();
+  const call = () =>
+    fetch("/api/rest", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json", "x-session-key": token },
+      body: JSON.stringify({
+        storageSign: true,
+        bucket: "bukti",
+        path: proofPath,
+        orderId: "",
+        unitId,
+      }),
+    });
+  let r = await call();
+  if (r.status === 401) {
+    await refreshToken(true);
+    r = await call();
+    if (r.status === 401) throw new AuthRequiredError();
+  }
+  const body = (await r.json().catch(() => null)) as Row | null;
+  const url = body && typeof body.url === "string" ? body.url : "";
+  if (!r.ok || !url.startsWith("https://")) {
+    throw new Error("Bukti pembayaran belum bisa dibuka. Coba lagi sebentar lagi.");
+  }
+  const thumbnailUrl =
+    body && typeof body.thumbnailUrl === "string" && body.thumbnailUrl.startsWith("https://")
+      ? body.thumbnailUrl
+      : null;
+  return { hasProof: true, uploadedAt: null, url, thumbnailUrl };
+}
+
 export const api = {
   controlBootstrap: (_args: Record<string, never>) => controlBootstrap(),
+  orderPaymentProof,
+  clientPaymentProof,
   controlLogin,
   controlLogout,
   saveContact: (args: SaveContactInput) => saveContactWrite(rest, args),
@@ -886,9 +1268,31 @@ export const api = {
   saveCrudRecord,
   deleteCrudRecord,
   deleteContactPermanent,
-  getKopiCms: (_args: Record<string, never>) => getKopiCms(),
-  saveKopiCms,
+  getBlueprintCms,
+  saveBlueprintCms,
+  saveBlueprintPrices,
+  saveLegalDocuments,
   adminLogout,
 };
 
 export type ApiResponse<T, K extends keyof T> = T[K] extends (...args: never[]) => unknown ? Awaited<ReturnType<T[K]>> : never;
+
+/* ---------- editor legal (Pengaturan → Legal) ----------
+   Hasil edit disimpan sebagai satu dokumen di site_content
+   key legal_documents; halaman legal membaca salinan ini bila ada,
+   teks kanonis docs/legal/ jadi isi awalnya. */
+async function saveLegalDocuments(args: {
+  docs: Record<string, string>;
+}): Promise<{ ok: true; updatedAt: string }> {
+  const updatedAt = new Date().toISOString();
+  const value = { docs: args.docs, updated_at: updatedAt };
+  const existing = await getRows(
+    "/rest/v1/site_content?select=key&key=eq.legal_documents",
+  );
+  if (existing.length) {
+    await rest("PATCH", "/rest/v1/site_content?key=eq.legal_documents", { value });
+  } else {
+    await rest("POST", "/rest/v1/site_content", [{ key: "legal_documents", value }]);
+  }
+  return { ok: true as const, updatedAt };
+}

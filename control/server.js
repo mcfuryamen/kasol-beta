@@ -43,6 +43,9 @@ const allowedTables = new Set([
   'license_codes', 'code_redemptions', 'referral_partners',
   // Modul Mitra (Fase A3) — parity api/rest.js.
   'referral_wallets', 'payout_requests', 'crm_whatsapp_messages', 'outreach_whatsapp_messages',
+  // Skema tier bulanan per item (draf docs/referral-tier-bulanan.migration.sql,
+  // belum diterapkan ke produksi) — whitelist disiapkan, parity kedua berkas.
+  'referral_items', 'referral_balance_ledger',
   // Modul CRM (merge Klien+Mitra, 2026-10-28) — view crm_contacts. Parity api/rest.js.
   'crm_contacts',
   // Status situs dan lisensi Masjid — dibaca tab CRM > Masjid.
@@ -304,12 +307,34 @@ async function proxy(req, res) {
     if (!owned) return json(res, 403, { error: 'bukti_not_owned' });
 
     target = `${base}/storage/v1/object/sign/${bucket}/${encodeURIComponent(objectPath).replace(/%2F/g, '/')}`;
-    options = { method: 'POST', headers: { apikey: svc, Authorization: `Bearer ${svc}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ expiresIn: 900 }) };
+    const signHeaders = { apikey: svc, Authorization: `Bearer ${svc}`, 'Content-Type': 'application/json' };
+    options = { method: 'POST', headers: signHeaders, body: JSON.stringify({ expiresIn: 900 }) };
     const upstream = await fetch(target, options);
     const result = await upstream.json();
     if (!upstream.ok) return json(res, upstream.status, { error: 'storage_sign_failed', detail: result });
     const signed = result.signedURL || result.signedUrl;
-    return json(res, 200, { url: signed && signed.startsWith('http') ? signed : `${base}/storage/v1${signed}` });
+    const url = signed && signed.startsWith('http') ? signed : `${base}/storage/v1${signed}`;
+    // Thumbnail terkompres untuk tampilan di kartu (maks 800×800, WebP
+    // kualitas 72); `url` gambar asli hanya untuk preview saat diklik.
+    // Gagal membuat thumbnail tidak menggagalkan bukti — klien jatuh
+    // ke gambar asli di kartu. Sama dengan api/rest.js.
+    let thumbnailUrl = null;
+    try {
+      const thumbRes = await fetch(target, {
+        method: 'POST',
+        headers: signHeaders,
+        body: JSON.stringify({
+          expiresIn: 900,
+          transform: { width: 800, height: 800, resize: 'contain', quality: 72, format: 'webp' }
+        })
+      });
+      const thumb = await thumbRes.json().catch(() => null);
+      const thumbSigned = thumb && (thumb.signedURL || thumb.signedUrl);
+      if (thumbRes.ok && thumbSigned) {
+        thumbnailUrl = thumbSigned.startsWith('http') ? thumbSigned : `${base}/storage/v1${thumbSigned}`;
+      }
+    } catch { thumbnailUrl = null; }
+    return json(res, 200, { url, thumbnailUrl });
   }
 
   if (body.storage === true) {
@@ -429,7 +454,8 @@ const server = http.createServer(async (req, res) => {
       if (!adminKey) return json(res, 503, { error: 'server_not_configured' });
       if (!checkSessionCookie(req).ok) return json(res, 401, { error: 'unauthorized' });
       const { token, expiresAt } = mintSessionToken(adminKey);
-      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+      // Geser sesi maju sampai Keluar/logout (parity api/token.js).
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Set-Cookie': sessionCookieHeader(req, token) });
       res.end(JSON.stringify({ token, expiresIn: Math.round((expiresAt - Date.now()) / 1000), expiresAt }));
       return;
     }

@@ -17,7 +17,7 @@
  */
 
 import { mintSessionToken } from './_token.js';
-import { checkSessionCookie } from './_auth.js';
+import { checkSessionCookie, sessionCookieHeader } from './_auth.js';
 
 export default async function handler(req, res) {
   // Hanya GET (simple, tanpa body; mudah dipanggil awal dari browser)
@@ -60,6 +60,9 @@ export default async function handler(req, res) {
     const { token, expiresAt } = mintSessionToken(adminKey);
     const ttlSeconds = Math.round((expiresAt - Date.now()) / 1000);
 
+    // Geser sesi maju: cookie diperbarui tiap token diminta, sesi
+    // hanya berakhir saat Keluar/logout.
+    res.setHeader('Set-Cookie', sessionCookieHeader(req, token));
     res.setHeader('Cache-Control', 'no-store');
     res.status(200).json({
       token,

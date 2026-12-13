@@ -58,7 +58,8 @@ if (!projectRef) {
 
 function api(method, apiPath, payload, headers = {}) {
   return new Promise((resolve, reject) => {
-    const data = payload == null ? null : JSON.stringify(payload);
+    const data = payload == null ? null
+      : Buffer.isBuffer(payload) ? payload : JSON.stringify(payload);
     const req = https.request({
       hostname: 'api.supabase.com',
       port: 443,
@@ -100,24 +101,25 @@ const FUNCTIONS = [
 
 /**
  * Create-or-update satu fungsi.
- * Management API: POST /functions untuk membuat, PATCH /functions/{slug} untuk
- * memperbarui. `PUT /functions/{slug}` TIDAK didukung (HTTP 404) — itu sebabnya
- * skrip lama di tpa/ tidak pernah berhasil deploy.
+ * WAJIB endpoint multipart POST /functions/deploy?slug=... dengan part
+ * metadata (entrypoint_path) + file sumber. Cara lama PATCH /functions/{slug}
+ * dengan body JSON berisi source menghasilkan bundle rusak: fungsi ACTIVE
+ * tapi 503 BOOT_ERROR "invalid eszip v2" (kejadian 13 Des 2026, 4 fungsi).
  */
 async function upsertFunction(f, body) {
-  const payload = { name: f.slug, body, verify_jwt: f.verifyJwt };
-  let exists = false;
-  try {
-    await api('GET', `/v1/projects/${projectRef}/functions/${f.slug}`);
-    exists = true;
-  } catch { /* belum ada → create */ }
-
-  if (exists) {
-    console.log(`↻ Fungsi sudah ada — PATCH ${f.slug}`);
-    return api('PATCH', `/v1/projects/${projectRef}/functions/${f.slug}`, payload);
-  }
-  console.log(`+ Membuat fungsi baru — POST ${f.slug}`);
-  return api('POST', `/v1/projects/${projectRef}/functions`, { ...payload, slug: f.slug });
+  const boundary = `----kasol${Date.now().toString(16)}${Math.random().toString(16).slice(2)}`;
+  const metadata = JSON.stringify({
+    entrypoint_path: 'index.ts', name: f.slug, verify_jwt: f.verifyJwt,
+  });
+  const payload = Buffer.concat([
+    Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="metadata"\r\nContent-Type: application/json\r\n\r\n${metadata}\r\n`),
+    Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="index.ts"\r\nContent-Type: application/typescript\r\n\r\n`),
+    Buffer.from(body),
+    Buffer.from(`\r\n--${boundary}--\r\n`),
+  ]);
+  return api('POST', `/v1/projects/${projectRef}/functions/deploy?slug=${f.slug}`, payload, {
+    'Content-Type': `multipart/form-data; boundary=${boundary}`,
+  });
 }
 
 const withSecrets = process.argv.includes('--secrets');
