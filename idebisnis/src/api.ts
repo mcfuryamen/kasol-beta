@@ -651,7 +651,9 @@ async function requireCatalogPrice(
     );
   }
   const amount = entry.packages[pkg].price;
-  if (amount === null) {
+  /* Harga kosong (null/0) = paket tidak dijual untuk blueprint
+     ini (mis. blueprint tanpa aplikasi), bukan harga Rp0. */
+  if (amount === null || amount <= 0) {
     throw new Error(
       "Harga paket ini belum diisi admin di Katalog Control, jadi belum bisa checkout. Pilih paket lain atau coba lagi nanti ya.",
     );
@@ -2847,7 +2849,7 @@ export const api = {
   },
 
   /* Daftar Akun Kasol baru (account-register) lalu langsung masuk;
-     akun yang sama berlaku di kaki5/mitra. */
+     akun yang sama berlaku di aplikasi Kasol lain dan mitra. */
   async registerAccount(args: {
     name: string;
     whatsapp: string;

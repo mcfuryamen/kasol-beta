@@ -4665,3 +4665,115 @@ h1.sec, h3.sec { font-size: clamp(20px, 2.3vw, 26px); margin: 8px 0 6px; }
     bottom: calc(78px + var(--foot-h) + 284px + var(--twsa-safe-area-inset-bottom, 0px));
   }
 }
+
+/* ===== Batch porting preview 2026-12-13 =====
+   Grid katalog, halaman login kartu saja, mata PIN ramping, dan
+   chip kuota di kepala panel. Blok terakhir supaya menang atas
+   lapisan breakpoint lama. */
+
+/* Grid katalog blueprint (keputusan pemilik 2026-12-13): HP
+   paling kecil 2 kolom kartu kecil, lebar sampai tablet 3 kolom
+   (641–1180px, termasuk HP landscape), tablet landscape
+   951–1180px 4 kolom, desktop tetap 3 kolom. */
+.grid3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (min-width: 641px) and (max-width: 1180px) {
+  .grid3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (min-width: 951px) and (max-width: 1180px) and (orientation: landscape) {
+  .grid3 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  .grid3 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .grid3 .card { padding: 8px; border-radius: 16px; min-width: 0; }
+  .grid3 .card-img { border-radius: 12px; }
+  .grid3 .card-badge {
+    left: 7px; top: 7px; font-size: 10px; padding: 3px 8px;
+    max-width: calc(100% - 14px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .grid3 .card-status-badge {
+    right: 7px; top: 30px; font-size: 9.5px; padding: 3px 7px;
+    max-width: calc(100% - 14px);
+  }
+  /* Ikon bandingkan/hati/bagikan 1:1 mengecil supaya bertiga
+     muat di foto kartu kecil tanpa overflow. */
+  .grid3 .card-compare, .grid3 .card-favorite, .grid3 .card-share {
+    width: 34px; height: 34px; min-height: 34px; bottom: 7px; border-radius: 11px;
+  }
+  .grid3 .card-share { right: 6px; }
+  .grid3 .card-favorite { right: 44px; }
+  .grid3 .card-compare { right: 82px; }
+  .grid3 .card-compare svg, .grid3 .card-favorite svg, .grid3 .card-share svg {
+    width: 18px; height: 18px;
+  }
+  .grid3 .card-meta {
+    padding: 9px 3px 0; font-size: 10px; gap: 4px 8px; flex-wrap: wrap;
+  }
+  .grid3 .card h4 { margin: 5px 3px 3px; font-size: 15px; line-height: 1.25; }
+  .grid3 .card p { margin: 0 3px; font-size: 12.5px; line-height: 1.5; }
+  .grid3 .card-block { margin-top: 9px; }
+  .grid3 .card-block-label { margin: 0 3px 5px; font-size: 10px; }
+  .grid3 .card-contents { padding: 1px 9px; border-radius: 11px; }
+  .grid3 .card-contents li {
+    flex-direction: column; align-items: flex-start; gap: 0;
+    padding: 6px 0; font-size: 12.5px; line-height: 1.4;
+  }
+  .grid3 .card-contents small { text-align: left; font-size: 11px; }
+}
+@media (max-width: 380px) {
+  .grid3 { gap: 8px; }
+  .grid3 .card-compare, .grid3 .card-favorite, .grid3 .card-share {
+    width: 32px; height: 32px; min-height: 32px; bottom: 6px; border-radius: 10px;
+  }
+  .grid3 .card-share { right: 5px; }
+  .grid3 .card-favorite { right: 41px; }
+  .grid3 .card-compare { right: 77px; }
+}
+
+/* Halaman login: hanya kartu Masuk/Daftar terpusat di tengah
+   layar (header/footer/Asisten tidak dirender). */
+.is-login-page .wrap { padding-bottom: calc(20px + var(--twsa-safe-area-inset-bottom, 0px)); }
+.is-login-page .wrap > .site-frame { min-height: calc(100dvh - 20px); }
+.is-login-page .site-frame > main { display: flex; }
+.login-only-page {
+  flex: 1 0 auto; width: 100%;
+  display: grid; place-items: center; align-content: center;
+  padding: 24px 0;
+}
+.login-only-page .auth-panel {
+  width: min(480px, 100%); margin-inline: auto;
+  position: static; align-self: center;
+}
+
+/* Mata PIN ramping (keputusan pemilik 2026-12-13): tanpa
+   lingkaran putih yang menutupi ikon saat disentuh/fokus —
+   tombol transparan di semua keadaan, ikon mata/mata-coret
+   tetap terlihat; fokus keyboard ditandai garis aksen tipis. */
+.custom-password-input { padding-right: 44px; }
+.custom-password-toggle {
+  right: 4px; width: 34px; height: 34px; min-height: 34px;
+  border: 0; border-radius: 10px;
+  background: transparent; color: var(--muted);
+  -webkit-tap-highlight-color: transparent;
+}
+.custom-password-toggle::after { content: none; }
+.custom-password-toggle:hover,
+.custom-password-toggle:active,
+.custom-password-toggle:focus {
+  background: transparent; border-color: transparent;
+  color: var(--accent-ink); box-shadow: none;
+}
+.custom-password-toggle:focus-visible {
+  background: transparent;
+  outline: 2px solid var(--accent-ink); outline-offset: 1px;
+}
+.custom-password-toggle[aria-pressed="true"] {
+  background: transparent; color: var(--accent-ink);
+}
+
+/* Chip sisa kuota di kepala panel, di bawah judul — tidak
+   tumpang tindih dengan tombol tutup di HP. */
+.mentor-head { align-items: flex-start; }
+.mentor-head-main .mentor-chip-quota {
+  justify-self: start; max-width: 100%;
+  margin: 3px 0 2px; white-space: normal; text-align: left;
+}
