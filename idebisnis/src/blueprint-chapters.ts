@@ -39,7 +39,10 @@ export interface Chapter {
 }
 
 export const CHAPTER_OUTLINES: Record<
-  Exclude<BlueprintSlug, "snack-box-rumahan" | "ayam-geprek-rumahan" | "es-teh-jumbo">,
+  Exclude<
+    BlueprintSlug,
+    "snack-box-rumahan" | "ayam-geprek-rumahan" | "es-teh-jumbo"
+  >,
   Chapter[]
 > = {
   "dimsum-frozen": [
@@ -748,7 +751,7 @@ export const CHAPTER_RATIONALE: Record<BlueprintSlug, string> = {
   "ayam-geprek-rumahan":
     "9 bab karena satu dapur melayani dua jualan — geprek sambal bawang dan crispy polos — jadi level pedas terukur, batch mengikuti jam makan, keamanan pangan ayam, dan helper dapur dibahas khusus. Tiap bab yang butuh dokumen merujuk dokumen panduannya, jadi blueprint ini sistem panduan menjalankan usaha, bukan sekadar bacaan.",
   "es-teh-jumbo":
-    "9 bab karena usaha volume cup kecil: titik jualan, takaran biang dan sirup yang konsisten, kecepatan saji jam ramai, stok es dan cup, serta penjaga gerobak dibahas khusus. Tiap bab yang butuh dokumen merujuk dokumen panduannya, jadi blueprint ini sistem panduan menjalankan usaha, bukan sekadar bacaan.",
+    "9 bab karena usaha volume ini ditentukan titik jualan dan jam haus, takaran biang dan sirup yang konsisten, stok bahan yang berputar cepat, kebersihan air dan es, dan penjaga gerobak yang memegang takaran serta kas. Tiap bab yang butuh dokumen merujuk dokumen panduannya, jadi blueprint ini sistem panduan menjalankan usaha, bukan sekadar bacaan.",
   "rosok-lapak":
     "8 bab karena inti bisnisnya memilah, menimbang transparan, menjaga modal tunai, mengelola pekerja lapak, dan menjual ke pengepul pada harga yang tepat. Tiap bab yang butuh dokumen merujuk dokumen panduannya, jadi blueprint ini sistem panduan menjalankan usaha, bukan sekadar bacaan.",
 };

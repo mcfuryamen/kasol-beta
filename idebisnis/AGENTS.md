@@ -13,11 +13,21 @@ ini. Port dev tetap **13133**.
   Jangan tambah database lokal, sesi buatan sendiri, atau
   service-role key. Env hanya `SUPABASE_URL` +
   `SUPABASE_ANON_KEY` publik (alias `VITE_*`).
+- Satu kode lokal = preview = deploy (keputusan pemilik
+  2026-12-13): perubahan UI/fungsi di preview artifact Ide Bisnis
+  wajib diporting ke folder ini pada batch yang sama (dan
+  sebaliknya), kecuali adaptasi runtime yang disengaja — sesi
+  Supabase Auth browser, `api.ts`/`supabase.ts` ke Edge Function,
+  aset modul teks base64, shim safe-area/FIELDS di App/theme.
+  Jangan membuat implementasi UI terpisah yang menyimpang.
 - CMS `site_content.ide_bisnis_cms_*`: publik hanya status
   tayang/tampil, draft disaring `api.getCmsContent` +
-  `applyCmsContent`. Draft blueprint belum publik (Es Teh
-  Jumbo, Seblak Prasmanan, Cuci Sepatu/Helm/Tas) jangan
-  diimpor `data.ts` sebelum pemilik menyetujui publikasi.
+  `applyCmsContent`. Es Teh Jumbo sudah publik atas permintaan
+  pemilik 2026-12-13 (kartu + materi + SOP di BLUEPRINTS, foto
+  `src/assets/es-teh-jumbo.ts`). Draft blueprint belum publik
+  (Seblak Prasmanan, Cuci Sepatu/Helm/Tas) jangan diimpor
+  `data.ts` sebelum pemilik menyetujui publikasi — isi draft
+  tidak boleh masuk bundle publik.
 - Menyimpan worksheet tidak menandai checklist selesai; hanya
   `verify_checklist` dari tombol akhir modal detail checklist.
   Jumlah item checklist per bab sinkron dengan Edge Function

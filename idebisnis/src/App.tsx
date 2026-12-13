@@ -16,6 +16,9 @@ import { LEGAL_PAGES, LegalPage, type LegalPageId } from "./legal";
 import { ALL_FAQS, FAQ_CATEGORIES, HOME_FAQS } from "./faq";
 import {
 BLUEPRINTS,
+allBlueprints,
+blueprintBySlug,
+registerDynamicBlueprints,
 PACKAGES,
 SELLABLE_PACKAGES,
 applyCmsContent,
@@ -68,8 +71,8 @@ import mentorAvatar from "./assets/mentor-avatar";
 const FIELDS = {
   registerAccount: { name: { maxLength: 80, required: true }, pin: { maxLength: 6, required: true } },
   loginAccount: { whatsapp: { maxLength: 20, required: true }, pin: { maxLength: 12, required: true } },
-  validatePromo: { promoCode: { maxLength: 32 } },
-  createOrder: { referralCode: { maxLength: 40 }, note: { maxLength: 300 } },
+  kodeUniversal: { code: { maxLength: 40 } },
+  createOrder: { note: { maxLength: 300 } },
   saveTemplateEdit: { content: { title: { maxLength: 200, required: true }, purpose: { maxLength: 1000 }, useWhen: { maxLength: 1000 }, sections: { heading: { maxLength: 200, required: true }, items: { maxLength: 2000 } } } },
   mentorAsk: { question: { maxLength: 800, required: true } },
 };
@@ -171,7 +174,55 @@ type View =
   | { name: "legal"; page: LegalPageId };
 
 const bySlug = (slug: string): Blueprint =>
-  BLUEPRINTS.find((b) => b.slug === slug) ?? (BLUEPRINTS[0] as Blueprint);
+  blueprintBySlug(slug) ?? (BLUEPRINTS[0] as Blueprint);
+
+/* Blueprint dinamis dari katalog Control (konsep artikel): entri
+   berstatus tampil yang belum ada di BLUEPRINTS bawaan jadi kartu
+   dari metadata katalog apa adanya. Angka yang tidak ada di
+   katalog tampil "—" (tidak dikarang); materi/worksheet/SOP dari
+   konten CMS tayang slug yang sama. */
+function dynamicBlueprintFromCatalog(
+  entry: ApiResponse<typeof api, "getCatalog">["entries"][number],
+): Blueprint {
+  const mono = entry.name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0]?.toUpperCase() ?? "")
+    .join("") || "IB";
+  const place =
+    entry.place === "Dari rumah" || entry.place === "Keliling"
+      ? entry.place
+      : "Perlu tempat";
+  return {
+    slug: entry.websiteSlug,
+    mono,
+    tile: "t2",
+    title: entry.name,
+    category: entry.category || "Lainnya",
+    tagline: entry.description || entry.name,
+    desc: entry.description || entry.name,
+    img: entry.imageUrl ?? blueprintPackage3d,
+    imgAlt: entry.name,
+    modalMin: 0,
+    modalMax: 0,
+    margin: "—",
+    bep: "—",
+    bepLabel: "Estimasi di materi",
+    balikModal: "—",
+    tempat: place,
+    waktuMulai: "—",
+    appName: entry.bundleApp || "kaki5",
+    appDesc: `Aplikasi bundle ${entry.bundleApp || "Kasol"} pendukung usaha ini.`,
+    pelanggan: "—",
+    produkInti: entry.name,
+    kanal: "—",
+    risiko: "—",
+    alat: [],
+    bahan: [],
+    calc: { bahan: 0, kemasan: 0, lain: 0, harga: 0, targetHari: 0, tetapBulan: 0, modal: 0, satuan: "unit" },
+  };
+}
 
 function packageName(id: PackageId): string {
   return PACKAGES.find((p) => p.id === id)?.name ?? id;
@@ -363,22 +414,22 @@ function hashToView(hash: string): View {
          lama yang sekarang hidup di panel tab itu. */
       return {
         name: "detail",
-        slug: arg && BLUEPRINTS.some((b) => b.slug === arg) ? arg : (BLUEPRINTS[0] as Blueprint).slug,
+        slug: arg && /^[a-z0-9][a-z0-9-]{0,79}$/.test(arg) ? arg : (BLUEPRINTS[0] as Blueprint).slug,
         pkg: isPackageId(arg2) ? arg2 : undefined,
         tab: arg2 === "template" || arg3 === "template" ? "template" : undefined,
       };
     case "belajar":
-      return { name: "learn", slug: arg && BLUEPRINTS.some((b) => b.slug === arg) ? arg : (BLUEPRINTS[0] as Blueprint).slug };
+      return { name: "learn", slug: arg && /^[a-z0-9][a-z0-9-]{0,79}$/.test(arg) ? arg : (BLUEPRINTS[0] as Blueprint).slug };
     case "template":
       return {
         name: "templates",
-        slug: arg && BLUEPRINTS.some((b) => b.slug === arg) ? arg : (BLUEPRINTS[0] as Blueprint).slug,
+        slug: arg && /^[a-z0-9][a-z0-9-]{0,79}$/.test(arg) ? arg : (BLUEPRINTS[0] as Blueprint).slug,
         doc: arg2 || undefined,
       };
     case "checkout":
       return {
         name: "checkout",
-        slug: arg && BLUEPRINTS.some((b) => b.slug === arg) ? arg : (BLUEPRINTS[0] as Blueprint).slug,
+        slug: arg && /^[a-z0-9][a-z0-9-]{0,79}$/.test(arg) ? arg : (BLUEPRINTS[0] as Blueprint).slug,
         pkg: isPackageId(arg2) ? arg2 : "blueprint_app",
       };
     case "faq":
@@ -403,7 +454,7 @@ function hashToView(hash: string): View {
 function calcHash(hash: string): { slug?: string } | null {
   const [head, arg] = hash.replace(/^#/, "").split("/");
   if (head !== "kalkulator") return null;
-  return { slug: arg && BLUEPRINTS.some((b) => b.slug === arg) ? arg : undefined };
+  return { slug: arg && /^[a-z0-9][a-z0-9-]{0,79}$/.test(arg) ? arg : undefined };
 }
 
 /* Scroll ke atas halaman. Yang benar-benar scroll di shell Muse bukan
@@ -563,6 +614,30 @@ export function App() {
   }, [cms.data]);
   const cmsUnavailable =
     cms.isError || (cms.data !== undefined && !cms.data.reachable);
+  /* Katalog dinamis: entri Control tampil yang belum dikenal jadi
+     blueprint tampil tanpa deploy (konsep artikel). */
+  const catalogRoot = useQuery({
+    queryKey: ["catalog"],
+    queryFn: () => api.getCatalog({}),
+    staleTime: 30_000,
+    refetchInterval: 60_000,
+  });
+  const dynamicSignatureRef = useRef<string>("");
+  useEffect(() => {
+    if (!catalogRoot.data?.reachable) return;
+    const dynamic = catalogRoot.data.entries
+      .filter(
+        (entry) =>
+          entry.status === "tampil" &&
+          !BLUEPRINTS.some((b) => b.slug === entry.websiteSlug),
+      )
+      .map(dynamicBlueprintFromCatalog);
+    const signature = registerDynamicBlueprints(dynamic);
+    if (signature !== dynamicSignatureRef.current) {
+      dynamicSignatureRef.current = signature;
+      setCmsRenderTick((tick) => tick + 1);
+    }
+  }, [catalogRoot.data]);
   /* Mode preview draft CMS hanya aktif di deployment preview yang
      menyetel IDE_BISNIS_CMS_DRAFT_PREVIEW; publik tidak pernah
      menerima entri draft dari server. */
@@ -584,8 +659,9 @@ export function App() {
      getState.favorites); tanpa login daftar ini kosong. */
   const favoriteSlugs = state.data?.favorites ?? [];
   /* Ringkasan referral akun (server, lewat getState.referral):
-     kode + tier fee 8/10/15% + angka penjualan/fee bila Control
-     sudah mengembalikan datanya; tanpa login null. */
+     kode + tier fee bulanan per item (keputusan 2026-12-13) +
+     angka penjualan/fee bila Control sudah mengembalikan
+     datanya; tanpa login null. */
   const referralSummary = state.data?.referral ?? null;
 
   // Token tersimpan tapi sesi sudah tidak sah (kedaluwarsa/dicabut):
@@ -727,7 +803,7 @@ export function App() {
       return parsed
         .filter(
           (s): s is string =>
-            typeof s === "string" && BLUEPRINTS.some((b) => b.slug === s),
+            typeof s === "string" && /^[a-z0-9][a-z0-9-]{0,79}$/.test(s),
         )
         .filter((s, i, arr) => arr.indexOf(s) === i)
         .slice(0, 3);
@@ -1058,6 +1134,8 @@ export function App() {
                 onAuth={setToken}
                 orders={orders}
                 ordersError={state.data?.ordersError ?? null}
+                ordersErrorKind={state.data?.ordersErrorKind ?? null}
+                onRetryOrders={() => state.refetch()}
                 progress={progress}
                 worksheet={worksheet}
                 favoriteSlugs={favoriteSlugs}
@@ -1091,6 +1169,10 @@ export function App() {
                 setToken(nextToken);
                 setPendingFavorite(favoriteLoginTarget);
                 setFavoriteLoginTarget(null);
+              }}
+              go={(v) => {
+                setFavoriteLoginTarget(null);
+                go(v);
               }}
             />
           )}
@@ -1712,7 +1794,20 @@ function CustomNumberField({
 
 /* Gerbang Akun Kasol: satu akun WA + PIN 6 digit untuk idebisnis dan
    aplikasi Kasol lain (pola mitra). Dipakai di Blueprint Saya & Checkout. */
-function KasolLogin({ onAuth }: { onAuth: (token: string) => void }) {
+function KasolLogin({
+  onAuth,
+  go,
+  narasiTertukar = false,
+}: {
+  onAuth: (token: string) => void;
+  go: (v: View) => void;
+  /* Halaman Blueprint Saya (keputusan pemilik 2026-12-13): narasi
+     form ditukar dengan kartu info pertama di kolom kiri — form
+     memakai subjudul singkat WA + PIN tanpa judul, kartu kiri
+     memakai narasi masuk yang semula di form. Pemakaian lain
+     (checkout, modal favorit) tetap narasi bawaan. */
+  narasiTertukar?: boolean;
+}) {
   const queryClient = useQueryClient();
   const [tab, setTab] = useState<"masuk" | "daftar">("masuk");
   const [name, setName] = useState("");
@@ -1731,7 +1826,19 @@ function KasolLogin({ onAuth }: { onAuth: (token: string) => void }) {
       queryClient.invalidateQueries({ queryKey: ["state"] });
     },
     onError: (e) => {
-      const message = e instanceof Error ? e.message : "Gagal masuk. Coba lagi.";
+      /* Pesan teknis/Inggris mentah (mis. "Something went wrong")
+         tidak pernah ditampilkan ke pengguna: ganti bahasa
+         pengguna yang jujur sesuai tab yang sedang dibuka. */
+      const raw = e instanceof Error ? e.message : "";
+      const message =
+        !raw ||
+        /something went wrong|failed to fetch|network|unexpected|internal server|boot_error/i.test(
+          raw,
+        )
+          ? tab === "daftar"
+            ? "Pendaftaran lagi gagal, akunmu belum dibuat. Coba lagi beberapa menit ya."
+            : "Masuk lagi gagal. Coba lagi beberapa menit ya."
+          : raw;
       setError(message);
       if (message.includes("sudah punya Akun Kasol")) setTab("masuk");
     },
@@ -1750,8 +1857,23 @@ function KasolLogin({ onAuth }: { onAuth: (token: string) => void }) {
     auth.mutate();
   };
   const digits = (v: string, max = 6) => v.replace(/\D/g, "").slice(0, max);
+  /* Tinggi kartu diterbitkan sebagai --auth-panel-h supaya CSS
+     sticky bisa menaruh kartu persis di tengah vertikal layar
+     (keputusan pemilik 2026-12-13), termasuk saat tab Daftar
+     membuat kartu lebih tinggi. */
+  const panelRef = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    const el = panelRef.current;
+    if (!el) return;
+    const publish = () =>
+      el.style.setProperty("--auth-panel-h", `${el.offsetHeight}px`);
+    publish();
+    const observer = new ResizeObserver(publish);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
   return (
-    <form className="panel auth-panel" onSubmit={submit} noValidate>
+    <form ref={panelRef} className="panel auth-panel" onSubmit={submit} noValidate>
       <div className="auth-tabs" role="tablist" aria-label="Masuk atau daftar Akun Kasol">
         <button
           type="button"
@@ -1778,9 +1900,21 @@ function KasolLogin({ onAuth }: { onAuth: (token: string) => void }) {
           Daftar
         </button>
       </div>
+      {tab === "masuk" && !narasiTertukar && <h4>Masuk dengan Akun Kasol</h4>}
       <p className="sub">
-        WA + PIN 6 digit membuka Blueprint Saya, favorit, checkout, dan
-        progress belajarmu.
+        {narasiTertukar ? (
+          <>
+            WA + PIN 6 digit membuka Blueprint Saya, favorit, checkout, dan
+            progress belajarmu.
+          </>
+        ) : (
+          <>
+            Masuk dengan nomor WA + PIN Akun Kasolmu. Blueprint, favorit, dan
+            progress belajarmu nempel ke akun ini. Sesimu tersimpan di
+            perangkat ini, jadi kamu tidak perlu masuk lagi setiap membuka
+            halaman ini.
+          </>
+        )}
       </p>
       {tab === "daftar" && (
         <>
@@ -1817,44 +1951,70 @@ function KasolLogin({ onAuth }: { onAuth: (token: string) => void }) {
         spellCheck={false}
         placeholder="08xxxxxxxxxx"
       />
-      <div className={tab === "daftar" ? "pin-grid" : undefined}>
-      <PinField
-        id="kasol-pin"
-        label="PIN 6 digit"
-        value={pin}
-        onChange={(value) => setPin(digits(value, tab === "masuk" ? 12 : 6))}
-        autoComplete={tab === "daftar" ? "new-password" : "current-password"}
-        inputProps={
-          tab === "daftar" ? FIELDS.registerAccount.pin : FIELDS.loginAccount.pin
-        }
-      />
-      {tab === "daftar" && (
+      {tab === "daftar" ? (
+        /* PIN + Ulangi PIN satu baris sejajar grid 2 kolom
+           (keputusan pemilik 2026-12-13). */
+        <div className="pin-grid">
+          <div>
+            <PinField
+              id="kasol-pin"
+              label="PIN 6 digit"
+              value={pin}
+              onChange={(value) => setPin(digits(value, 6))}
+              autoComplete="new-password"
+              inputProps={FIELDS.registerAccount.pin}
+            />
+          </div>
+          <div>
+            <PinField
+              id="kasol-pin2"
+              label="Ulangi PIN"
+              value={pin2}
+              onChange={(value) => setPin2(digits(value))}
+              autoComplete="new-password"
+            />
+          </div>
+        </div>
+      ) : (
         <PinField
-          id="kasol-pin2"
-          label="Ulangi PIN"
-          value={pin2}
-          onChange={(value) => setPin2(digits(value))}
-          autoComplete="new-password"
+          id="kasol-pin"
+          label="PIN 6 digit"
+          value={pin}
+          onChange={(value) => setPin(digits(value, 12))}
+          autoComplete="current-password"
+          inputProps={FIELDS.loginAccount.pin}
         />
       )}
-      </div>
       {error && (
         <p className="alert" role="alert" style={{ marginBottom: 12 }}>
           {error}
         </p>
       )}
       <button type="submit" className="btn btn-lime" style={{ width: "100%" }} disabled={auth.isPending}>
-        {auth.isPending ? "Memproses…" : tab === "masuk" ? "Masuk →" : "Daftar Mitra"}
+        {auth.isPending ? "Memproses…" : tab === "masuk" ? "Masuk →" : "Daftar Akun Kasol"}
       </button>
       <p style={{ color: "var(--muted)", fontSize: 14, lineHeight: 1.65, margin: "12px 0 0" }}>
-        {tab === "masuk" ? (
-          <>
-            Belum punya akun? Pindah ke tab Daftar.
-          </>
-        ) : (
-          "Sudah punya Akun Kasol dari kaki5 / mitra? Pindah ke tab Masuk."
-        )}
+        {tab === "masuk"
+          ? "Belum punya akun? Pindah ke tab Daftar."
+          : "Sudah punya Akun Kasol? Pindah ke tab Masuk."}
       </p>
+      {tab === "daftar" && (
+        <p className="checkout-legal">
+          Dengan mendaftar, kamu menyetujui{" "}
+          <button type="button" onClick={() => go({ name: "legal", page: "syarat" })}>
+            Syarat &amp; Ketentuan
+          </button>{" "}
+          dan{" "}
+          <button type="button" onClick={() => go({ name: "legal", page: "refund" })}>
+            Kebijakan Refund
+          </button>
+          , serta memahami{" "}
+          <button type="button" onClick={() => go({ name: "legal", page: "privasi" })}>
+            Kebijakan Privasi
+          </button>
+          .
+        </p>
+      )}
     </form>
   );
 }
@@ -1869,10 +2029,12 @@ function FavoriteLoginModal({
   target,
   onClose,
   onAuth,
+  go,
 }: {
   target: { slug: string; favorite: boolean };
   onClose: () => void;
   onAuth: (token: string) => void;
+  go: (v: View) => void;
 }) {
   const b = bySlug(target.slug);
   useEffect(() => {
@@ -1923,7 +2085,7 @@ function FavoriteLoginModal({
             </>
           )}
         </p>
-        <KasolLogin onAuth={onAuth} />
+        <KasolLogin onAuth={onAuth} go={go} />
       </div>
     </div>
   );
@@ -2152,9 +2314,10 @@ function ShareModal({
             <>
               Kamu sedang masuk Akun Kasol, jadi tautan ini otomatis membawa
               kode referralmu <b>{referralCode}</b> — pembelian lewat tautan
-              ini tercatat dengan kodemu. Fee referralmu bertingkat 8%, 10%,
-              sampai 15% mengikuti total penjualan terverifikasimu — pantau
-              tier dan feemu di Blueprint Saya.
+              ini tercatat dengan kodemu, dan pembeli dapat diskon 5%
+              untuk pembelian pertamanya. Fee referral mitra bertingkat
+              8%, 10%, sampai 15% mengikuti item terverifikasi bulan
+              berjalan — pantau tier dan feemu di Blueprint Saya.
             </>
           ) : (
             <>
@@ -2927,8 +3090,9 @@ function Catalog({
      pencarian (keputusan pemilik 2026-12-11): satu panel terbuka pada
      satu waktu, opsi-opsinya berbaris horizontal di bawah tombol. */
   const [openFilter, setOpenFilter] = useState<"modal" | "kategori" | "tempat" | null>(null);
-  const categories = ["Semua", ...new Set(BLUEPRINTS.map((b) => b.category))];
-  const filtered = BLUEPRINTS.filter((b) => {
+  const catalogBlueprints = allBlueprints();
+  const categories = ["Semua", ...new Set(catalogBlueprints.map((b) => b.category))];
+  const filtered = catalogBlueprints.filter((b) => {
     if (q && !`${b.title} ${b.category} ${b.appName}`.toLowerCase().includes(q.toLowerCase()))
       return false;
     if (b.modalMin > modal * 1000000) return false;
@@ -3304,10 +3468,11 @@ function CompareModal({
       );
     }
     const before = entry?.packages[pkg].priceBefore ?? null;
+    const discounted = before !== null && before > price;
     return (
-      <span className={`compare-price${before !== null && before > price ? " has-strike" : ""}`}>
-        {rupiah(price)}
-        {before !== null && before > price && (
+      <span className={`compare-price${discounted ? " has-discount" : ""}`}>
+        <span className="price-after">{rupiah(price)}</span>
+        {discounted && before !== null && (
           <small>
             <s>{rupiah(before)}</s>
           </small>
@@ -3515,12 +3680,18 @@ function selectedPackageLabel(id: PackageId, b: Blueprint): string {
    disesuaikan = ikon pensil kecil. */
 type ChapterStatusKind = "preview" | "done" | "locked" | "open" | "pending";
 
-function ChapterStatusIcon({ kind }: { kind: ChapterStatusKind }) {
+function ChapterStatusIcon({
+  kind,
+  size = 30,
+}: {
+  kind: ChapterStatusKind;
+  size?: number;
+}) {
   if (kind === "open") return null;
   return (
     <svg
-      width="30"
-      height="30"
+      width={size}
+      height={size}
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
@@ -3564,8 +3735,10 @@ function ChapterStatusIcon({ kind }: { kind: ChapterStatusKind }) {
    lain tetap berikon + tooltip seperti sebelumnya. */
 function ChapterStatusBadge({
   status,
+  size,
 }: {
   status: { kind: ChapterStatusKind; label: string };
+  size?: number;
 }) {
   if (status.kind === "open") return null;
   return (
@@ -3574,7 +3747,7 @@ function ChapterStatusBadge({
       data-tooltip={status.label}
       aria-hidden="true"
     >
-      <ChapterStatusIcon kind={status.kind} />
+      <ChapterStatusIcon kind={status.kind} size={size} />
     </span>
   );
 }
@@ -3812,44 +3985,51 @@ function Detail({
         <div className="detail-package-panel">
           <span className="eyebrow">Pilih paket</span>
           <div style={{ display: "grid", gap: 8, marginTop: 10 }} role="radiogroup" aria-label="Pilihan paket">
-            {SELLABLE_PACKAGES.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                role="radio"
-                aria-checked={pkg === p.id}
-                className={`pkg${pkg === p.id ? " on" : ""}`}
-                onClick={() => onPkgChange(p.id)}
-              >
-                <h4>
-                  <span className="pkg-title">
-                    <span className="pkg-dot" aria-hidden="true" />
-                    {p.name}
-                  </span>
-                  <span className="pkg-badges">
-                    {pkg === p.id && <em>✓ Terpilih</em>}
-                  </span>
-                </h4>
-                <p>{packageDesc(p.id, b)}</p>
-                <div className={priceFor(p.id) !== null ? "price" : "price price-note"}>
-                  <span className={`pkg-price-main${entry?.status === "tampil" && entry.packages[p.id].priceBefore !== null && priceFor(p.id) !== null && (entry.packages[p.id].priceBefore ?? 0) > (priceFor(p.id) ?? 0) ? " has-strike" : ""}`}>
-                    {catalogPriceLabel(catalog, entry, priceFor(p.id))}
-                    {entry?.status === "tampil" &&
-                    entry.packages[p.id].priceBefore !== null &&
-                    priceFor(p.id) !== null &&
-                    (entry.packages[p.id].priceBefore ?? 0) > (priceFor(p.id) ?? 0) ? (
-                      <small>
-                        {" "}
-                        <s>{rupiah(entry.packages[p.id].priceBefore ?? 0)}</s>
-                      </small>
-                    ) : null}
-                  </span>
-                  {p.id === "blueprint_app_template" && (
-                    <em className="pkg-complete">Paling lengkap</em>
-                  )}
-                </div>
-              </button>
-            ))}
+            {SELLABLE_PACKAGES.map((p) => {
+              const price = priceFor(p.id);
+              const before =
+                entry?.status === "tampil" ? entry.packages[p.id].priceBefore : null;
+              const discounted = before !== null && price !== null && before > price;
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={pkg === p.id}
+                  className={`pkg${pkg === p.id ? " on" : ""}`}
+                  onClick={() => onPkgChange(p.id)}
+                >
+                  <h4>
+                    <span className="pkg-title">
+                      <span className="pkg-dot" aria-hidden="true" />
+                      {p.name}
+                    </span>
+                    <span className="pkg-badges">
+                      {pkg === p.id && <em>✓ Terpilih</em>}
+                    </span>
+                  </h4>
+                  <p>{packageDesc(p.id, b)}</p>
+                  <div
+                    className={`${price !== null ? "price" : "price price-note"}${discounted ? " has-discount" : ""}`}
+                  >
+                    <span className="pkg-price-main">
+                      <span className="price-after">
+                        {catalogPriceLabel(catalog, entry, price)}
+                      </span>
+                      {discounted && before !== null ? (
+                        <small>
+                          {" "}
+                          <s>{rupiah(before)}</s>
+                        </small>
+                      ) : null}
+                    </span>
+                    {p.id === "blueprint_app_template" && (
+                      <em className="pkg-complete">Paling lengkap</em>
+                    )}
+                  </div>
+                </button>
+              );
+            })}
           </div>
           {templateActive && pkg === "blueprint_app_template" ? (
             <button
@@ -4448,10 +4628,14 @@ function Learn({
               >
                 <span className="st">{chapterDone(i) ? "✓" : i + 1}</span>
                 {c.title}
+                {/* Status terkunci di daftar bab: ikon gembok saja,
+                    tanpa teks (maknanya tetap di aria-label tombol
+                    + tooltip ikon). */}
                 {locked && (
-                  <span style={{ marginLeft: "auto", fontSize: 12, letterSpacing: ".06em", textTransform: "uppercase" }}>
-                    terkunci
-                  </span>
+                  <ChapterStatusBadge
+                    status={{ kind: "locked", label: "Terkunci" }}
+                    size={20}
+                  />
                 )}
               </button>
             );
@@ -5258,7 +5442,7 @@ function MentorAI({
   const [open, setOpen] = useState(false);
   const [input, setInput] = useState("");
   const [messagesByChapter, setMessagesByChapter] = useState<
-    Record<number, MentorMsg[]>
+    Record<string, MentorMsg[]>
   >({});
   const [error, setError] = useState("");
   const [failedPayload, setFailedPayload] = useState<MentorAskPayload | null>(
@@ -5268,6 +5452,8 @@ function MentorAI({
     total: number;
     used: number;
     remaining: number;
+    at: number;
+    token: string;
   } | null>(null);
   const [suggestionChoice, setSuggestionChoice] = useState<
     Record<string, boolean>
@@ -5281,7 +5467,8 @@ function MentorAI({
   const closeRef = useRef<HTMLButtonElement | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
-  const messages = messagesByChapter[chapter] ?? [];
+  const threadKey = `${b.slug}:${chapter}`;
+  const messages = messagesByChapter[threadKey] ?? [];
   const worksheetFields = (worksheetFor(b)[chapter] ?? []).flatMap(
     (group) => group.fields,
   );
@@ -5308,16 +5495,36 @@ function MentorAI({
       }),
     staleTime: 30_000,
   });
-  const quota = quotaOverride ?? status.data?.quota ?? null;
+  /* Kuota sesudah tanya tampil seketika dari respons ask, lalu
+     status segar yang ter-refetch sesudahnya mengambil alih —
+     override lama tidak menutupi perubahan jatah dari admin,
+     dan tidak ikut terbawa saat akun berganti. */
+  const quota =
+    quotaOverride &&
+    quotaOverride.token === token &&
+    quotaOverride.at >= status.dataUpdatedAt
+      ? quotaOverride
+      : (status.data?.quota ?? null);
   const access = status.data?.access;
-  const canAsk = access === "ok" && unlocked;
+  const canAsk = access === "ok" && unlocked && status.data?.provider != null;
+
+  useEffect(() => {
+    setError("");
+    setFailedPayload(null);
+    setQuotaOverride(null);
+    setSopConfirm(null);
+  }, [token, b.slug]);
 
   const ask = useMutation({
     mutationFn: async (payload: MentorAskPayload) => api.mentorAsk(payload),
     onSuccess: (data, payload) => {
       setError("");
       setFailedPayload(null);
-      setQuotaOverride(data.quota);
+      setQuotaOverride({
+        ...data.quota,
+        at: Date.now(),
+        token: payload.sessionToken ?? "",
+      });
       idRef.current += 1;
       const msg: MentorMsg = {
         id: idRef.current,
@@ -5329,12 +5536,10 @@ function MentorAI({
         suggestions: data.worksheetSuggestions,
         sop: data.sop,
       };
+      const key = `${payload.blueprintSlug}:${payload.chapterIndex}`;
       setMessagesByChapter((prev) => ({
         ...prev,
-        [payload.chapterIndex]: [
-          ...(prev[payload.chapterIndex] ?? []),
-          msg,
-        ],
+        [key]: [...(prev[key] ?? []), msg],
       }));
       queryClient.invalidateQueries({ queryKey: ["mentor-status"] });
     },
@@ -5477,7 +5682,7 @@ function MentorAI({
     };
     setMessagesByChapter((prev) => ({
       ...prev,
-      [chapter]: [...(prev[chapter] ?? []), userMsg],
+      [threadKey]: [...(prev[threadKey] ?? []), userMsg],
     }));
     setError("");
     setFailedPayload(null);
@@ -5633,10 +5838,12 @@ function MentorAI({
               <span>
                 {status.isPending
                   ? "Memeriksa status Mentor…"
-                  : status.data?.provider === "gateway"
-                    ? "Aktif · siap menemani belajarmu"
-                    : status.data?.access === "login"
-                      ? "Segera hadir · masuk untuk memakai Mentor"
+                  : status.data?.access === "login"
+                    ? status.data?.provider === "gateway"
+                      ? "Aktif · masuk untuk memakai Mentor"
+                      : "Masuk untuk memakai Mentor"
+                    : status.data?.provider === "gateway"
+                      ? "Aktif · siap menemani belajarmu"
                       : status.data?.enabled
                         ? "Segera hadir · kamu bisa mencobanya lebih dulu"
                         : "Segera hadir · belum diaktifkan"}
@@ -5676,6 +5883,13 @@ function MentorAI({
                   }`
                 : "Kuota nempel Akun Kasol"}
             </span>
+            {status.data?.provider === "gateway" && status.data.aiProvider && (
+              <span className="mentor-chip">
+                Otak AI: {status.data.aiProvider}
+                {status.data.aiModel ? ` · ${status.data.aiModel}` : ""}
+                {status.data.aiTrial ? " · provider trial" : ""}
+              </span>
+            )}
           </div>
           <div className="mentor-scroll" ref={scrollRef}>
             {status.isPending ? (
@@ -5768,7 +5982,7 @@ function MentorAI({
               </div>
             ) : null}
 
-            {messages.length === 0 && (
+            {messages.length === 0 && canAsk && (
               <div
                 className="mentor-quick"
                 role="group"
@@ -5804,7 +6018,10 @@ function MentorAI({
                     )}
 
                     {msg.suggestions && msg.suggestions.length > 0 && (
-                      <div className="mentor-action-card">
+                      <div
+                        className="mentor-action-card"
+                        id={`mentor-suggestions-${msg.id}`}
+                      >
                         <b>Saran isian worksheet</b>
                         <p className="mentor-action-sub">
                           Periksa dulu sebelum diterapkan. Kolom yang sudah
@@ -5893,7 +6110,10 @@ function MentorAI({
                     )}
 
                     {msg.sop && (
-                      <div className="mentor-action-card">
+                      <div
+                        className="mentor-action-card"
+                        id={`mentor-sop-${msg.id}`}
+                      >
                         <b>Draf SOP: {msg.sop.title}</b>
                         <p className="mentor-action-sub">
                           <b>Tujuan:</b> {msg.sop.purpose}
@@ -6040,10 +6260,12 @@ function MentorAI({
                               disabled={!canAsk || ask.isPending}
                               onClick={() => {
                                 if (msg.suggestions && msg.suggestions.length > 0) {
-                                  scrollRef.current?.scrollTo({
-                                    top: scrollRef.current.scrollHeight,
-                                    behavior: "smooth",
-                                  });
+                                  document
+                                    .getElementById(`mentor-suggestions-${msg.id}`)
+                                    ?.scrollIntoView({
+                                      behavior: "smooth",
+                                      block: "nearest",
+                                    });
                                   return;
                                 }
                                 send(
@@ -6062,10 +6284,10 @@ function MentorAI({
                               type="button"
                               className="mentor-action-btn"
                               disabled
-                              aria-label="Masukkan ke worksheet — worksheet interaktif baru tersedia untuk Snack Box Rumahan"
+                              aria-label="Masukkan ke worksheet — bab ini tidak punya kolom worksheet"
                             >
                               Masukkan ke worksheet
-                              <small>baru Snack Box</small>
+                              <small>tanpa worksheet</small>
                             </button>
                           )}
                           <button
@@ -6074,10 +6296,12 @@ function MentorAI({
                             disabled={!canAsk || ask.isPending}
                             onClick={() => {
                               if (msg.sop) {
-                                scrollRef.current?.scrollTo({
-                                  top: scrollRef.current.scrollHeight,
-                                  behavior: "smooth",
-                                });
+                                document
+                                  .getElementById(`mentor-sop-${msg.id}`)
+                                  ?.scrollIntoView({
+                                    behavior: "smooth",
+                                    block: "nearest",
+                                  });
                                 return;
                               }
                               send(
@@ -6445,6 +6669,25 @@ function GenericFinalRecommendation({
     );
     if (harga > 0 && hpp > 0 && sisa / harga < 0.25) {
       warnings.push("Margin per porsi di bawah 25% itu tipis untuk harga ayam dan cabai yang naik-turun — naikkan harga, ubah ukuran potongan secara terbuka, atau tekan HPP sebelum jualan.");
+    }
+  } else if (b.slug === "es-teh-jumbo") {
+    const harga = num("harga_original");
+    const hpp = num("hpp_bahan") + num("hpp_kemasan") + num("hpp_lain");
+    const sisa = harga > 0 && hpp > 0 ? harga - hpp : 0;
+    /* 26 hari jualan/bulan, sama dengan contoh hitungan materi. */
+    const bep = (tambahan: number) =>
+      sisa > 0 && num("tetap_bulan") > 0
+        ? Math.ceil((num("tetap_bulan") + tambahan) / sisa / 26)
+        : null;
+    rows.push(
+      { label: "HPP & sisa per cup", value: hpp > 0 ? `HPP ${rupiah(hpp)}/cup${sisa > 0 ? ` · sisa ${rupiah(sisa)}/cup (${Math.round((sisa / harga) * 100)}%)` : ""}` : "Isi HPP per cup di Bab 3 dulu" },
+      { label: "BEP biaya tetap saja", value: bep(0) !== null ? `±${bep(0)} cup/hari (26 hari jualan, belum termasuk penghasilan pemilik)` : "Isi biaya tetap, harga, & HPP dulu" },
+      { label: "BEP + gaji pemilik", value: bep(num("target_pemilik")) !== null && num("target_pemilik") > 0 ? `±${bep(num("target_pemilik"))} cup/hari untuk target penghasilan ${rupiah(num("target_pemilik"))}/bulan` : "Isi target penghasilan pemilik di Bab 3 dulu" },
+      { label: "Modal awal versimu", value: rp(num("modal_total")) ?? "Belum diisi di Bab 3" },
+      { label: "Target cup/hari versimu", value: num("target_cup_hari") > 0 ? `${num("target_cup_hari")} cup/hari` : "Belum diisi di Bab 3" },
+    );
+    if (bep(num("target_pemilik")) !== null && num("target_cup_hari") > 0 && (bep(num("target_pemilik")) ?? 0) > num("target_cup_hari")) {
+      warnings.push("Target cup/hari versimu masih di bawah BEP + gaji pemilik — titik mangkal, jam jualan, harga, atau HPP perlu diubah sebelum mulai.");
     }
   }
 
@@ -8668,25 +8911,31 @@ function Checkout({
 }) {
   const queryClient = useQueryClient();
   const [payment, setPayment] = useState<"qris" | "transfer_bank">("qris");
-  /* Kode referral dari tautan berbagi yang membuka website ini
-     (?ref=…, ditangkap App saat muat pertama dan disimpan di
-     perangkat) menjadi isi awal kolom referral — pembeli tetap
-     bisa mengubah atau menghapusnya sebelum memesan. */
-  const [referral, setReferral] = useState(() => capturedReferralCode());
-  const [note, setNote] = useState("");
-  /* Kode promo: preview diskon HANYA dari respons server Control
-     (validatePromo -> Edge Function validate_promo), tidak pernah
-     dihitung browser. Preview terikat paket yang dicek — ganti paket
-     atau ubah kodenya membatalkan preview, wajib cek ulang. */
-  const [promoInput, setPromoInput] = useState("");
+  /* Satu form kode universal (referral / promo / diskon), sama
+     seperti form bersama semua aplikasi Kasir Solo: satu kolom,
+     satu tombol Pakai kode. Kode referral dari tautan berbagi
+     (?ref=…, ditangkap App dan disimpan di perangkat) menjadi isi
+     awal kolom ini. Kode bisa dipakai berurutan — mis. promo lalu
+     referral — dan yang terpakai tampil sebagai daftar di bawah
+     kolom; transaksi create tetap mengirim promo_code +
+     referral_code terpisah ke server seperti sebelumnya.
+     Jenis kode dikenali dari awalan referral MKS-; selain itu
+     diperiksa sebagai kode promo/diskon. Preview potongan HANYA
+     dari respons server (validatePromo / validateReferral),
+     tidak pernah dihitung browser, dan terikat paket yang dicek. */
+  const [codeInput, setCodeInput] = useState(() => capturedReferralCode());
+  const [codeError, setCodeError] = useState("");
   const [promoApplied, setPromoApplied] = useState<
     (ApiResponse<typeof api, "validatePromo"> & { pkg: PackageId }) | null
   >(null);
-  const [promoError, setPromoError] = useState("");
-  /* Kolom promo di balik tautan (batch optimasi 2026-12-12): checkout
-     tidak membuka kolom kode untuk semua orang; yang punya kode
-     mengetuk tautannya. Panel terbuka sendiri bila promo terpakai. */
-  const [promoOpen, setPromoOpen] = useState(false);
+  const [referralApplied, setReferralApplied] = useState<
+    | (ApiResponse<typeof api, "validateReferral"> & {
+        pkg: PackageId;
+        promoCodeUsed: string;
+      })
+    | null
+  >(null);
+  const [note, setNote] = useState("");
   const [error, setError] = useState("");
   const [done, setDone] = useState(false);
   const [doneOrderRef, setDoneOrderRef] = useState("");
@@ -8695,6 +8944,7 @@ function Checkout({
   const [doneAmountBefore, setDoneAmountBefore] = useState<number | null>(null);
   const [donePromoCode, setDonePromoCode] = useState("");
   const [donePromoDiscount, setDonePromoDiscount] = useState(0);
+  const [doneReferralDiscount, setDoneReferralDiscount] = useState(0);
   const [copied, setCopied] = useState("");
   /* QRIS + rekening dibaca dari data pembayaran Control yang sudah ada
      (tabel settings Supabase: qris_url + bank_info, lewat aksi
@@ -8727,47 +8977,163 @@ function Checkout({
       setCopied("");
     }
   };
-  /* Preview promo hanya berlaku untuk paket yang dicek; ganti paket
-     membatalkannya (kode tetap terisi, tinggal tekan Pakai lagi). */
+  /* Preview kode hanya berlaku untuk paket yang dicek; ganti paket
+     membatalkan preview (kode terpakai kembali ke kolom supaya
+     tinggal tekan Pakai kode lagi). */
   useEffect(() => {
-    if (promoApplied) setPromoOpen(true);
-  }, [promoApplied]);
-  useEffect(() => {
-    if (promoApplied && promoApplied.pkg !== pkg) {
+    if (
+      (promoApplied && promoApplied.pkg !== pkg) ||
+      (referralApplied && referralApplied.pkg !== pkg)
+    ) {
+      const codes = [
+        promoApplied?.promoCode,
+        referralApplied?.referralCode,
+      ].filter(Boolean) as string[];
       setPromoApplied(null);
-      setPromoError("");
+      setReferralApplied(null);
+      if (codes.length > 0) {
+        setCodeInput(codes[0] ?? "");
+        setCodeError(
+          `Paket berubah — tekan Pakai kode lagi untuk mengecek ulang ${codes.join(" dan ")} pada paket ini.`,
+        );
+      }
     }
-  }, [pkg, promoApplied]);
-  const applyPromo = useMutation({
-    mutationFn: async (code: string) =>
-      api.validatePromo({
+  }, [pkg, promoApplied, referralApplied]);
+
+  const isReferralCode = (code: string) =>
+    code.trim().toUpperCase().startsWith("MKS-");
+
+  /* Satu tombol Pakai kode untuk semua jenis kode. Promo yang
+     berubah sesudah referral terpakai membuat rincian referral
+     dicek ulang otomatis dengan promo terbaru (basis diskon
+     referral 5% = harga sesudah promo, satu hitungan server),
+     jadi total tidak pernah menjumlahkan dua basis berbeda dan
+     pembeli tidak perlu menekan Pakai dua kali. */
+  const applyCode = useMutation({
+    mutationFn: async (rawCode: string) => {
+      const code = rawCode.trim().toUpperCase();
+      if (isReferralCode(code)) {
+        const result = await api.validateReferral({
+          sessionToken: token,
+          blueprintSlug: b.slug,
+          package: pkg,
+          referralCode: code,
+          promoCode: promoApplied?.promoCode ?? "",
+        });
+        return { kind: "referral" as const, result };
+      }
+      const promo = await api.validatePromo({
         sessionToken: token,
         blueprintSlug: b.slug,
         package: pkg,
         promoCode: code,
-      }),
-    onSuccess: (result) => {
-      setPromoApplied({ ...result, pkg });
-      setPromoInput(result.promoCode);
-      setPromoError("");
+      });
+      let referral = null;
+      let referralNote = "";
+      if (referralApplied) {
+        try {
+          referral = await api.validateReferral({
+            sessionToken: token,
+            blueprintSlug: b.slug,
+            package: pkg,
+            referralCode: referralApplied.referralCode,
+            promoCode: promo.promoCode,
+          });
+        } catch (e) {
+          referralNote =
+            e instanceof Error
+              ? e.message
+              : "Kode referral perlu dicek ulang untuk total terbaru.";
+        }
+      }
+      return { kind: "promo" as const, result: promo, referral, referralNote };
+    },
+    onSuccess: (outcome) => {
+      setCodeInput("");
+      if (outcome.kind === "referral") {
+        setReferralApplied({
+          ...outcome.result,
+          pkg,
+          promoCodeUsed: promoApplied?.promoCode ?? "",
+        });
+        setCodeError("");
+      } else {
+        setPromoApplied({ ...outcome.result, pkg });
+        if (referralApplied) {
+          if (outcome.referral) {
+            setReferralApplied({
+              ...outcome.referral,
+              pkg,
+              promoCodeUsed: outcome.result.promoCode,
+            });
+            setCodeError("");
+          } else {
+            setReferralApplied(null);
+            setCodeError(outcome.referralNote);
+          }
+        } else {
+          setCodeError("");
+        }
+      }
     },
     /* Pesan dari server sudah generik untuk kode yang tidak bisa
-       dipakai — alasannya tidak dibocorkan ke pembeli. */
+       dipakai — alasannya tidak dibocorkan ke pembeli. Kode yang
+       sudah terpakai sebelumnya tidak ikut dibatalkan. */
     onError: (e) => {
-      setPromoApplied(null);
-      setPromoError(
+      setCodeError(
         e instanceof Error
           ? e.message
-          : "Kode promo tidak bisa dipakai untuk pesanan ini. Periksa lagi kodenya, atau lanjut tanpa kode promo ya.",
+          : "Kode tidak bisa dipakai untuk pesanan ini. Periksa lagi kodenya, atau lanjut tanpa kode ya.",
       );
     },
   });
-  const submitPromo = () => {
-    const code = promoInput.trim().toUpperCase();
-    if (!code || applyPromo.isPending) return;
-    setPromoError("");
-    applyPromo.mutate(code);
+  const submitCode = () => {
+    const code = codeInput.trim().toUpperCase();
+    if (!code || applyCode.isPending) return;
+    if (
+      (promoApplied && code === promoApplied.promoCode.toUpperCase()) ||
+      (referralApplied &&
+        code === referralApplied.referralCode.trim().toUpperCase())
+    ) {
+      setCodeError("Kode itu sudah terpakai di pesanan ini.");
+      return;
+    }
+    setCodeError("");
+    applyCode.mutate(code);
   };
+
+  /* Hapus promo sesudah referral terpakai: rincian referral dicek
+     ulang otomatis tanpa promo; gagal cek = referral ikut lepas
+     dengan pesan jujur, total kembali harga paket. */
+  const removePromo = useMutation({
+    mutationFn: async () => {
+      if (!referralApplied) return null;
+      return api.validateReferral({
+        sessionToken: token,
+        blueprintSlug: b.slug,
+        package: pkg,
+        referralCode: referralApplied.referralCode,
+        promoCode: "",
+      });
+    },
+    onSuccess: (referral) => {
+      setPromoApplied(null);
+      if (referral) {
+        setReferralApplied({ ...referral, pkg, promoCodeUsed: "" });
+        setCodeError("");
+      }
+    },
+    onError: (e) => {
+      setPromoApplied(null);
+      setReferralApplied(null);
+      setCodeError(
+        e instanceof Error
+          ? e.message
+          : "Kode referral perlu dicek ulang untuk total terbaru.",
+      );
+    },
+  });
+
   const create = useMutation({
     mutationFn: async () =>
       api.createOrder({
@@ -8775,7 +9141,7 @@ function Checkout({
         blueprintSlug: b.slug,
         package: pkg,
         paymentMethod: payment,
-        referralCode: referral.trim(),
+        referralCode: referralApplied?.referralCode ?? "",
         note: note.trim(),
         promoCode: promoApplied?.promoCode ?? "",
         /* Bukti bayar diupload sesudah pesanan dibuat, dari dashboard
@@ -8791,6 +9157,7 @@ function Checkout({
       setDoneAmountBefore(result.amountBeforeDiscount);
       setDonePromoCode(result.promoCode);
       setDonePromoDiscount(result.promoDiscount);
+      setDoneReferralDiscount(result.referralDiscount);
       setDone(true);
     },
     onError: (e) => {
@@ -8802,7 +9169,11 @@ function Checkout({
          pesanan harga penuh tidak dibuat diam-diam. */
       if (message.startsWith("Kode promo tidak bisa dipakai")) {
         setPromoApplied(null);
-        setPromoError(message);
+        setCodeError(message);
+      }
+      if (message.startsWith("Kode referral tidak bisa dipakai")) {
+        setReferralApplied(null);
+        setCodeError(message);
       }
     },
   });
@@ -8811,9 +9182,9 @@ function Checkout({
     if (!account) return setError("Masuk dengan Akun Kasol dulu ya.");
     /* Kode terisi tapi belum dicek tidak boleh diam-diam diabaikan:
        pembeli mengira dapat diskon padahal tidak. */
-    if (promoInput.trim() && !promoApplied) {
-      setPromoError(
-        "Kode promo belum dipakai — tekan Pakai untuk mengeceknya, atau kosongkan kolomnya kalau lanjut tanpa promo.",
+    if (codeInput.trim()) {
+      setCodeError(
+        "Kode belum dipakai — tekan Pakai kode untuk mengeceknya, atau kosongkan kolomnya kalau lanjut tanpa kode.",
       );
       return;
     }
@@ -8851,12 +9222,27 @@ function Checkout({
             </>
           ) : null}
           .{" "}
-          {donePromoDiscount > 0 && doneAmountBefore !== null ? (
+          {(donePromoDiscount > 0 || doneReferralDiscount > 0) &&
+          doneAmountBefore !== null ? (
             <>
               {" "}· harga sebelum diskon{" "}
-              <b style={{ color: "var(--ink)" }}>{rupiah(doneAmountBefore)}</b> · potongan
-              promo{donePromoCode ? ` ${donePromoCode}` : ""}{" "}
-              <b className="promo-discount-text">−{rupiah(donePromoDiscount)}</b>
+              <b style={{ color: "var(--ink)" }}>{rupiah(doneAmountBefore)}</b>
+              {donePromoDiscount > 0 ? (
+                <>
+                  {" "}· potongan promo{donePromoCode ? ` ${donePromoCode}` : ""}{" "}
+                  <b className="promo-discount-text">
+                    −{rupiah(donePromoDiscount)}
+                  </b>
+                </>
+              ) : null}
+              {doneReferralDiscount > 0 ? (
+                <>
+                  {" "}· diskon referral 5%{" "}
+                  <b className="promo-discount-text">
+                    −{rupiah(doneReferralDiscount)}
+                  </b>
+                </>
+              ) : null}
             </>
           ) : null}
           {doneAmount !== null ? <> · total <b style={{ color: "var(--ink)" }}>{rupiah(doneAmount)}</b></> : null}
@@ -8895,13 +9281,16 @@ function Checkout({
 
   if (!account) {
     return (
-      <div className="section">
+      <div className="section account-page">
         <button type="button" className="back-link" onClick={() => go({ name: "detail", slug: b.slug })}>
           ← {b.title}
         </button>
         <div style={{ marginTop: 8 }}>
           <span className="eyebrow">Checkout · Akun Kasol</span>
         </div>
+        {/* Halaman masuk checkout ikut kolom sempit account-page
+            (keputusan pemilik 2026-12-13), sama dengan login
+            Blueprint Saya. */}
         <h1 className="sec" style={{ fontSize: "clamp(23px,3.1vw,32px)" }}>
           Masuk dulu, blueprintnya nempel ke akunmu
         </h1>
@@ -8911,7 +9300,7 @@ function Checkout({
           perangkat sesudah terverifikasi.
         </p>
         <div className="cols" style={{ marginTop: 0 }}>
-          <KasolLogin onAuth={onAuth} />
+          <KasolLogin onAuth={onAuth} go={go} />
           <div className="panel">
             <h4>Ringkasan pesanan</h4>
             <p className="sub">{b.title}</p>
@@ -8986,115 +9375,127 @@ function Checkout({
                   : "Harga paket terpilih belum tersedia. Kembali ke detail untuk memilih paket lain, atau coba lagi nanti."}
             </p>
           )}
-          {!promoOpen ? (
-            <button
-              type="button"
-              className="promo-toggle"
-              aria-expanded={false}
-              onClick={() => setPromoOpen(true)}
-            >
-              Punya kode promo? <span>Ketuk untuk memasukkan kode</span>
-            </button>
-          ) : (
+          {/* Satu form kode universal: referral / promo / diskon
+              dalam satu kolom, sama seperti aplikasi Kasir Solo
+              lain. Form promo dan referral terpisah yang lama
+              sudah dibuang; kode terpakai tampil sebagai daftar
+              dan tetap dikirim terpisah ke server saat create. */}
           <div className="panel">
-            <div className="promo-head">
-              <h4>Kode promo</h4>
-              {!promoApplied && !promoInput.trim() && (
-                <button
-                  type="button"
-                  className="pay-copy"
-                  aria-expanded={true}
-                  onClick={() => setPromoOpen(false)}
-                >
-                  Sembunyikan
-                </button>
-              )}
-            </div>
+            <h4>Kode referral / promo / diskon</h4>
             <p className="sub">
-              Punya kode promo? Masukkan di sini — potongannya dicek langsung untuk paket terpilih, ringkasan pesanan langsung
-              menyesuaikan.
+              Punya kode referral? Pakai di pembelian pertama dan dapat
+              diskon 5%. Kode promo/diskon berlaku sesuai ketentuan kode
+              itu. Kode bisa dipakai berurutan, misalnya promo lalu
+              referral — potongannya dicek langsung untuk paket terpilih
+              dan ringkasan pesanan langsung menyesuaikan.
             </p>
-            <label className="field-label" htmlFor="kode-promo">
-              Kode promo (opsional)
+            <label className="field-label" htmlFor="kode-universal">
+              Kode referral / promo / diskon (opsional)
             </label>
             <div className="promo-row">
               <input
-                id="kode-promo"
+                id="kode-universal"
                 className="input promo-input"
-                value={promoInput}
+                value={codeInput}
                 onChange={(e) => {
-                  const value = e.target.value.toUpperCase();
-                  setPromoInput(value);
-                  setPromoError("");
-                  if (promoApplied && value.trim() !== promoApplied.promoCode) {
-                    setPromoApplied(null);
-                  }
+                  setCodeInput(e.target.value.toUpperCase());
+                  setCodeError("");
                 }}
                 onKeyDown={(e) => {
-                  /* Enter di kolom promo = Pakai, bukan membuat pesanan. */
+                  /* Enter di kolom kode = Pakai kode, bukan membuat pesanan. */
                   if (e.key === "Enter") {
                     e.preventDefault();
-                    submitPromo();
+                    submitCode();
                   }
                 }}
-                {...FIELDS.validatePromo.promoCode}
+                {...FIELDS.kodeUniversal.code}
                 autoComplete="off"
                 autoCorrect="off"
                 autoCapitalize="characters"
                 spellCheck={false}
-                placeholder="Mis. HEMAT50"
-                aria-describedby={promoError ? "kode-promo-error" : undefined}
-                aria-invalid={promoError ? true : undefined}
+                placeholder="Masukkan kode"
+                aria-describedby={codeError ? "kode-universal-error" : undefined}
+                aria-invalid={codeError ? true : undefined}
               />
               <button
                 type="button"
                 className="btn btn-deep promo-apply"
-                disabled={
-                  !promoInput.trim() ||
-                  applyPromo.isPending ||
-                  !canCheckout ||
-                  (promoApplied !== null &&
-                    promoInput.trim() === promoApplied.promoCode)
-                }
-                onClick={submitPromo}
+                disabled={!codeInput.trim() || applyCode.isPending || !canCheckout}
+                onClick={submitCode}
               >
-                {applyPromo.isPending ? "Mengecek…" : "Pakai"}
+                {applyCode.isPending ? "Mengecek…" : "Pakai kode"}
               </button>
             </div>
-            {promoApplied ? (
+            {account?.referralCode &&
+              codeInput.trim() !== "" &&
+              codeInput.trim().toUpperCase() ===
+                account.referralCode.trim().toUpperCase() && (
+                <p className="proof-note ref-own-hint" role="note">
+                  Ini kode referral milikmu sendiri — tidak bisa dipakai
+                  untuk pesananmu sendiri. Kosongkan saja kolomnya ya.
+                </p>
+              )}
+            {promoApplied && (
               <p className="promo-applied" role="status">
                 <span>
                   Promo <b>{promoApplied.promoCode}</b> terpakai ✓ — potongan{" "}
                   <b className="promo-discount-text">
                     −{rupiah(promoApplied.discountAmount)}
                   </b>{" "}
-                  dari {rupiah(promoApplied.originalAmount)}, total bayar{" "}
-                  <b>{rupiah(promoApplied.finalAmount)}</b>.
+                  dari {rupiah(promoApplied.originalAmount)}.
+                </span>
+                <button
+                  type="button"
+                  className="pay-copy promo-remove"
+                  disabled={removePromo.isPending}
+                  onClick={() => removePromo.mutate()}
+                >
+                  {removePromo.isPending ? "Mengecek ulang…" : "Hapus promo"}
+                </button>
+              </p>
+            )}
+            {referralApplied && (
+              <p className="promo-applied" role="status">
+                <span>
+                  Kode referral <b>{referralApplied.referralCode}</b> terpakai
+                  ✓ — diskon referral 5%{" "}
+                  <b className="promo-discount-text">
+                    −{rupiah(referralApplied.referralDiscount)}
+                  </b>{" "}
+                  dari {rupiah(referralApplied.originalAmount)}, total bayar{" "}
+                  <b>{rupiah(referralApplied.finalAmount)}</b>.
                 </span>
                 <button
                   type="button"
                   className="pay-copy promo-remove"
                   onClick={() => {
-                    setPromoApplied(null);
-                    setPromoInput("");
-                    setPromoError("");
+                    setReferralApplied(null);
+                    setCodeError("");
                   }}
                 >
-                  Hapus promo
+                  Hapus kode
                 </button>
               </p>
-            ) : promoError ? (
-              <p className="alert" role="alert" id="kode-promo-error" style={{ marginTop: 4 }}>
-                {promoError}
+            )}
+            {codeError ? (
+              <p
+                className="alert"
+                role="alert"
+                id="kode-universal-error"
+                style={{ marginTop: 12 }}
+              >
+                {codeError}
               </p>
             ) : (
-              <p className="proof-note">
-                Kosongkan saja kalau tidak punya kode promo — harga paket tetap
-                seperti di ringkasan.
-              </p>
+              !promoApplied &&
+              !referralApplied && (
+                <p className="proof-note">
+                  Kosongkan saja kalau tidak punya kode — harga paket tetap
+                  seperti di ringkasan.
+                </p>
+              )
             )}
           </div>
-          )}
           <div className="panel">
             <h4>Metode pembayaran</h4>
             <p className="sub">
@@ -9222,30 +9623,6 @@ function Checkout({
               Sudah bayar? Upload bukti bayarnya di halaman Blueprint Saya sesudah
               pesanan dibuat — statusnya langsung menunggu verifikasi admin.
             </p>
-            <label className="field-label" htmlFor="referral" style={{ marginTop: 14 }}>
-              Kode referral (opsional)
-            </label>
-            <input
-              id="referral"
-              className="input"
-              value={referral}
-              onChange={(e) => setReferral(e.target.value)}
-              {...FIELDS.createOrder.referralCode}
-              autoComplete="off"
-              autoCorrect="off"
-              autoCapitalize="characters"
-              spellCheck={false}
-              placeholder="Kode referral MKS-… (opsional)"
-            />
-            {account?.referralCode &&
-              referral.trim() !== "" &&
-              referral.trim().toUpperCase() ===
-                account.referralCode.trim().toUpperCase() && (
-                <p className="proof-note ref-own-hint" role="note">
-                  Ini kode referral milikmu sendiri — tidak bisa dipakai untuk
-                  pesananmu sendiri. Kosongkan saja kolomnya ya.
-                </p>
-              )}
             <label className="field-label" htmlFor="catatan">
               Catatan (opsional)
             </label>
@@ -9274,7 +9651,37 @@ function Checkout({
             <span>Isi</span>
             <b>{isi}</b>
           </div>
-          {promoApplied ? (
+          {referralApplied ? (
+            <>
+              <div className="summary-row">
+                <span>Harga sebelum diskon</span>
+                <b>{rupiah(referralApplied.originalAmount)}</b>
+              </div>
+              {referralApplied.promoDiscount > 0 ? (
+                <div className="summary-row">
+                  <span>
+                    Potongan promo
+                    {promoApplied ? ` · ${promoApplied.promoCode}` : ""}
+                  </span>
+                  <b className="promo-discount-text">
+                    −{rupiah(referralApplied.promoDiscount)}
+                  </b>
+                </div>
+              ) : null}
+              <div className="summary-row">
+                <span>Diskon referral 5% · {referralApplied.referralCode}</span>
+                <b className="promo-discount-text">
+                  −{rupiah(referralApplied.referralDiscount)}
+                </b>
+              </div>
+              <div className="summary-row">
+                <span>Total bayar</span>
+                <b className="summary-price">
+                  {rupiah(referralApplied.finalAmount)}
+                </b>
+              </div>
+            </>
+          ) : promoApplied ? (
             <>
               <div className="summary-row">
                 <span>Harga sebelum diskon</span>
@@ -9357,10 +9764,10 @@ function Checkout({
             </p>
             <p>
               <b>Refund ringkas:</b> sesudah akses terbuka pada dasarnya tidak
-              dapat dikembalikan. Pengecualian: pembayaran dobel/kelebihan bayar,
-              akses gagal dibuka dan tidak teratasi, atau kesalahan penagihan
-              kami — ajukan via WhatsApp admin dengan kode pesanan, maks 7 hari
-              sejak pembayaran.
+              dapat dikembalikan. Keadaan seperti pembayaran dobel/kelebihan
+              bayar, akses gagal dibuka dan tidak teratasi, atau kesalahan
+              penagihan kami dapat diajukan via WhatsApp admin dengan kode
+              pesanan dan ditinjau per kasus.
             </p>
           </div>
           <p style={{ color: "var(--muted)", fontSize: 14, lineHeight: 1.65, margin: "12px 0 0" }}>
@@ -9399,11 +9806,12 @@ function Checkout({
 }
 
 /* Tombol smart bukti bayar di kartu Blueprint Saya (keputusan pemilik
-   2026-12-11): area upload besar di kartu diganti satu tombol di bawah
-   Baca Preview yang label + warnanya berubah mengikuti konteks
-   pesanan; detail konfirmasi bayar (status, upload/ganti bukti)
-   dibuka sebagai modal. Pola tombol smart yang sama dengan kaki5
-   purchase.js. */
+   2026-12-11, posisi 2026-12-13): area upload besar di kartu diganti
+   satu tombol di blok kiri baris aksi yang label + warnanya berubah
+   mengikuti konteks pesanan (Upload bukti bayar / Bukti terkirim /
+   Bukti terverifikasi); detail konfirmasi bayar (status, upload/ganti
+   bukti) dibuka sebagai modal. Pola tombol smart yang sama dengan
+   kaki5 purchase.js. */
 function proofSmartState(order: Order): {
   label: string;
   tone: "need" | "sent" | "rejected" | "done";
@@ -9593,16 +10001,30 @@ function PaymentConfirmModal({
           <span>Paket</span>
           <b>{packageName(order.package)}</b>
         </div>
-        {order.promoDiscount > 0 && order.amountBeforeDiscount !== null ? (
+        {(order.promoDiscount > 0 || order.referralDiscount > 0) &&
+        order.amountBeforeDiscount !== null ? (
           <>
             <div className="summary-row">
               <span>Harga sebelum diskon</span>
               <b>{rupiah(order.amountBeforeDiscount)}</b>
             </div>
-            <div className="summary-row">
-              <span>Potongan promo{order.promoCode ? ` · ${order.promoCode}` : ""}</span>
-              <b className="promo-discount-text">−{rupiah(order.promoDiscount)}</b>
-            </div>
+            {order.promoDiscount > 0 ? (
+              <div className="summary-row">
+                <span>Potongan promo{order.promoCode ? ` · ${order.promoCode}` : ""}</span>
+                <b className="promo-discount-text">−{rupiah(order.promoDiscount)}</b>
+              </div>
+            ) : null}
+            {order.referralDiscount > 0 ? (
+              <div className="summary-row">
+                <span>
+                  Diskon referral 5%
+                  {order.referralCode ? ` · ${order.referralCode}` : ""}
+                </span>
+                <b className="promo-discount-text">
+                  −{rupiah(order.referralDiscount)}
+                </b>
+              </div>
+            ) : null}
           </>
         ) : null}
         <div className="summary-row">
@@ -9755,19 +10177,22 @@ function PaymentConfirmModal({
 }
 
 /* Kartu program referral di dashboard Blueprint Saya (keputusan
-   pemilik 2026-12-12): skema fee bertingkat 8% (penjualan
-   terverifikasi kumulatif 0–10), 10% (11–50), 15% (51+), cap
-   Rp300.000 per pesanan, naik tier berlaku pesanan berikutnya,
-   fee siap payout sesudah verifikasi + masa refund 7 hari lewat
-   dengan minimal payout Rp100.000, kode sendiri tidak bisa dipakai
-   (ditegakkan server di createOrder). Kode referral selalu tampil
+   pemilik 2026-12-13): diskon pemakai kode 5% pembelian pertama;
+   fee mitra bertingkat per bulan kalender dari item terverifikasi
+   bulan itu — Bronze 1–10 item 8%, Silver 11–50 item 10%, Gold
+   51+ item 15% — persen tier final berlaku ke semua item bulan
+   itu, tier reset tiap bulan, cap Rp300.000 per item, pencairan
+   mitra maksimal tanggal 7 bulan berikutnya. Pengguna biasa yang
+   belum jadi mitra fee-nya 8% tetap, cap sama, pencairan maksimal
+   tanggal 14 bulan berikutnya. Minimal pencairan Rp100.000, kode
+   sendiri tidak bisa dipakai (ditegakkan server). Kode referral selalu tampil
    dan mudah disalin; angka penjualan/fee hanya tampil bila server
    sudah membacanya dari Control (statsAvailable) — selain itu
    kartunya jujur menyatakan datanya belum terbaca, bukan nol. */
 const REFERRAL_TIER_ROWS = [
-  { tier: 1, range: "0–10 penjualan", pct: 8 },
-  { tier: 2, range: "11–50 penjualan", pct: 10 },
-  { tier: 3, range: "51+ penjualan", pct: 15 },
+  { tier: 1, name: "Bronze", range: "1–10 item/bulan", pct: 8 },
+  { tier: 2, name: "Silver", range: "11–50 item/bulan", pct: 10 },
+  { tier: 3, name: "Gold", range: "51+ item/bulan", pct: 15 },
 ] as const;
 
 function ReferralCard({
@@ -9787,14 +10212,16 @@ function ReferralCard({
   };
   const link = `${PUBLIC_SITE_URL}/?ref=${encodeURIComponent(referral.code)}`;
   const sales = referral.verifiedSales;
+  const monthItems = referral.monthItems;
   const tierStart =
     referral.tier === 3 ? 51 : referral.tier === 2 ? 11 : 0;
   const progressPct =
-    sales !== null && referral.nextTierAt !== null
+    monthItems !== null && referral.nextTierAt !== null
       ? Math.min(
           100,
           Math.round(
-            ((sales - tierStart) / (referral.nextTierAt - tierStart)) * 100,
+            ((monthItems - tierStart) / (referral.nextTierAt - tierStart)) *
+              100,
           ),
         )
       : null;
@@ -9829,8 +10256,9 @@ function ReferralCard({
         )}
       </div>
       <p className="ref-lead">
-        Bagikan blueprint dengan kodemu — setiap pembelian terverifikasi
-        yang memakai kodemu menghasilkan fee untukmu.
+        Bagikan blueprint dengan kodemu — pembeli dapat diskon 5% untuk
+        pembelian pertamanya, dan setiap item terverifikasi yang memakai
+        kodemu menghasilkan fee untukmu.
       </p>
       <div className="ref-code-row">
         <span className="ref-code" aria-label={`Kode referral kamu ${referral.code}`}>
@@ -9865,7 +10293,7 @@ function ReferralCard({
             }`}
           >
             <span className="ref-tier-name">
-              Tier {row.tier}
+              {row.name}
               {referral.statsAvailable && referral.tier === row.tier
                 ? " · tier kamu"
                 : ""}
@@ -9877,12 +10305,12 @@ function ReferralCard({
       </div>
       {referral.statsAvailable && sales !== null ? (
         <>
-          {referral.nextTierAt !== null && progressPct !== null ? (
+          {referral.nextTierAt !== null && progressPct !== null && monthItems !== null ? (
             <div className="ref-progress">
               <div className="ref-progress-row">
                 <span>
-                  {sales} dari {referral.nextTierAt} penjualan menuju Tier{" "}
-                  {(referral.tier ?? 1) + 1}
+                  {monthItems} dari {referral.nextTierAt} item bulan ini
+                  menuju tier berikutnya
                 </span>
                 <b>{progressPct}%</b>
               </div>
@@ -9899,8 +10327,8 @@ function ReferralCard({
             </div>
           ) : (
             <p className="ref-note">
-              Kamu sudah di tier tertinggi — fee 15% berlaku untuk penjualan
-              berikutnya.
+              Tier bulan ini ditentukan item terverifikasi bulan berjalan;
+              persen tier finalnya berlaku ke semua item bulan ini.
             </p>
           )}
           <div className="ref-stats">
@@ -9913,21 +10341,21 @@ function ReferralCard({
               <b>{referral.feeAccrued !== null ? rupiah(referral.feeAccrued) : "—"}</b>
             </div>
             <div className="ref-stat">
-              <span>Menunggu masa refund</span>
+              <span>Fee belum siap cair</span>
               <b>{referral.feePending !== null ? rupiah(referral.feePending) : "—"}</b>
             </div>
           </div>
           <div className="ref-fee-hero">
-            <span>Fee siap payout</span>
+            <span>Fee siap cair</span>
             <b className="ref-fee-value">
               {referral.feeReady !== null ? rupiah(referral.feeReady) : "—"}
             </b>
             <p>
               {referral.feeReady === null
-                ? "Rincian fee siap payout lagi belum bisa ditampilkan."
+                ? "Rincian fee siap cair lagi belum bisa ditampilkan."
                 : readyForPayout
-                  ? `Sudah mencapai minimal payout ${rupiah(referral.payoutMin)} — sampaikan ke admin lewat WhatsApp untuk pencairannya.`
-                  : `Payout dicairkan bila fee siap sudah mencapai minimal ${rupiah(referral.payoutMin)}.`}
+                  ? `Sudah mencapai minimal pencairan ${rupiah(referral.payoutMin)} — ajukan dari portal mitra, cair maksimal tanggal 7 bulan berikutnya untuk mitra (tanggal 14 untuk pengguna biasa).`
+                  : `Pencairan diajukan dari portal mitra bila fee siap sudah mencapai minimal ${rupiah(referral.payoutMin)}.`}
             </p>
           </div>
         </>
@@ -9943,11 +10371,16 @@ function ReferralCard({
         </div>
       )}
       <ul className="ref-rules">
-        <li>Fee maksimal {rupiah(referral.feeCap)} per pesanan.</li>
-        <li>Naik tier berlaku untuk pesanan berikutnya, tidak berlaku surut.</li>
+        <li>Pembeli yang memakai kodemu dapat diskon 5% pembelian pertama.</li>
         <li>
-          Fee siap payout sesudah pembayaran terverifikasi dan masa pengajuan
-          refund 7 hari lewat; payout minimal {rupiah(referral.payoutMin)}.
+          Tier mitra dihitung ulang tiap bulan dari item terverifikasi bulan
+          itu; persen tier final berlaku ke semua item bulan tersebut.
+        </li>
+        <li>Fee maksimal {rupiah(referral.feeCap)} per item.</li>
+        <li>
+          Pencairan dari portal mitra, minimal {rupiah(referral.payoutMin)},
+          maksimal tanggal 7 bulan berikutnya untuk mitra dan tanggal 14
+          untuk pengguna biasa (fee pengguna biasa 8% tetap).
         </li>
         <li>Kode referral tidak bisa dipakai untuk pesananmu sendiri.</li>
       </ul>
@@ -9994,21 +10427,43 @@ function BookIcon() {
   );
 }
 
+function OrdersAlertIcon() {
+  return (
+    <svg
+      width="26"
+      height="26"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" />
+      <line x1="12" y1="9" x2="12" y2="13" />
+      <line x1="12" y1="17" x2="12.01" y2="17" />
+    </svg>
+  );
+}
+
 /* Avatar Akun Kasol: foto profil dari global_identities.avatar_url
-   (bucket avatars) bila ada; belum ada foto / foto gagal dimuat →
-   fallback inisial nama. */
+   (bucket avatars, disinkronkan server dari RPC account_my_profile)
+   bila ada; belum ada foto / foto gagal dimuat → fallback inisial
+   nama. Kegagalan diikat ke URL-nya supaya foto baru hasil sinkron
+   berkala tetap dicoba tampil. */
 function AccountAvatar({ account }: { account: Account }) {
-  const [failed, setFailed] = useState(false);
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const initial = account.name.trim().charAt(0).toUpperCase() || "A";
   return (
     <span className="account-avatar" aria-hidden="true">
-      {account.avatarUrl && !failed ? (
+      {account.avatarUrl && failedUrl !== account.avatarUrl ? (
         <img
           src={account.avatarUrl}
           alt=""
           loading="lazy"
           draggable={false}
-          onError={() => setFailed(true)}
+          onError={() => setFailedUrl(account.avatarUrl)}
         />
       ) : (
         initial
@@ -10024,6 +10479,8 @@ function Mine({
   onAuth,
   orders,
   ordersError,
+  ordersErrorKind,
+  onRetryOrders,
   progress,
   worksheet,
   favoriteSlugs,
@@ -10036,6 +10493,8 @@ function Mine({
   onAuth: (token: string) => void;
   orders: Order[];
   ordersError: string | null;
+  ordersErrorKind: State["ordersErrorKind"];
+  onRetryOrders: () => Promise<unknown>;
   progress: State["progress"];
   worksheet: State["worksheet"];
   favoriteSlugs: string[];
@@ -10052,6 +10511,54 @@ function Mine({
   /* Pesanan yang detail konfirmasi bayarnya sedang dibuka (modal). */
   const [payOrderId, setPayOrderId] = useState<string | null>(null);
   const payOrder = orders.find((o) => o.id === payOrderId) ?? null;
+  /* Overlay pesanan belum terbaca (keputusan pemilik 2026-12-13):
+     kegagalan membaca pesanan dari server tampil sebagai overlay
+     di atas Blueprint Saya, bukan hanya bar peringatan inline.
+     Ditutup pengguna = tidak muncul lagi untuk kegagalan yang
+     sama (polling 30 detik tidak membukanya ulang); begitu data
+     pulih overlay hilang sendiri, dan kegagalan berikutnya
+     sesudah pulih menampilkannya lagi. Bar inline tetap ada
+     sesudah overlay ditutup supaya statusnya tidak tersembunyi. */
+  const ordersErrorKey =
+    ordersError && orders.length === 0
+      ? `${ordersErrorKind ?? "other"}:${ordersError}`
+      : null;
+  const [dismissedOrdersErrorKey, setDismissedOrdersErrorKey] = useState<
+    string | null
+  >(null);
+  const showOrdersOverlay =
+    ordersErrorKey !== null && dismissedOrdersErrorKey !== ordersErrorKey;
+  /* Data pulih = episode kegagalan selesai: lupakan penutupan
+     overlay, supaya kegagalan yang sama di kemudian hari
+     menampilkannya lagi. */
+  useEffect(() => {
+    if (ordersErrorKey === null && dismissedOrdersErrorKey !== null) {
+      setDismissedOrdersErrorKey(null);
+    }
+  }, [ordersErrorKey, dismissedOrdersErrorKey]);
+  const [retryingOrders, setRetryingOrders] = useState(false);
+  const retryOrders = async () => {
+    if (retryingOrders) return;
+    setRetryingOrders(true);
+    try {
+      await onRetryOrders();
+    } finally {
+      setRetryingOrders(false);
+    }
+  };
+  useEffect(() => {
+    if (!showOrdersOverlay) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setDismissedOrdersErrorKey(ordersErrorKey);
+    };
+    document.addEventListener("keydown", onKey);
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [showOrdersOverlay, ordersErrorKey]);
   const logout = useMutation({
     mutationFn: () => api.logoutAccount({ sessionToken: token }),
     onSuccess: () => {
@@ -10065,8 +10572,11 @@ function Mine({
   });
   const owned = new Set(orders.map((o) => o.blueprintSlug));
   const rec = BLUEPRINTS.find((b) => !owned.has(b.slug));
+  /* Kartu rekomendasi/ide pendamping bagian sendiri (keputusan
+     pemilik 2026-12-13): tidak lagi tercampur di grid Blueprint
+     Milikku, selalu selebar kolom di bawah daftar milikmu. */
   const recCard = rec ? (
-    <article className={`dash-card dash-rec${orders.length === 0 ? " span" : ""}`}>
+    <article className="dash-card dash-rec">
       <div className="dash-head">
         <img className="thumb" src={rec.img} alt={rec.imgAlt} loading="lazy" draggable={false} />
         <h4>{rec.title}</h4>
@@ -10076,7 +10586,7 @@ function Mine({
       <div className="dash-actions">
         <button
           type="button"
-          className="btn btn-lime dash-primary"
+          className="btn btn-mine-primary dash-primary"
           onClick={() => go({ name: "detail", slug: rec.slug })}
         >
           Lihat Blueprint
@@ -10103,11 +10613,20 @@ function Mine({
               akunmu — masuk dengan nomor WA dan PIN 6 digit.
             </p>
           </div>
-          <KasolLogin onAuth={onAuth} />
+          <KasolLogin onAuth={onAuth} go={go} narasiTertukar />
           <div className="mine-login-notes">
+            {/* Narasi ditukar dengan form kanan (keputusan pemilik
+                2026-12-13): kartu ini memakai narasi masuk yang
+                semula di form, form memakai subjudul singkat
+                WA + PIN tanpa judul. */}
             <div className="step">
               <h4>Masuk dengan Akun Kasol</h4>
-              <p>Masuk dengan nomor WA + PIN Akun Kasolmu. Blueprint, favorit, dan progress belajarmu nempel ke akun ini. Sesimu tersimpan di perangkat ini, jadi kamu tidak perlu masuk lagi setiap membuka halaman ini.</p>
+              <p>
+                Masuk dengan nomor WA + PIN Akun Kasolmu. Blueprint, favorit,
+                dan progress belajarmu nempel ke akun ini. Sesimu tersimpan di
+                perangkat ini, jadi kamu tidak perlu masuk lagi setiap membuka
+                halaman ini.
+              </p>
             </div>
             <div className="step">
               <h4>Progress tidak hilang</h4>
@@ -10125,12 +10644,22 @@ function Mine({
 
   return (
     <div className="section account-page mine-dash">
-      <div className="account-bar mine-head">
+      {/* Rombak dashboard Blueprint Saya (keputusan pemilik
+          2026-12-13): kepala ringkas satu baris — avatar, sapaan,
+          nomor WA, tombol Keluar outline — bukan lagi eyebrow +
+          judul besar + bar akun full area bertumpuk. Di bawahnya
+          rel kiri sticky (ringkasan, tab vertikal, rekomendasi
+          terpisah) dan daftar isi di kolom utama; di HP relnya
+          melebur jadi urutan ringkasan → tab sebaris → isi →
+          rekomendasi. */}
+      <header className="mine-head">
         <AccountAvatar account={account} />
-        <span className="grow">
-          <b>Halo, {account.name.split(/\s+/)[0]} — lanjut belajar yuk</b>
-          <span>{account.name} · WA {account.whatsappMasked} · Akun Kasol terhubung</span>
-        </span>
+        <div className="mine-head-text">
+          <h3>Halo, {account.name.split(/\s+/)[0]} — lanjut belajar yuk</h3>
+          <p>
+            {account.name} · WA {account.whatsappMasked} · Akun Kasol terhubung
+          </p>
+        </div>
         <button
           type="button"
           className="btn btn-mine-logout btn-sm"
@@ -10139,117 +10668,212 @@ function Mine({
         >
           {logout.isPending ? "Keluar…" : "Keluar"}
         </button>
-      </div>
-      {/* Ringkasan sekilas (rapikan 2026-12-12): angka nyata dari
-          pesanan + favorit akun ini; bila pesanan belum terbaca,
-          angkanya "—", bukan nol karangan. */}
-      <div className="mine-dash-grid">
-      <aside className="mine-rail">
-      <div className="mine-summary" aria-label="Ringkasan blueprint saya">
-        <div className="mine-stat">
-          <b>
-            {ordersError && orders.length === 0
-              ? "—"
-              : new Set(
-                  orders
-                    .filter((o) => o.status === "terverifikasi")
-                    .map((o) => o.blueprintSlug),
-                ).size}
-          </b>
-          <span>Blueprint dimiliki</span>
+      </header>
+      <div className="mine-layout">
+        <aside className="mine-rail" aria-label="Ringkasan dan kategori blueprint saya">
+        {/* Ringkasan sekilas (rapikan 2026-12-12): angka nyata dari
+            pesanan + favorit akun ini; bila pesanan belum terbaca,
+            angkanya "—", bukan nol karangan. */}
+        <div className="mine-summary" aria-label="Ringkasan blueprint saya">
+          <div className="mine-stat">
+            <b>
+              {ordersError && orders.length === 0
+                ? "—"
+                : new Set(
+                    orders
+                      .filter((o) => o.status === "terverifikasi")
+                      .map((o) => o.blueprintSlug),
+                  ).size}
+            </b>
+            <span>Blueprint dimiliki</span>
+          </div>
+          <div className="mine-stat">
+            <b>
+              {ordersError && orders.length === 0
+                ? "—"
+                : orders.filter(
+                    (o) =>
+                      o.status === "menunggu_pembayaran" ||
+                      o.status === "menunggu_verifikasi",
+                  ).length}
+            </b>
+            <span>Menunggu verifikasi</span>
+          </div>
+          <div className="mine-stat">
+            <b>{favoriteSlugs.length}</b>
+            <span>Favorit tersimpan</span>
+          </div>
         </div>
-        <div className="mine-stat">
-          <b>
-            {ordersError && orders.length === 0
-              ? "—"
-              : orders.filter(
-                  (o) =>
-                    o.status === "menunggu_pembayaran" ||
-                    o.status === "menunggu_verifikasi",
-                ).length}
-          </b>
-          <span>Menunggu verifikasi</span>
+        {/* Tab kategori (keputusan pemilik 2026-12-12): Blueprint
+            Milikku, Favorit, Referral. Komponen custom pola tab
+            detail — ikon + label + lencana hitungan; di HP tiga tab
+            tetap sebaris membagi lebar sama rata. */}
+        <div className="mine-tabs" role="tablist" aria-label="Kategori blueprint saya">
+          {(
+            [
+              {
+                id: "milikku",
+                label: "Blueprint Milikku",
+                icon: <BookIcon />,
+                count:
+                  ordersError && orders.length === 0 ? null : orders.length,
+              },
+              {
+                id: "favorit",
+                label: "Favorit",
+                icon: <HeartIcon filled={mineTab === "favorit"} />,
+                count: favoriteSlugs.length,
+              },
+              {
+                id: "referral",
+                label: "Referral",
+                icon: <PercentIcon />,
+                count: null,
+              },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              id={`mine-tab-${tab.id}`}
+              aria-selected={mineTab === tab.id}
+              aria-controls={`mine-panel-${tab.id}`}
+              className={`mine-tab${mineTab === tab.id ? " on" : ""}`}
+              onClick={() => setMineTab(tab.id)}
+            >
+              <span className="mine-tab-icon" aria-hidden="true">
+                {tab.icon}
+              </span>
+              <span className="mine-tab-label">{tab.label}</span>
+              {tab.count !== null && (
+                <span className="mine-tab-count">{tab.count}</span>
+              )}
+            </button>
+          ))}
         </div>
-        <div className="mine-stat">
-          <b>{favoriteSlugs.length}</b>
-          <span>Favorit tersimpan</span>
-        </div>
-      </div>
+        {rec && (
+          <section className="mine-rec-section" aria-labelledby="mine-rec-title">
+            <div className="mine-rec-head">
+              <h4 id="mine-rec-title">Rekomendasi ide pendamping</h4>
+              <p>Belum kamu miliki — satu pilihan lain dari katalog untuk kamu pertimbangkan.</p>
+            </div>
+            {recCard}
+          </section>
+        )}
+        </aside>
+        <div className="mine-main">
       {ordersError && (
-        <div className="alert" role="alert" style={{ marginBottom: 14 }}>
-          <p style={{ margin: 0 }}>
+        <div className="alert orders-alert" role="alert">
+          <p>
             {ordersError} Akses belajar tetap terkunci sampai status pesananmu
             terbaca terverifikasi.
           </p>
-          {ordersError.includes("Keluar lalu masuk lagi") && (
+          {ordersErrorKind === "relogin" ? (
             <button
               type="button"
-              className="btn btn-logout btn-sm"
-              style={{ marginTop: 10 }}
+              className="btn btn-mine-logout btn-sm"
               disabled={logout.isPending}
               onClick={() => logout.mutate()}
             >
               {logout.isPending ? "Keluar…" : "Keluar & masuk lagi"}
             </button>
+          ) : (
+            <button
+              type="button"
+              className="btn btn-mine-ghost btn-sm"
+              disabled={retryingOrders}
+              onClick={() => void retryOrders()}
+            >
+              {retryingOrders ? "Mencoba lagi…" : "Coba lagi"}
+            </button>
           )}
         </div>
       )}
-      {/* Tab kategori (keputusan pemilik 2026-12-12): Blueprint
-          Milikku, Favorit, Referral. Komponen custom pola tab
-          detail — ikon + label + lencana hitungan; di HP tiga tab
-          tetap sebaris membagi lebar sama rata. */}
-      <div className="mine-tabs" role="tablist" aria-label="Kategori blueprint saya">
-        {(
-          [
-            {
-              id: "milikku",
-              label: "Blueprint Milikku",
-              icon: <BookIcon />,
-              count:
-                ordersError && orders.length === 0 ? null : orders.length,
-            },
-            {
-              id: "favorit",
-              label: "Favorit",
-              icon: <HeartIcon filled={mineTab === "favorit"} />,
-              count: favoriteSlugs.length,
-            },
-            {
-              id: "referral",
-              label: "Referral",
-              icon: <PercentIcon />,
-              count: null,
-            },
-          ] as const
-        ).map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            role="tab"
-            id={`mine-tab-${tab.id}`}
-            aria-selected={mineTab === tab.id}
-            aria-controls={`mine-panel-${tab.id}`}
-            className={`mine-tab${mineTab === tab.id ? " on" : ""}`}
-            onClick={() => setMineTab(tab.id)}
+      {showOrdersOverlay && ordersError && (
+        <div
+          className="ws-modal-backdrop pb-safe"
+          onClick={() => setDismissedOrdersErrorKey(ordersErrorKey)}
+        >
+          <div
+            className="ws-modal orders-overlay"
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="orders-overlay-title"
+            aria-describedby="orders-overlay-desc"
+            onClick={(e) => e.stopPropagation()}
           >
-            <span className="mine-tab-icon" aria-hidden="true">
-              {tab.icon}
-            </span>
-            <span className="mine-tab-label">{tab.label}</span>
-            {tab.count !== null && (
-              <span className="mine-tab-count">{tab.count}</span>
-            )}
-          </button>
-        ))}
-      </div>
-      {rec && (
-        <div className="mine-rec-block">
-          <h4 className="mine-rec-title">Rekomendasi ide pendamping</h4>
-          {recCard}
+            <div className="ws-modal-head">
+              <span className="eyebrow">Blueprint Saya</span>
+              <button
+                type="button"
+                className="ws-modal-close tooltip-below"
+                aria-label="Tutup pemberitahuan pesanan"
+                data-tooltip="Tutup"
+                onClick={() => setDismissedOrdersErrorKey(ordersErrorKey)}
+              >
+                ×
+              </button>
+            </div>
+            <div className="orders-overlay-body">
+              <span className="orders-overlay-icon" aria-hidden="true">
+                <OrdersAlertIcon />
+              </span>
+              <h4 id="orders-overlay-title">
+                {ordersErrorKind === "relogin"
+                  ? "Sesi masukmu perlu diperbarui"
+                  : "Pesananmu belum bisa ditampilkan"}
+              </h4>
+              <p id="orders-overlay-desc" className="ws-modal-status">
+                {ordersError} Akses belajar tetap terkunci sampai status
+                pesananmu terbaca terverifikasi — favorit dan katalog tetap
+                bisa kamu buka.
+              </p>
+              <div className="orders-overlay-actions">
+                {ordersErrorKind === "relogin" ? (
+                  <button
+                    type="button"
+                    className="btn btn-mine-logout"
+                    disabled={logout.isPending}
+                    onClick={() => logout.mutate()}
+                  >
+                    {logout.isPending ? "Keluar…" : "Keluar & masuk lagi"}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn btn-mine-primary"
+                    disabled={retryingOrders}
+                    onClick={() => void retryOrders()}
+                  >
+                    {retryingOrders && (
+                      <span className="orders-overlay-spinner" aria-hidden="true" />
+                    )}
+                    {retryingOrders ? "Mencoba lagi…" : "Coba lagi"}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="btn btn-mine-ghost"
+                  onClick={() => {
+                    setDismissedOrdersErrorKey(ordersErrorKey);
+                    go({ name: "catalog" });
+                  }}
+                >
+                  Jelajahi Katalog
+                </button>
+              </div>
+              <button
+                type="button"
+                className="orders-overlay-dismiss"
+                onClick={() => setDismissedOrdersErrorKey(ordersErrorKey)}
+              >
+                Nanti saja, lihat halaman ini
+              </button>
+            </div>
+          </div>
         </div>
       )}
-      </aside>
-      <div className="mine-main">
       {mineTab === "milikku" && (
       <section
         className="mine-section"
@@ -10261,11 +10885,21 @@ function Mine({
         <div className="mine-empty">
           <p>
             <b>Daftar blueprintmu lagi belum bisa ditampilkan.</b> Coba
-            muat ulang halamannya sebentar lagi ya.
+            lagi sebentar lagi ya.
           </p>
-          <button type="button" className="btn btn-deep btn-sm" onClick={() => go({ name: "catalog" })}>
-            Jelajahi Katalog
-          </button>
+          <div className="mine-empty-actions">
+            <button
+              type="button"
+              className="btn btn-mine-primary btn-sm"
+              disabled={retryingOrders}
+              onClick={() => void retryOrders()}
+            >
+              {retryingOrders ? "Mencoba lagi…" : "Coba lagi"}
+            </button>
+            <button type="button" className="btn btn-mine-ghost btn-sm" onClick={() => go({ name: "catalog" })}>
+              Jelajahi Katalog
+            </button>
+          </div>
         </div>
       ) : orders.length === 0 ? (
         <div className="mine-empty">
@@ -10274,7 +10908,7 @@ function Mine({
             gratis bab 1–2, dan ajukan pembelian blueprint yang cocok
             dengan modalmu.
           </p>
-          <button type="button" className="btn btn-deep btn-sm" onClick={() => go({ name: "catalog" })}>
+          <button type="button" className="btn btn-mine-ghost btn-sm" onClick={() => go({ name: "catalog" })}>
             Jelajahi Katalog
           </button>
         </div>
@@ -10304,6 +10938,14 @@ function Mine({
                           −{rupiah(o.promoDiscount)}
                         </span>{" "}
                         dari {rupiah(o.amountBeforeDiscount)}
+                      </span>
+                    )}
+                    {o.referralDiscount > 0 && (
+                      <span className="dash-promo">
+                        Diskon referral 5%{" "}
+                        <span className="promo-discount-text">
+                          −{rupiah(o.referralDiscount)}
+                        </span>
                       </span>
                     )}
                   </span>
@@ -10344,8 +10986,15 @@ function Mine({
                     })}
                   </span>
                 </p>
-                <div className="dash-actions">
-                  <div className="dash-actions-left">
+                {/* Susunan tombol kartu (keputusan pemilik
+                    2026-12-13): blok kiri = tombol upload/
+                    terverifikasi (smart bukti bayar); blok kanan =
+                    Lihat Dokumen (template) di kiri dan Lihat
+                    Materi (lanjut belajar/preview) di kanan.
+                    Tanpa paket template, Lihat Materi mengisi
+                    blok kanan sendirian. */}
+                <div className="dash-actions dash-actions-owned">
+                  <div className="dash-action-block dash-block-left">
                     <button
                       type="button"
                       className={`btn btn-smart ${smart.tone}`}
@@ -10356,11 +11005,16 @@ function Mine({
                       {smart.label}
                     </button>
                   </div>
-                  <div className="dash-actions-right">
+                  <div className="dash-action-block dash-block-right">
                     {hasTemplate && (
                       <button
                         type="button"
-                        className="btn btn-ghost dash-doc"
+                        className="btn btn-mine-ghost"
+                        aria-label={
+                          o.status === "terverifikasi"
+                            ? `Lihat dokumen Template SOP ${b.title} (${templateCountFor(b.slug)} dokumen)`
+                            : `Lihat contoh dokumen Template SOP ${b.title}`
+                        }
                         onClick={() => go({ name: "templates", slug: b.slug })}
                       >
                         Lihat Dokumen
@@ -10368,10 +11022,15 @@ function Mine({
                     )}
                     <button
                       type="button"
-                      className="btn btn-deep dash-primary"
+                      className="btn btn-mine-primary dash-primary"
+                      aria-label={
+                        o.status === "terverifikasi"
+                          ? `Lihat materi ${b.title}`
+                          : `Baca preview materi ${b.title}`
+                      }
                       onClick={() => go({ name: "learn", slug: b.slug })}
                     >
-                      Lihat Materi
+                      Lihat Materi →
                     </button>
                   </div>
                 </div>
@@ -10402,7 +11061,7 @@ function Mine({
             </p>
             <button
               type="button"
-              className="btn btn-deep btn-sm"
+              className="btn btn-mine-ghost btn-sm"
               onClick={() => go({ name: "catalog" })}
             >
               Jelajahi Katalog
@@ -10451,10 +11110,10 @@ function Mine({
                   <div className="dash-actions">
                     <button
                       type="button"
-                      className="btn btn-deep dash-primary"
+                      className="btn btn-mine-primary dash-primary"
                       aria-label={
                         verified
-                          ? `Lanjut belajar ${b.title}`
+                          ? `Lihat materi ${b.title}`
                           : `Lihat detail blueprint ${b.title}`
                       }
                       onClick={() =>
@@ -10465,7 +11124,7 @@ function Mine({
                         )
                       }
                     >
-                      {verified ? "Lihat Materi" : "Lihat Detail"}
+                      {verified ? "Lihat Materi →" : "Lihat Detail"}
                     </button>
                   </div>
                 </article>
@@ -10475,8 +11134,8 @@ function Mine({
         )}
       </section>
       )}
-      {/* Kartu program referral (keputusan pemilik 2026-12-12) di
-          tab Referral: kode + tier fee 8/10/15% + angka
+      {/* Kartu program referral (skema pemilik 2026-12-13) di
+          tab Referral: kode + tier fee bulanan per item + angka
           penjualan/fee dari getState.referral. */}
       {mineTab === "referral" && (
         <section
@@ -10497,7 +11156,7 @@ function Mine({
           )}
         </section>
       )}
-      </div>
+        </div>
       </div>
       {payOrder && (
         <PaymentConfirmModal

@@ -188,7 +188,7 @@ export const FAQ_CATEGORIES: FaqCategory[] = [
         question: "Saya punya kode promo atau kode referral, dipakai di mana?",
         answer: [
           "Kode promo dimasukkan saat checkout lewat tautan \"Punya kode promo?\" — potongannya dicek langsung untuk paket terpilih dan ringkasan pesanan menampilkan harga sebelum diskon, potongan promo, dan total bayarnya. Kosongkan saja bila tidak punya kode promo, harga paket tetap sama.",
-          "Kode referral bersifat opsional dan diisi pada kolom kode referral saat checkout bila ada yang mereferensikanmu. Skema fee untuk pemilik kodenya bertingkat — rinciannya di pertanyaan fee referral di bawah dan di kartu Program Referral pada Blueprint Saya.",
+          "Kode referral bersifat opsional dan diisi pada kolom kode referral saat checkout bila ada yang mereferensikanmu: kamu dapat diskon 5% untuk pembelian pertamamu sesudah kodenya dicek. Skema fee untuk pemilik kodenya bertingkat — rinciannya di pertanyaan fee referral di bawah dan di kartu Program Referral pada Blueprint Saya.",
         ],
       },
       {
@@ -196,8 +196,8 @@ export const FAQ_CATEGORIES: FaqCategory[] = [
         question: "Bagaimana skema fee referralnya?",
         answer: [
           "Setiap Akun Kasol punya kode referral sendiri — lihat dan salin kodemu di kartu Program Referral pada halaman Blueprint Saya. Bagikan blueprint lewat tombol Bagikan: selama kamu masuk, tautannya otomatis membawa kodemu, dan fee dihitung dari penjualan terverifikasi yang memakai kodemu.",
-          "Feenya bertingkat mengikuti total penjualan terverifikasi kumulatifmu: 8% untuk penjualan sampai ke-10, 10% untuk penjualan ke-11 sampai ke-50, dan 15% mulai penjualan ke-51. Fee maksimal Rp300.000 per pesanan, dan naik tier berlaku untuk pesanan berikutnya — tidak berlaku surut ke pesanan sebelumnya.",
-          "Fee siap dicairkan sesudah pembayaran terverifikasi dan masa pengajuan refund 7 hari lewat, dan payout dilakukan bila total fee yang siap sudah mencapai minimal Rp100.000. Kode referral tidak bisa dipakai untuk pesananmu sendiri.",
+          "Untuk mitra, feenya bertingkat per bulan kalender mengikuti item terverifikasi bulan itu: Bronze 1–10 item 8%, Silver 11–50 item 10%, Gold 51 item ke atas 15%. Persen tier final bulan itu berlaku ke semua item bulan tersebut, tier dihitung ulang tiap bulan, dan fee maksimal Rp300.000 per item. Pengguna biasa yang belum jadi mitra fee-nya 8% tetap dengan batas per item yang sama. Pembeli yang memakai kodemu juga dapat diskon 5% untuk pembelian pertamanya.",
+          "Fee terakumulasi di portal mitra dan pencairannya diajukan dari sana bila sudah mencapai minimal Rp100.000 — maksimal tanggal 7 bulan berikutnya untuk mitra, dan tanggal 14 bulan berikutnya untuk pengguna biasa. Kode referral tidak bisa dipakai untuk pesananmu sendiri.",
         ],
       },
       {
@@ -211,10 +211,10 @@ export const FAQ_CATEGORIES: FaqCategory[] = [
         id: "faq-refund",
         question: "Kalau ternyata tidak cocok, bisa refund?",
         short:
-          "Karena produk digital, sesudah akses terbuka pembayaran pada dasarnya tidak dapat dikembalikan — makanya ada preview gratis. Pengecualian seperti pembayaran dobel bisa diajukan maksimal 7 hari sejak pembayaran.",
+          "Karena produk digital, sesudah akses terbuka pembayaran pada dasarnya tidak dapat dikembalikan — makanya ada preview gratis. Keadaan seperti pembayaran dobel dapat diajukan dan ditinjau per kasus.",
         answer: [
           "Karena ini produk digital, sesudah pembayaran terverifikasi dan akses terbuka pada dasarnya pembayaran tidak dapat dikembalikan — makanya ada preview gratis bab awal dan contoh dokumen template untuk dibaca dulu sebelum membayar.",
-          "Pengecualian yang bisa diajukan: pembayaran dobel atau kelebihan bayar, akses gagal dibuka dan tidak teratasi sesudah dilaporkan, atau kesalahan penagihan dari kami. Pengajuan lewat WhatsApp admin dengan kode pesanan, paling lambat 7 hari sejak pembayaran. Rinciannya di Kebijakan Refund di bagian bawah halaman.",
+          "Keadaan yang dapat diajukan untuk ditinjau: pembayaran dobel atau kelebihan bayar, akses gagal dibuka dan tidak teratasi sesudah dilaporkan, atau kesalahan penagihan dari kami. Pengajuan lewat WhatsApp admin dengan kode pesanan, dan hasilnya mengikuti peninjauan per kasus — bukan jaminan disetujui. Rinciannya di Kebijakan Refund di bagian bawah halaman.",
         ],
       },
     ],

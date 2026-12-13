@@ -1512,9 +1512,12 @@ const BASE_BLUEPRINT_TEMPLATES: Record<
     documents: [],
   },
   "es-teh-jumbo": {
-    headline: "Dokumen gerobak es teh, dari titik jualan sampai tutup lapak",
+    headline: "Dokumen gerobak es teh, dari survei titik sampai serah terima penjaga",
     intro:
-      "Set dokumen Es Teh Jumbo Gerobakan mengikuti alur gerobak volume: survei titik dan izin lapak, takaran biang teh dan sirup gula, saji cepat jam ramai, stok es/cup/gula, pesanan rombongan, sampai komplain rasa. Ini dokumen operasional di luar kaki5 — menu dan penjualan di aplikasi tetap kamu isi sendiri.",
+      "Set dokumen Es Teh Jumbo Gerobakan mengikuti alur gerobak minuman volume: survei titik dan izin lapak, seduh biang teh dan sirup gula terukur, stok minimum dan belanja bahan, saji cup dan mesin sealer, kebersihan air dan es, buka-tutup dan kas, script WhatsApp pesanan rombongan, sampai dokumen SDM penjaga gerobak. Ini dokumen operasional di luar kaki5 — menu dan penjualan di aplikasi tetap kamu isi sendiri.",
+    /* 11 dokumen final (termasuk 3 dokumen SDM) ada di
+       es-teh-jumbo-draft.ts dan dipasang lewat
+       THICKENED_DOCUMENTS di bawah, sama seperti Ayam Geprek. */
     documents: [],
   },
 };
@@ -1856,39 +1859,40 @@ const HR_CONTEXTS: Record<BlueprintSlug, HrContext> = {
     short: "es-teh-jumbo",
     usaha: "Es Teh Jumbo Gerobakan",
     sdmIntro:
-      "Set ini dilengkapi dokumen SDM gerobak es teh: uraian tugas pemilik–penjaga gerobak, jadwal shift jam ramai dan upah penjaga, serta pelatihan–penilaian–serah terima penjaga.",
+      "Set ini dilengkapi dokumen SDM penjaga gerobak: uraian tugas pemilik–penjaga gerobak, jadwal shift dan upah penjaga, serta pelatihan–penilaian–serah terima penjaga.",
     roles: [
-      "Pemilik: menentukan titik, menu, takaran, dan harga, belanja bahan, memegang kas, dan cek rasa serta kebersihan gerobak.",
-      "Penjaga gerobak: menyiapkan biang dan sirup sesuai takaran, menyaji cepat saat jam ramai, mencatat penjualan dan stok es/cup.",
+      "Pemilik: menentukan titik mangkal, menu dan harga, takaran biang dan sirup, belanja bahan, dan memegang rekap kas.",
+      "Penjaga gerobak: menyeduh biang dan sirup sesuai takaran, menyaji dan men-seal cup, melayani pembeli, mencatat penjualan, dan menjaga kebersihan gerobak, air, dan es.",
+      "Penjaga tidak mengubah takaran, harga, atau ukuran cup di luar ketetapan pemilik, dan melaporkan stok yang menipis sebelum jam ramai.",
     ],
     schedule: [
-      "Shift mengikuti jam ramai titik: persiapan sebelum jam haus, saji penuh saat ramai, beres-beres dan rekap sesudahnya.",
-      "Jadwal penjaga dikabari minimal H-1: jam masuk, titik jualan, dan target cup hari itu.",
-      "Catat kehadiran per shift: nama, jam masuk–pulang, cup terjual, dan sisa stok.",
+      "Shift mengikuti jam haus titik mangkal: persiapan sebelum jam ramai pertama, jualan, lalu bersih-bersih dan rekap sesudah tutup.",
+      "Jadwal penjaga dikabari minimal H-1: titik, jam masuk–pulang, dan target cup hari itu.",
+      "Catat kehadiran per shift beserta cup terjual dan sisa biang/sirup hari itu.",
     ],
     payBasis: [
-      "Dasar upah penjaga (pilih satu dan tulis): per shift Rp________ / per hari Rp________ / per 100 cup Rp________.",
+      "Dasar upah penjaga (pilih satu dan tulis): per shift Rp________ / per hari Rp________ / per 50 cup Rp________.",
       "Upah penjaga masuk biaya lain-lain per cup di HPP; hari memakai penjaga tidak dihargai sama tanpa menghitungnya.",
-      "Pembayaran upah: sesudah shift selesai atau mingguan setiap hari ________. Tulis pilihannya.",
+      "Pembayaran upah: sesudah rekap kas tutup / mingguan setiap hari ________. Tulis pilihannya.",
     ],
     bonusBasis:
-      "saji cepat saat antrean, rasa sesuai takaran, stok es/cup tercatat, dan kas cocok tanpa selisih",
+      "cup terjual mencapai target shift, rasa konsisten tanpa komplain takaran, kas cocok tanpa selisih, dan gerobak bersih saat serah terima",
     training: [
-      "Takaran biang teh, sirup gula, dan es untuk tiap pilihan manis sampai rasa konsisten.",
-      "Urutan saji di bawah satu menit saat jam ramai dan cara mencatat pesanan rombongan.",
-      "Kebersihan gerobak, penyimpanan bahan, dan aturan es yang layak pakai.",
-      "Sikap melayani pembeli dan menangani komplain rasa atau antrean.",
+      "Takaran seduh biang teh dan sirup gula standar sampai rasa cup pertama dan terakhir sama.",
+      "Urutan saji cup dan pemakaian mesin sealer, termasuk uji seal sebelum jam ramai.",
+      "Kebersihan air, es kristal, dan gerobak serta batas simpan biang dan sirup.",
+      "Pencatatan penjualan, kas buka-tutup, dan sikap melayani antrean jam haus.",
     ],
     metrics: [
-      "Cup terjual per shift dan kecepatan saji saat jam ramai.",
-      "Kesesuaian rasa dengan takaran dan jumlah komplain.",
-      "Selisih kas dan ketepatan catatan stok es, cup, gula, dan teh.",
-      "Kerapian dan kebersihan gerobak di akhir shift.",
+      "Cup terjual per shift dibanding target titik mangkal.",
+      "Komplain rasa/takaran dan cup gagal seal yang tercatat.",
+      "Selisih kas tutup shift dan kelengkapan catatan stok.",
+      "Kebersihan gerobak dan ketepatan jam buka.",
     ],
     handover: [
-      "Kas, sisa stok bahan dan cup, serta catatan penjualan diserahkan dan dihitung bersama pemilik.",
-      "Kunci gerobak/booth dan peralatan yang pernah dipegang dikembalikan; kondisi alat dicatat.",
-      "Upah dan bonus terakhir dihitung sampai shift terakhir dan dicatat tanda terimanya.",
+      "Kas, sisa biang dan sirup, stok cup dan bahan dihitung bersama pemilik.",
+      "Catatan penjualan dan pesanan rombongan yang belum selesai diserahkan tertulis.",
+      "Kunci gerobak dikembalikan dan upah terakhir dicatat tanda terimanya.",
     ],
   },
 };
@@ -2030,13 +2034,23 @@ export const BLUEPRINT_TEMPLATES: Record<BlueprintSlug, BlueprintTemplateSet> =
 /* Dokumen SOP tayang CMS menimpa teks dokumen bawaan bila urutan
    id-nya lolos validasi applyCmsContent (data.ts); headline/intro
    set tetap dari kode. Tanpa override, set bawaan apa adanya. */
-export function templatesFor(slug: BlueprintSlug): BlueprintTemplateSet {
-  const set = BLUEPRINT_TEMPLATES[slug];
+export function templatesFor(slug: string): BlueprintTemplateSet {
+  const set = BLUEPRINT_TEMPLATES[slug as BlueprintSlug];
   const sopDocuments = cmsOverrideFor(slug)?.sopDocuments;
+  if (!set) {
+    /* Blueprint dinamis: dokumen hanya dari CMS tayang. */
+    return {
+      headline: "Template SOP",
+      intro: "",
+      coreIntro: "",
+      sdmIntro: "",
+      documents: sopDocuments ?? [],
+    };
+  }
   return sopDocuments ? { ...set, documents: sopDocuments } : set;
 }
 
-export function templateCountFor(slug: BlueprintSlug): number {
+export function templateCountFor(slug: string): number {
   return templatesFor(slug).documents.length;
 }
 
@@ -2045,7 +2059,7 @@ export function templateCountFor(slug: BlueprintSlug): number {
    yang sama dengan halaman template). Id yang tidak dikenal
    dilewati supaya rujukan bab tidak pernah menunjuk dokumen kosong. */
 export function chapterTemplateDocuments(
-  slug: BlueprintSlug,
+  slug: string,
   documentIds: string[],
 ): { doc: TemplateDocument; index: number; total: number }[] {
   const documents = templatesFor(slug).documents;

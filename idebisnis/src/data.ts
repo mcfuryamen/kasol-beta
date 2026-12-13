@@ -5,6 +5,7 @@ import laundryImg from "./assets/laundry";
 import kelontongImg from "./assets/kelontong";
 import rosokImg from "./assets/rosok";
 import ayamGeprekImg from "./assets/ayam-geprek";
+import esTehJumboImg from "./assets/es-teh-jumbo";
 import { SNACK_BOX_CHAPTERS } from "./snack-box-content";
 import { DIMSUM_CHAPTERS } from "./dimsum-content";
 import { KOPI_CHAPTERS } from "./kopi-content";
@@ -23,7 +24,10 @@ AYAM_GEPREK_DRAFT,
 AYAM_GEPREK_TEMPLATES,
 AYAM_GEPREK_WORKSHEET,
 } from "./ayam-geprek-draft";
-import { ES_TEH_JUMBO_CHAPTERS, ES_TEH_JUMBO_WORKSHEET } from "./es-teh-jumbo-draft";
+import {
+ES_TEH_JUMBO_CHAPTERS,
+ES_TEH_JUMBO_WORKSHEET,
+} from "./es-teh-jumbo-draft";
 import type { WsGroup } from "./snack-box-worksheet";
 import {
 cmsOverrideFor,
@@ -51,7 +55,7 @@ export interface CalcPreset {
 }
 
 export interface Blueprint {
-  slug: BlueprintSlug;
+  slug: string;
   title: string;
   category: string;
   tagline: string;
@@ -173,35 +177,44 @@ export const BLUEPRINTS: Blueprint[] = [
     calc: { bahan: 3500, kemasan: 800, lain: 700, harga: 10000, targetHari: 60, tetapBulan: 800000, modal: 6000000, satuan: "cup" },
   },
   {
-    /* Es Teh Jumbo tayang CMS 2026-12-13; ditampilkan di katalog
-       Kuliner sesudah Kopi Gerobakan. Harga tampil mengikuti
-       Snack Box selama entri Katalog Control belum tayang,
-       checkout menunggu entri Control (pola Ayam Geprek). */
+    /* Es Teh Jumbo Gerobakan ditampilkan di katalog atas
+       permintaan nobi 2026-12-13 ("teh jumbo koq ga tampil?"):
+       sebelumnya materi 9 bab + worksheet + 11 dokumen SOP-nya
+       hanya diekspor sebagai draf (DRAFT_BLUEPRINTS) dan slug-nya
+       belum dikenal website, jadi konten CMS yang tayang pun
+       dilewati applyCmsContent dan kartunya tidak pernah muncul.
+       Angka kartu + preset kalkulator dari usulan kartu di kepala
+       es-teh-jumbo-draft.ts (estimasi bersyarat, aritmetika
+       konsisten kartu-materi-kalkulator di sana). Harga paket
+       dari Katalog Control; selama entri Control-nya belum
+       tayang, harga tampil mengikuti Snack Box seperti Ayam
+       Geprek (getCatalog) dan checkout tetap ditegakkan server
+       membaca katalog produksi apa adanya. */
     slug: "es-teh-jumbo",
     mono: "ET",
     tile: "t2",
     title: "Es Teh Jumbo Gerobakan",
     category: "Kuliner",
-    tagline: "Cup jumbo pelepas haus di titik ramai — usaha volume dengan saji cepat.",
-    desc: "Sisa per cup kecil, jadi penentunya titik jualan, rasa yang sama tiap cup, dan kecepatan saji saat jam haus. Modal awalnya ringan dan menunya ramping.",
-    img: kopiImg,
-    imgAlt: "Segelas es teh jumbo dalam cup plastik besar",
+    tagline: "Cup jumbo 22 oz harga kaki lima, mangkal di titik ramai jam haus.",
+    desc: "Usaha volume: sisa per cup kecil, jadi titik jualan yang ramai dan takaran biang yang konsisten jauh lebih menentukan daripada gerobak yang bagus. Kuncinya arus pembeli nyata di jam haus dan rasa yang sama dari cup pertama sampai terakhir.",
+    img: esTehJumboImg,
+    imgAlt: "Segelas cup jumbo es teh dipegang di depan gerobak minuman hijau",
     modalMin: 4000000,
     modalMax: 7000000,
     margin: "40–58%",
     bep: "±80 cup/hari",
-    bepLabel: "Target sehat",
+    bepLabel: "Target sehat + gaji pemilik",
     balikModal: "2–6 bulan",
     tempat: "Keliling",
     waktuMulai: "1–2 minggu",
     appName: "kaki5",
-    appDesc: "Menu minuman, modal per cup, dan penjualan per titik tercatat di Kaki5.",
-    pelanggan: "pelajar, pekerja, pengunjung pasar, dan orang yang lewat di jam haus",
-    produkInti: "es teh manis jumbo 22 oz dan maksimal dua varian pendamping",
-    kanal: "gerobak di titik ramai terjadwal dan pesanan rombongan via WhatsApp",
-    risiko: "titik sepi, hujan berkepanjangan, dan harga gula/es yang naik",
-    alat: ["gerobak / booth lipat", "dispenser biang teh", "cooler box es", "cup sealer", "takaran sirup & timbangan"],
-    bahan: ["teh, gula, air", "es kristal", "cup 22 oz, tutup, sedotan", "lemon/leci untuk varian"],
+    appDesc: "Menu minuman, modal per cup, dan penjualan per titik mangkal tercatat di kaki5.",
+    pelanggan: "pelajar, pekerja, dan warga yang lewat di titik ramai jam haus",
+    produkInti: "es teh manis original cup 22 oz dan 2–3 varian teh",
+    kanal: "mangkal terjadwal di titik ramai dan pesanan WhatsApp rombongan kantor/sekolah/acara",
+    risiko: "titik mangkal sepi, hujan berkepanjangan, dan rasa berubah-ubah antarpenjaga",
+    alat: ["gerobak / booth lipat", "cup sealer", "dispenser biang & sirup", "cooler box es kristal", "timbangan & takaran"],
+    bahan: ["teh, gula, air galon", "es kristal", "cup 22 oz, tutup seal, sedotan", "varian rasa (lemon, leci, dll)"],
     calc: { bahan: 1000, kemasan: 550, lain: 150, harga: 4000, targetHari: 80, tetapBulan: 900000, modal: 5500000, satuan: "cup" },
   },
   {
@@ -349,7 +362,7 @@ export function chaptersFor(b: Blueprint): Chapter[] {
 }
 
 function bundledChaptersFor(b: Blueprint): Chapter[] {
-  switch (b.slug) {
+  switch (b.slug as BlueprintSlug) {
     case "snack-box-rumahan":
       return SNACK_BOX_CHAPTERS;
     case "dimsum-frozen":
@@ -366,6 +379,10 @@ function bundledChaptersFor(b: Blueprint): Chapter[] {
       return AYAM_GEPREK_CHAPTERS;
     case "es-teh-jumbo":
       return ES_TEH_JUMBO_CHAPTERS;
+    default:
+      /* Blueprint dinamis dari katalog Control: materi hanya dari
+         konten CMS tayang, tidak ada konten bawaan karangan. */
+      return [];
   }
 }
 
@@ -385,7 +402,31 @@ export const WORKSHEETS: Record<BlueprintSlug, Record<number, WsGroup[]>> = {
 };
 
 export function worksheetFor(b: Blueprint): Record<number, WsGroup[]> {
-  return cmsOverrideFor(b.slug)?.worksheet ?? WORKSHEETS[b.slug];
+  return (
+    cmsOverrideFor(b.slug)?.worksheet ??
+    WORKSHEETS[b.slug as BlueprintSlug] ??
+    {}
+  );
+}
+
+/* Registri blueprint dinamis: entri katalog Control berstatus
+   tampil yang belum ada di BLUEPRINTS bawaan disintesis jadi
+   kartu/detail dari metadata katalog apa adanya (nama, deskripsi,
+   kategori, tempat, gambar, bundle). Angka estimasi yang tidak
+   ada di katalog tampil "—", tidak dikarang; materi/worksheet/SOP
+   datang dari konten CMS tayang slug yang sama. */
+let dynamicBlueprints: Blueprint[] = [];
+export function registerDynamicBlueprints(list: Blueprint[]): string {
+  dynamicBlueprints = list.filter(
+    (b) => !BLUEPRINTS.some((known) => known.slug === b.slug),
+  );
+  return dynamicBlueprints.map((b) => b.slug).join(",");
+}
+export function allBlueprints(): Blueprint[] {
+  return [...BLUEPRINTS, ...dynamicBlueprints];
+}
+export function blueprintBySlug(slug: string): Blueprint | undefined {
+  return allBlueprints().find((b) => b.slug === slug);
 }
 
 /* Satu entri konten CMS dari aksi getCmsContent (server sudah
@@ -422,15 +463,19 @@ export function applyCmsContent(entries: CmsContentEntry[]): string {
     /* Publik hanya yang tayang: entri draft (mis. dari cache
        perangkat lama) tidak pernah diterapkan di beta. */
     if (entry.status !== "tayang" && entry.status !== "tampil") continue;
-    const blueprint = BLUEPRINTS.find((b) => b.slug === entry.slug);
-    if (!blueprint) continue;
+    const blueprint =
+      BLUEPRINTS.find((b) => b.slug === entry.slug) ??
+      dynamicBlueprints.find((b) => b.slug === entry.slug);
+    /* Slug dinamis tanpa kartu katalog pun diterima override-nya:
+       kartu muncul dari katalog, materi dari CMS tayang ini. */
+    const bundledChapters = blueprint ? bundledChaptersFor(blueprint) : [];
     const override: CmsOverride = { updatedAt: entry.updatedAt };
-    const bundledChapters = bundledChaptersFor(blueprint);
     const sopValid =
       entry.sop !== null &&
       entry.sop.length > 0 &&
       new Set(entry.sop.map((doc) => doc.id)).size === entry.sop.length;
     if (sopValid && entry.sop) override.sopDocuments = entry.sop;
+    void blueprint;
     /* Rujukan dokumen yang belum dikenal dilewati chapterTemplate-
        Documents dengan aman, jadi tidak menggagalkan babnya. */
     const chaptersValid =
@@ -492,14 +537,7 @@ export function applyCmsContent(entries: CmsContentEntry[]): string {
 /* Ayam Geprek & Ayam Crispy Rumahan ditampilkan di web preview
    atas keputusan nobi 2026-12-12 (harga paket sama Snack Box).
    Katalog publik produksi Control tidak diubah dari sini;
-   pembelian tetap menunggu entri Control-nya tayang.
-   Tiga draft batch 2 (Es Teh Jumbo, Seblak Prasmanan, Jasa Cuci
-   Sepatu/Helm/Tas) berkasnya ikut tersalin ke src/ sebagai draf
-   belum publik menunggu persetujuan nobi, tetapi SENGAJA tidak
-   diimpor di sini: isi draft tidak masuk bundle publik beta —
-   publik hanya menerima yang tayang (sama seperti CMS draft
-   yang disaring api.getCmsContent). Impor + entri BLUEPRINTS
-   baru ditambah sesudah nobi menyetujui publikasi + harganya. */
+   pembelian tetap menunggu entri Control-nya tayang. */
 export const DRAFT_BLUEPRINTS = [
   {
     ...AYAM_GEPREK_DRAFT,
@@ -507,10 +545,21 @@ export const DRAFT_BLUEPRINTS = [
     worksheet: AYAM_GEPREK_WORKSHEET,
     templates: AYAM_GEPREK_TEMPLATES,
   },
+  /* Blueprint batch 2 yang masih DRAF BELUM PUBLIK (Seblak
+     Prasmanan, Jasa Cuci Sepatu/Helm/Tas): berkas drafnya ada di
+     src/ tetapi SENGAJA tidak diimpor di sini — isi draft tidak
+     masuk bundle publik beta, publik hanya menerima yang tayang
+     (sama seperti CMS draft yang disaring api.getCmsContent).
+     Impor + entri BLUEPRINTS baru ditambah sesudah nobi menyetujui
+     publikasi + harganya. Es Teh Jumbo sudah naik ke BLUEPRINTS
+     2026-12-13 atas permintaan nobi. */
 ];
 
+/* Worksheet Ayam Geprek & Es Teh Jumbo diekspor ulang per
+   slug-nya. */
 export const WORKSHEET_DRAFTS: Record<string, Record<number, WsGroup[]>> = {
   "ayam-geprek-rumahan": AYAM_GEPREK_WORKSHEET,
+  "es-teh-jumbo": ES_TEH_JUMBO_WORKSHEET,
 };
 
 export function chapterCountFor(b: Blueprint): number {
@@ -518,7 +567,10 @@ export function chapterCountFor(b: Blueprint): number {
 }
 
 export function chapterRationaleFor(b: Blueprint): string {
-  return CHAPTER_RATIONALE[b.slug];
+  return (
+    CHAPTER_RATIONALE[b.slug as BlueprintSlug] ??
+    "Bab materi, checklist, worksheet, dan dokumen SOP blueprint ini mengikuti konteks usahanya dan dirujuk silang, jadi blueprint ini sistem panduan menjalankan usaha, bukan sekadar bacaan."
+  );
 }
 
 export const PACKAGES = [
@@ -556,6 +608,7 @@ export function rupiah(n: number): string {
 }
 
 export function modalLabel(b: Blueprint): string {
+  if (!b.modalMin && !b.modalMax) return "—";
   const jt = (n: number) =>
     n >= 1000000
       ? `${(n / 1000000).toLocaleString("id-ID", { maximumFractionDigits: 1 })} jt`

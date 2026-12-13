@@ -6,8 +6,9 @@
 //   POST /functions/v1/ide-bisnis-orders
 //   headers: Authorization: Bearer <JWT sesi Akun Kasol>, apikey: <anon key>
 //   body salah satu:
-//     { action: 'validate_code', blueprint_key, package_key, code?, referral_code?, promo_code? }
 //     { action: 'validate_promo', blueprint_key, package_key, promo_code }
+//     { action: 'validate_referral', blueprint_key, package_key,
+//       referral_code, promo_code? }
 //     { action: 'create', blueprint_key, package_key, payment_method,
 //       referral_code?, note?, promo_code? }
 //     { action: 'list' }
@@ -50,10 +51,12 @@ const ALLOWED_ORIGINS = Array.from(new Set([
     .split(',').map((s) => s.trim()).filter(Boolean),
 ]));
 
-const BLUEPRINT_KEYS = new Set([
-  'IB-SNACK-BOX', 'IB-DIMSUM-FROZEN', 'IB-KOPI-GEROBAKAN',
-  'IB-LAUNDRY-KILOAN', 'IB-TOKO-KELONTONG', 'IB-AGEN-ROSOK',
-]);
+/* Katalog dinamis: key blueprint apa pun berformat IB-... diterima
+   di sini; yang menentukan bisa dibeli adalah catalogPick —
+   entri katalog Control harus ada, status tampil, visible, dan
+   harga paket terisi. Blueprint baru tayang tidak perlu allowlist
+   kode baru. */
+const BLUEPRINT_KEY_RE = /^IB-[A-Z0-9][A-Z0-9-]{0,79}$/;
 const PACKAGE_KEYS = new Set(['blueprint', 'blueprint_app', 'blueprint_app_template']);
 const BUNDLE_APPS = new Set(['kaki5', 'laundry', 'retail', 'rosok']);
 const PAYMENT_METHODS = new Set(['qris', 'transfer_bank']);
@@ -135,8 +138,7 @@ async function sessionIdentity(
 
 const ORDER_COLUMNS =
   'id,created_at,updated_at,blueprint_key,blueprint_slug,package_key,' +
-  'bundle_app,amount,amount_before_discount,promo_code,promo_discount,' +
-  'referral_discount,discount_source,' +
+  'bundle_app,amount,amount_before_discount,promo_code,promo_discount,referral_discount,' +
   'payment_method,referral_code,note,status,' +
   'proof_path,proof_uploaded_at,verified_at';
 
@@ -194,39 +196,6 @@ async function catalogPick(
 const normalizePromoCode = (v: unknown) =>
   String(v || '').trim().toUpperCase().slice(0, 32);
 
-
-/** Validator kode bersama: referral 5% pembelian pertama + promo, terbesar saja. */
-async function validateCode(
-  body: JsonRecord, gid: string, origin: string | null,
-): Promise<Response> {
-  const blueprintKey = String(body.blueprint_key || '');
-  const packageKey = String(body.package_key || '');
-  if (!BLUEPRINT_KEYS.has(blueprintKey) || !PACKAGE_KEYS.has(packageKey)) {
-    return fail('invalid_request', 400, origin);
-  }
-  const pick = await catalogPick(blueprintKey, packageKey);
-  if (!pick) return fail('not_available', 409, origin);
-  const referral = String(body.referral_code || body.code || '').trim().slice(0, 64) || null;
-  const promoCode = normalizePromoCode(body.promo_code) || null;
-  const rpc = await serviceRest('/rest/v1/rpc/referral_validate_code', {
-    method: 'POST',
-    body: JSON.stringify({
-      p_code: referral || promoCode,
-      p_amount: pick.price,
-      p_app_type: 'idebisnis',
-      p_buyer_gid: gid,
-      p_promo_code: referral ? promoCode : null,
-      p_item_key: blueprintKey,
-      p_package_key: packageKey,
-    }),
-  });
-  if (rpc.status !== 200 || !rpc.data || typeof rpc.data !== 'object') {
-    return fail('server_error', 500, origin);
-  }
-  const v = rpc.data as JsonRecord;
-  return json({ ok: v.ok === true, validation: v }, v.ok === true ? 200 : 400, origin);
-}
-
 /** Preview promo: hitung server-side, error generik promo_invalid. */
 async function validatePromo(
   body: JsonRecord,
@@ -236,7 +205,7 @@ async function validatePromo(
   const blueprintKey = String(body.blueprint_key || '');
   const packageKey = String(body.package_key || '');
   const code = normalizePromoCode(body.promo_code);
-  if (!BLUEPRINT_KEYS.has(blueprintKey) || !PACKAGE_KEYS.has(packageKey) || !code) {
+  if (!BLUEPRINT_KEY_RE.test(blueprintKey) || !PACKAGE_KEYS.has(packageKey) || !code) {
     return fail('invalid_request', 400, origin);
   }
   const pick = await catalogPick(blueprintKey, packageKey);
@@ -298,6 +267,81 @@ async function validatePromo(
   }, 200, origin);
 }
 
+
+const REFERRAL_ERRORS = new Set([
+  'referral_invalid', 'referral_not_found', 'referral_own_code',
+  'referral_not_first_purchase',
+]);
+
+/** Preview diskon referral 5%: validator bersama referral_validate_code,
+ *  pembelian pertama Ide Bisnis, basis sesudah promo bila promo ikut. */
+async function validateReferral(
+  body: JsonRecord,
+  gid: string,
+  origin: string | null,
+): Promise<Response> {
+  const blueprintKey = String(body.blueprint_key || '');
+  const packageKey = String(body.package_key || '');
+  const code = String(body.referral_code || '').trim().toUpperCase().slice(0, 64);
+  if (!BLUEPRINT_KEY_RE.test(blueprintKey) || !PACKAGE_KEYS.has(packageKey) || !code) {
+    return fail('invalid_request', 400, origin);
+  }
+  const pick = await catalogPick(blueprintKey, packageKey);
+  if (!pick) return fail('not_available', 409, origin);
+
+  const prior = await serviceRest(
+    `/rest/v1/ide_bisnis_orders?select=id,status,referral_discount` +
+    `&global_identity_id=eq.${encodeURIComponent(gid)}&limit=100`,
+  );
+  if (prior.status !== 200 || !Array.isArray(prior.data)) {
+    return fail('server_error', 500, origin);
+  }
+  const notFirst = prior.data.some((r) => {
+    const row = r as JsonRecord;
+    return row.status === 'terverifikasi' ||
+      (Number(row.referral_discount || 0) > 0 &&
+        row.status !== 'ditolak' && row.status !== 'dibatalkan');
+  });
+  if (notFirst) return fail('referral_not_first_purchase', 400, origin);
+
+  let promoDiscount = 0;
+  const promoCode = normalizePromoCode(body.promo_code);
+  if (promoCode) {
+    const promoRes = await validatePromo(
+      { blueprint_key: blueprintKey, package_key: packageKey, promo_code: promoCode },
+      gid, origin);
+    if (promoRes.status !== 200) return promoRes;
+    const promoBody = await promoRes.json() as JsonRecord;
+    promoDiscount = Number((promoBody.promo as JsonRecord)?.discount_amount || 0);
+  }
+
+  const rpc = await serviceRest('/rest/v1/rpc/referral_validate_code', {
+    method: 'POST',
+    body: JSON.stringify({
+      p_code: code,
+      p_buyer_gid: gid,
+      p_amount: pick.price - promoDiscount,
+    }),
+  });
+  const result = rpc.data as JsonRecord | null;
+  if (rpc.status !== 200 || !result) return fail('server_error', 500, origin);
+  if (result.ok !== true) {
+    const err = String(result.code || 'referral_invalid');
+    return fail(REFERRAL_ERRORS.has(err) ? err : 'referral_invalid', 400, origin);
+  }
+  return json({
+    ok: true,
+    referral: {
+      referral_code: result.code,
+      discount_pct: 5,
+      original_amount: pick.price,
+      promo_discount: promoDiscount,
+      referral_discount: result.referral_discount,
+      final_amount: pick.price - promoDiscount - Number(result.referral_discount),
+    },
+  }, 200, origin);
+}
+
 async function createOrder(
   body: JsonRecord,
   identity: { gid: string; nama: string; wa: string },
@@ -308,7 +352,7 @@ async function createOrder(
   const paymentMethod = String(body.payment_method || '');
   const referral = String(body.referral_code || '').trim().slice(0, 64) || null;
   const note = String(body.note || '').trim().slice(0, 1000) || null;
-  if (!BLUEPRINT_KEYS.has(blueprintKey) || !PACKAGE_KEYS.has(packageKey) ||
+  if (!BLUEPRINT_KEY_RE.test(blueprintKey) || !PACKAGE_KEYS.has(packageKey) ||
       !PAYMENT_METHODS.has(paymentMethod)) {
     return fail('invalid_request', 400, origin);
   }
@@ -318,6 +362,8 @@ async function createOrder(
   const { entry, price, bundleApp } = pick;
   const promoCode = normalizePromoCode(body.promo_code);
 
+  // Redeem atomik di DB (v2): promo + diskon referral 5% pembelian
+  // pertama dihitung ulang server, advisory lock per pembeli.
   const rpc = await serviceRest('/rest/v1/rpc/ide_bisnis_create_order_v2', {
     method: 'POST',
     body: JSON.stringify({
@@ -338,7 +384,9 @@ async function createOrder(
   if (rpc.status !== 200 || !rpc.data || typeof rpc.data !== 'object') {
     const msg = JSON.stringify(rpc.data || '');
     if (msg.includes('promo_invalid')) return fail('promo_invalid', 400, origin);
-    if (msg.includes('referral_invalid')) return fail('referral_invalid', 400, origin);
+    for (const err of REFERRAL_ERRORS) {
+      if (msg.includes(err)) return fail(err, 400, origin);
+    }
     console.error(`ide-bisnis-orders create gagal: HTTP ${rpc.status}`);
     return fail('server_error', 500, origin);
   }
@@ -522,8 +570,8 @@ Deno.serve(async (req) => {
     const identity = await sessionIdentity(userJwt);
     if (!identity) return fail('not_signed_in', 401, origin);
     switch (body.action) {
-      case 'validate_code': return await validateCode(body, identity.gid, origin);
       case 'validate_promo': return await validatePromo(body, identity.gid, origin);
+      case 'validate_referral': return await validateReferral(body, identity.gid, origin);
       case 'create': return await createOrder(body, identity, origin);
       case 'list': return await listOrders(identity.gid, origin);
       case 'upload_proof': return await uploadProof(body, identity.gid, origin);

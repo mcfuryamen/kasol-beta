@@ -20,7 +20,7 @@
    - Konten CMS tayang: site_content.ide_bisnis_cms_* (anon
      SELECT); draft disaring di sini, publik hanya tayang.
    - Referral: aksi referral_stats ide-bisnis-orders + tier fee
-     8/10/15% cap Rp300rb (lihat ReferralSummary).
+     bulanan per item, cap Rp300rb/item (lihat ReferralSummary).
    - Mentor Kasol: Edge Function ai-gateway (gateway AI bersama
      Control, konfigurasi global Pengaturan Control); belum
      terkonfigurasi = status belum diaktifkan apa adanya. Menyimpan worksheet tidak pernah
@@ -67,12 +67,15 @@ export interface PublicOrder {
   bundleApp: BundleApp | null;
   /* Snapshot harga katalog Control saat checkout (Rupiah): amount =
      harga akhir yang dibayar, amountBeforeDiscount = harga sebelum
-     potongan promo, promoDiscount = potongannya (0 tanpa promo).
-     Ketiganya ditentukan server Control, bukan hitungan browser. */
+     potongan promo, promoDiscount = potongan promo (0 tanpa promo),
+     referralDiscount = potongan kode referral 5% pembelian pertama
+     (0 tanpa referral yang lolos validasi server). Semuanya
+     ditentukan server Control, bukan hitungan browser. */
   amount: number | null;
   amountBeforeDiscount: number | null;
   promoCode: string;
   promoDiscount: number;
+  referralDiscount: number;
   paymentMethod: "qris" | "transfer_bank" | null;
   referralCode: string;
   note: string;
@@ -129,6 +132,12 @@ export interface AppState {
      karena gagal baca tidak disamarkan sebagai belum punya
      pesanan, dan akses belajar tetap terkunci (aman). */
   ordersError: string | null;
+  /* Jenis kegagalan ordersError untuk overlay Blueprint Saya:
+     "unavailable" = gangguan server/jaringan (aksi: coba lagi),
+     "relogin" = sesi perlu diperbarui (aksi: keluar & masuk lagi),
+     "other" = kegagalan lain (aksi: coba lagi). Overlay memilih
+     tombolnya dari jenis ini, bukan menebak dari teks pesan. */
+  ordersErrorKind: "unavailable" | "relogin" | "other" | null;
   /* Sama untuk progress/worksheet dari ide-bisnis-learning. */
   learningError: string | null;
   progress: { blueprintSlug: string; itemKey: string; done: boolean }[];
@@ -179,6 +188,12 @@ export interface CatalogEntry {
   slug: string;
   websiteSlug: string;
   name: string;
+  description: string;
+  category: string;
+  modalLabel: string;
+  place: string;
+  imageUrl: string | null;
+  orderIndex: number | null;
   bundleApp: string;
   chapterCount: number | null;
   status: string;
@@ -196,6 +211,21 @@ export interface PromoPreview {
   discountValue: number | null;
   originalAmount: number;
   discountAmount: number;
+  finalAmount: number;
+}
+
+/* Preview diskon referral: HANYA dari respons Edge Function
+   ide-bisnis-orders (aksi validate_referral, kontrak di
+   docs/kontrak-diskon-referral.md). referralDiscount dihitung
+   server (5% pembelian pertama, kode valid, bukan kode sendiri);
+   client tidak pernah menghitungnya dari harga katalog. Bila promo
+   ikut dikirim, promoDiscount/finalAmount adalah rincian gabungan
+   dari server yang sama, bukan penjumlahan tebakan client. */
+export interface ReferralPreview {
+  referralCode: string;
+  originalAmount: number;
+  referralDiscount: number;
+  promoDiscount: number;
   finalAmount: number;
 }
 
@@ -219,6 +249,12 @@ const ORIGIN_NOT_ALLOWED =
   "Alamat web ini belum diizinkan server Akun Kasol/Control (origin belum terdaftar). Hubungi admin KasirSolo ya.";
 const PROMO_INVALID_MESSAGE =
   "Kode promo tidak bisa dipakai untuk pesanan ini. Periksa lagi kodenya, atau lanjut tanpa kode promo ya.";
+const REFERRAL_INVALID_MESSAGE =
+  "Kode referral tidak bisa dipakai untuk pesanan ini. Periksa lagi kodenya, atau lanjut tanpa kode referral ya.";
+/* Keadaan jujur sebelum Edge Function validate_referral terhubung:
+   kode tetap tercatat di pesanan, tapi harga TIDAK dipotong. */
+const REFERRAL_NOT_CONNECTED_MESSAGE =
+  "Validasi kode referral belum terhubung, jadi harga belum dipotong. Kodemu tetap tercatat di pesanan ini.";
 
 /** 08xx / 8xx / +62xx → 62xx; null bila tidak masuk akal sebagai nomor WA. */
 function normWa(input: string): string | null {
@@ -335,10 +371,41 @@ const WEBSITE_SLUG_BY_KEY: Record<string, string> = Object.fromEntries(
   Object.entries(BLUEPRINT_CONTROL).map(([slug, entry]) => [entry.key, slug]),
 );
 
+/* Katalog dinamis (konsep artikel, keputusan pemilik 2026-12-13):
+   blueprint baru yang ditayangkan di Control tampil di web tanpa
+   pendaftaran slug manual di kode. Entri katalog tayang yang belum
+   dikenal didaftarkan di registri runtime ini saat katalog dibaca,
+   supaya checkout/promo/referral/progress memakai key + bundleApp
+   dari entri Control itu apa adanya. Slug bawaan tetap memakai
+   pemetaan eksplisit di atas (slug katalog sebagian beda). */
+const DYNAMIC_CONTROL: Record<
+  string,
+  { key: string; catalogSlug: string; bundleApp: BundleApp }
+> = {};
+function controlFor(
+  slug: string,
+): { key: string; catalogSlug: string; bundleApp: BundleApp } | undefined {
+  return BLUEPRINT_CONTROL[slug] ?? DYNAMIC_CONTROL[slug];
+}
+function registerDynamicControl(entry: CatalogEntry): void {
+  if (BLUEPRINT_CONTROL[entry.websiteSlug]) return;
+  const bundleApp = (
+    ["kaki5", "laundry", "retail", "rosok"].includes(entry.bundleApp)
+      ? entry.bundleApp
+      : "kaki5"
+  ) as BundleApp;
+  DYNAMIC_CONTROL[entry.websiteSlug] = {
+    key: entry.key,
+    catalogSlug: entry.slug || entry.websiteSlug,
+    bundleApp,
+  };
+}
+
 function parseCatalogEntry(value: unknown): CatalogEntry | null {
   const row = asRecord(value);
   const key = nullText(row.key);
-  if (!key || !WEBSITE_SLUG_BY_KEY[key]) return null;
+  const slugRaw = nullText(row.slug) ?? "";
+  if (!key || !/^[a-z0-9][a-z0-9-]{0,79}$/.test(slugRaw)) return null;
   const packagesRaw = asRecord(row.packages);
   const packages = {} as Record<PackageKey, CatalogPackage>;
   for (const pkg of ["blueprint", "blueprint_app", "blueprint_app_template"] as const) {
@@ -349,11 +416,21 @@ function parseCatalogEntry(value: unknown): CatalogEntry | null {
       priceBefore: priceOrNull(raw.priceBefore),
     };
   }
+  const imageRaw = nullText(row.imageUrl) ?? nullText(row.image);
   return {
     key,
-    slug: nullText(row.slug) ?? "",
-    websiteSlug: WEBSITE_SLUG_BY_KEY[key] as string,
+    slug: slugRaw,
+    websiteSlug: WEBSITE_SLUG_BY_KEY[key] ?? slugRaw,
     name: nullText(row.name) ?? key,
+    description: nullText(row.description) ?? "",
+    category: nullText(row.category) ?? "Lainnya",
+    modalLabel: nullText(row.modalLabel) ?? "",
+    place: nullText(row.place) ?? "",
+    imageUrl: imageRaw && /^https:\/\//i.test(imageRaw) ? imageRaw : null,
+    orderIndex:
+      typeof row.orderIndex === "number" && Number.isFinite(row.orderIndex)
+        ? row.orderIndex
+        : null,
     bundleApp: nullText(row.bundleApp) ?? "",
     chapterCount:
       typeof row.chapterCount === "number" && row.chapterCount > 0
@@ -383,6 +460,10 @@ async function fetchCatalog(): Promise<CatalogConfig> {
         .map(parseCatalogEntry)
         .filter((entry): entry is CatalogEntry => entry !== null)
     : [];
+  for (const entry of entries) registerDynamicControl(entry);
+  entries.sort(
+    (a, b) => (a.orderIndex ?? 999) - (b.orderIndex ?? 999),
+  );
   return { reachable: true, entries };
 }
 
@@ -604,6 +685,12 @@ function ordersErrorMessage(code: string, fallback: string): string {
     case "promo_expired":
     case "promo_exhausted":
       return PROMO_INVALID_MESSAGE;
+    case "referral_invalid":
+    case "invalid_referral":
+    case "referral_not_found":
+    case "referral_own_code":
+    case "referral_not_first_purchase":
+      return REFERRAL_INVALID_MESSAGE;
     case "order_not_found":
     case "not_found":
       return "Pengajuan tidak ditemukan di akunmu.";
@@ -626,6 +713,23 @@ function ordersErrorMessage(code: string, fallback: string): string {
     default:
       return fallback;
   }
+}
+
+function ordersErrorKindOf(e: unknown): "unavailable" | "relogin" | "other" {
+  if (e instanceof EdgeFunctionError) {
+    if (e.status >= 500) return "unavailable";
+    if (e.message === SESSION_EXPIRED) return "relogin";
+    return "other";
+  }
+  const message = e instanceof Error ? e.message : "";
+  if (message === SESSION_EXPIRED) return "relogin";
+  if (
+    message.includes("nggak bisa dihubungi") ||
+    message.includes("lagi nggak bisa dibaca")
+  ) {
+    return "unavailable";
+  }
+  return "other";
 }
 
 /* Kode gagal ide-bisnis-learning -> pesan pengguna, mengikuti
@@ -846,6 +950,7 @@ function parseEdgeOrder(
     amountBeforeDiscount: number | null;
     promoCode: string;
     promoDiscount: number;
+    referralDiscount: number;
     paymentMethod: PublicOrder["paymentMethod"];
     referralCode: string;
     note: string;
@@ -920,12 +1025,20 @@ function parseEdgeOrder(
     priceOrNull(row.amountBeforeDiscount) ??
     fallback.amountBeforeDiscount ??
     amount;
+  /* Diskon referral hanya dari field eksplisit server
+     (referral_discount) — tidak pernah diturunkan dari selisih
+     harga, supaya potongan lain tidak salah label referral. */
+  const referralDiscount =
+    priceOrNull(row.referral_discount) ??
+    priceOrNull(row.referralDiscount) ??
+    fallback.referralDiscount ??
+    0;
   const promoDiscount =
     priceOrNull(row.promo_discount) ??
     priceOrNull(row.promoDiscount) ??
     priceOrNull(row.discount_amount) ??
     (amount !== null && amountBeforeDiscount !== null
-      ? Math.max(0, amountBeforeDiscount - amount)
+      ? Math.max(0, amountBeforeDiscount - amount - referralDiscount)
       : (fallback.promoDiscount ?? 0));
   return {
     id,
@@ -949,6 +1062,7 @@ function parseEdgeOrder(
       fallback.promoCode ??
       "",
     promoDiscount,
+    referralDiscount,
     paymentMethod,
     referralCode:
       nullText(row.referral_code) ??
@@ -1095,7 +1209,7 @@ function readLocalTemplateEdits(gid: string): TemplateEdit[] {
       const documentId = nullText(row.documentId);
       const updatedAt = nullText(row.updatedAt);
       const content = parseTemplateEditContent(row.content);
-      if (!blueprintSlug || !BLUEPRINT_CONTROL[blueprintSlug]) continue;
+      if (!blueprintSlug || !controlFor(blueprintSlug)) continue;
       if (!documentId || !/^[a-z0-9][a-z0-9-]{0,79}$/.test(documentId)) continue;
       if (!content || !updatedAt) continue;
       edits.push({ blueprintSlug, documentId, content, updatedAt, source: "device" });
@@ -1140,7 +1254,7 @@ function parseServerTemplateEdit(value: unknown): TemplateEdit | null {
   const documentId = nullText(row.document_id) ?? "";
   const content = parseTemplateEditContent(row.content);
   const updatedAt = nullText(row.updated_at) ?? "";
-  if (!BLUEPRINT_CONTROL[blueprintSlug]) return null;
+  if (!controlFor(blueprintSlug)) return null;
   if (!/^[a-z0-9][a-z0-9-]{0,79}$/.test(documentId)) return null;
   if (!content || !updatedAt) return null;
   return { blueprintSlug, documentId, content, updatedAt, source: "account" };
@@ -1164,7 +1278,7 @@ async function saveTemplateEditToServer(
   documentId: string,
   content: TemplateEditContent,
 ): Promise<TemplateEdit> {
-  const control = BLUEPRINT_CONTROL[blueprintSlug];
+  const control = controlFor(blueprintSlug);
   if (!control) throw new Error("Blueprint tidak dikenal.");
   const data = await callEdgeFunction(
     "ide-bisnis-learning",
@@ -1238,7 +1352,7 @@ async function migrateLocalTemplateEdits(
 }
 
 function assertTemplateTarget(blueprintSlug: string, documentId: string): void {
-  if (!BLUEPRINT_CONTROL[blueprintSlug]) {
+  if (!controlFor(blueprintSlug)) {
     throw new Error("Blueprint tidak dikenal.");
   }
   if (!/^[a-z0-9][a-z0-9-]{0,79}$/.test(documentId)) {
@@ -1520,7 +1634,10 @@ function cmsWebsiteSlug(key: string): string | null {
   const match = Object.entries(BLUEPRINT_CONTROL).find(
     ([, entry]) => entry.catalogSlug === catalogSlug,
   );
-  return match ? match[0] : null;
+  if (match) return match[0];
+  /* Blueprint dinamis: slug CMS tayang apa adanya; status tayang
+     disaring pemanggil, draft tidak pernah diteruskan. */
+  return /^[a-z0-9][a-z0-9-]{0,79}$/.test(catalogSlug) ? catalogSlug : null;
 }
 
 let cmsCache: { at: number; entries: CmsContentEntry[] } | null = null;
@@ -1603,20 +1720,25 @@ async function fetchCmsContent(): Promise<CmsContent> {
 
 
 /* --- Referral: tier fee + statistik dari Control ---
-   Skema keputusan pemilik: fee 8% penjualan terverifikasi
-   kumulatif 0-10, 10% untuk 11-50, 15% untuk 51+, cap
-   Rp300.000/pesanan, naik tier berlaku pesanan berikutnya,
-   fee siap payout sesudah verifikasi + masa refund 7 hari,
-   payout minimal Rp100.000. Angka per akun hanya dari aksi
-   referral_stats Edge Function ide-bisnis-orders (daftar
-   penjualan {amount, verified_at} dihitung ulang dengan skema
-   di atas, atau agregat verified_sales/fee_* apa adanya);
+   Skema keputusan pemilik 2026-12-13: diskon pemakai kode 5%
+   pembelian pertama. Fee mitra bertingkat per bulan kalender dari
+   item terverifikasi bulan itu (Bronze 1-10 item 8%, Silver
+   11-50 item 10%, Gold 51+ item 15%); persen tier final berlaku
+   ke semua item bulan itu, tier reset tiap bulan, cap
+   Rp300.000/item, pencairan mitra maksimal tanggal 7 bulan
+   berikutnya. Pengguna biasa fee 8% tetap, cap sama, pencairan
+   maksimal tanggal 14 bulan berikutnya. Minimal pencairan
+   Rp100.000. Angka per akun HANYA dari aksi referral_stats Edge
+   Function ide-bisnis-orders apa adanya — client tidak lagi
+   menghitung fee/tier sendiri dari daftar penjualan (skema
+   bulanan per item + status mitra hanya server yang tahu);
    bila aksi belum tersedia hasilnya jujur belum tersedia —
    saldo tidak pernah dikarang. */
 export interface ReferralSummary {
   code: string;
   statsAvailable: boolean;
   verifiedSales: number | null;
+  monthItems: number | null;
   tier: number | null;
   tierPct: number | null;
   nextTierAt: number | null;
@@ -1627,42 +1749,16 @@ export interface ReferralSummary {
   feeCap: number;
 }
 
-const REFERRAL_TIERS = [
-  { from: 0, pct: 8 },
-  { from: 11, pct: 10 },
-  { from: 51, pct: 15 },
-] as const;
 const REFERRAL_FEE_CAP = 300_000;
 const REFERRAL_PAYOUT_MIN = 100_000;
-const REFERRAL_REFUND_WINDOW_DAYS = 7;
-
-function referralTierForSales(verifiedSalesBefore: number): {
-  tier: number;
-  pct: number;
-  nextTierAt: number | null;
-} {
-  let idx = 0;
-  for (let i = 0; i < REFERRAL_TIERS.length; i += 1) {
-    const t = REFERRAL_TIERS[i];
-    if (t && verifiedSalesBefore >= t.from) idx = i;
-  }
-  const current = REFERRAL_TIERS[idx] ?? REFERRAL_TIERS[0];
-  const next = REFERRAL_TIERS[idx + 1];
-  return {
-    tier: idx + 1,
-    pct: current?.pct ?? 8,
-    nextTierAt: next ? next.from : null,
-  };
-}
-
-function referralFeeFor(amount: number, verifiedSalesBefore: number): number {
-  const { pct } = referralTierForSales(verifiedSalesBefore);
-  return Math.min(REFERRAL_FEE_CAP, Math.round((amount * pct) / 100));
-}
 
 interface ReferralStats {
   available: boolean;
   verifiedSales: number | null;
+  monthItems: number | null;
+  tier: number | null;
+  tierPct: number | null;
+  nextTierAt: number | null;
   feeAccrued: number | null;
   feeReady: number | null;
   feePending: number | null;
@@ -1671,6 +1767,10 @@ interface ReferralStats {
 const REFERRAL_STATS_UNAVAILABLE: ReferralStats = {
   available: false,
   verifiedSales: null,
+  monthItems: null,
+  tier: null,
+  tierPct: null,
+  nextTierAt: null,
   feeAccrued: null,
   feeReady: null,
   feePending: null,
@@ -1684,24 +1784,19 @@ const referralStatsCache = new Map<
 function referralSummaryFromSales(
   sales: { amount: number; verifiedAt: string }[],
 ): ReferralStats {
-  const sorted = [...sales].sort((a, b) =>
-    a.verifiedAt.localeCompare(b.verifiedAt),
-  );
-  const readyBefore =
-    Date.now() - REFERRAL_REFUND_WINDOW_DAYS * 24 * 3600 * 1000;
-  let accrued = 0;
-  let ready = 0;
-  sorted.forEach((sale, idx) => {
-    const fee = referralFeeFor(sale.amount, idx);
-    accrued += fee;
-    if (new Date(sale.verifiedAt).getTime() <= readyBefore) ready += fee;
-  });
+  /* Daftar penjualan saja tidak cukup menghitung fee skema baru
+     (item per pesanan, tier final bulanan, status mitra): tampilkan
+     jumlahnya, fee/tier tetap null sampai server mengirim agregat. */
   return {
     available: true,
-    verifiedSales: sorted.length,
-    feeAccrued: accrued,
-    feeReady: ready,
-    feePending: accrued - ready,
+    verifiedSales: sales.length,
+    monthItems: null,
+    tier: null,
+    tierPct: null,
+    nextTierAt: null,
+    feeAccrued: null,
+    feeReady: null,
+    feePending: null,
   };
 }
 
@@ -1774,6 +1869,14 @@ async function fetchReferralStats(gid: string): Promise<ReferralStats> {
         stats = {
           available: true,
           verifiedSales,
+          monthItems:
+            priceOrNull(root.month_items) ??
+            priceOrNull(root.monthItems) ??
+            priceOrNull(root.items_this_month),
+          tier: priceOrNull(root.tier),
+          tierPct: priceOrNull(root.tier_pct) ?? priceOrNull(root.tierPct),
+          nextTierAt:
+            priceOrNull(root.next_tier_at) ?? priceOrNull(root.nextTierAt),
           feeAccrued,
           feeReady,
           feePending,
@@ -1794,17 +1897,14 @@ async function referralSummaryFor(
   profile: KasolProfile,
 ): Promise<ReferralSummary> {
   const stats = await fetchReferralStats(profile.gid || profile.wa);
-  const tierInfo =
-    stats.verifiedSales !== null
-      ? referralTierForSales(stats.verifiedSales)
-      : null;
   return {
     code: profile.referralCode,
     statsAvailable: stats.available,
     verifiedSales: stats.verifiedSales,
-    tier: tierInfo?.tier ?? null,
-    tierPct: tierInfo?.pct ?? null,
-    nextTierAt: tierInfo?.nextTierAt ?? null,
+    monthItems: stats.monthItems,
+    tier: stats.tier,
+    tierPct: stats.tierPct,
+    nextTierAt: stats.nextTierAt,
     feeAccrued: stats.feeAccrued,
     feeReady: stats.feeReady,
     feePending: stats.feePending,
@@ -1833,7 +1933,7 @@ function parseFavoriteSlugs(value: unknown): string[] | null {
         : (nullText(asRecord(item).website_slug) ??
           WEBSITE_SLUG_BY_KEY[nullText(asRecord(item).blueprint_key) ?? ""] ??
           nullText(asRecord(item).blueprint_slug));
-    if (slug && BLUEPRINT_CONTROL[slug] && !slugs.includes(slug)) {
+    if (slug && controlFor(slug) && !slugs.includes(slug)) {
       slugs.push(slug);
     }
   }
@@ -2018,7 +2118,7 @@ async function mentorAccessFor(
     };
   }
   if (chapterIndex < 2) return { access: "ok", profile, message: "" };
-  const control = BLUEPRINT_CONTROL[blueprintSlug];
+  const control = controlFor(blueprintSlug);
   if (!control) throw new Error("Blueprint atau bab tidak dikenal.");
   let progress: { itemKey: string; done: boolean }[] = [];
   try {
@@ -2477,6 +2577,7 @@ export const api = {
       account: null,
       orders: [],
       ordersError: null,
+      ordersErrorKind: null,
       learningError: null,
       progress: [],
       worksheet: [],
@@ -2497,6 +2598,7 @@ export const api = {
 
     let orders: PublicOrder[] = [];
     let ordersError: string | null = null;
+    let ordersErrorKind: AppState["ordersErrorKind"] = null;
     let progress: AppState["progress"] = [];
     let worksheet: AppState["worksheet"] = [];
     let templateEdits: TemplateEdit[] = [];
@@ -2551,6 +2653,7 @@ export const api = {
         ordersResult.reason instanceof Error
           ? ordersResult.reason.message
           : "Pesananmu lagi nggak bisa dibaca dari Control. Coba lagi sebentar ya.";
+      ordersErrorKind = ordersErrorKindOf(ordersResult.reason);
     }
 
     if (learningResult.status === "fulfilled") {
@@ -2616,6 +2719,7 @@ export const api = {
       account: publicAccount(profile),
       orders,
       ordersError,
+      ordersErrorKind,
       learningError,
       progress,
       worksheet,
@@ -2653,6 +2757,14 @@ export const api = {
     });
     if (registered.data.ok !== true) {
       const code = strField(registered.data, "code");
+      /* Gangguan server (termasuk Edge Function gagal start /
+         BOOT_ERROR 503): sebut apa adanya bahasa pengguna, jangan
+         tampilkan pesan teknis/Inggris mentah ke pendaftar. */
+      if (registered.status >= 500 || code === "BOOT_ERROR") {
+        throw new Error(
+          "Server pendaftaran lagi gangguan, akunmu belum dibuat. Coba lagi beberapa menit ya.",
+        );
+      }
       if (code === "already_registered" || code === "auth_rejected") {
         throw new Error("Nomor ini sudah punya Akun Kasol. Coba masuk ya.");
       }
@@ -2665,7 +2777,15 @@ export const api = {
       if (code === "invalid_wa") throw new Error("Nomor WhatsApp nggak valid.");
       if (code === "invalid_nama") throw new Error("Nama minimal 2 huruf.");
       if (code === "invalid_pin") throw new Error("PIN Akun Kasol 6 digit angka.");
-      throw new Error("Pendaftaran gagal. Coba lagi sebentar.");
+      /* Alasan dari server sudah bahasa pengguna (field reason);
+         tampilkan itu daripada pesan generik, dibatasi panjangnya. */
+      const reason = strField(registered.data, "reason").trim();
+      if (reason && reason.length <= 160 && !/[A-Za-z]{3,} (went|wrong|failed|error)/i.test(reason)) {
+        throw new Error(
+          reason.charAt(0).toUpperCase() + reason.slice(1) + (reason.endsWith(".") ? "" : "."),
+        );
+      }
+      throw new Error("Pendaftaran gagal. Coba lagi sebentar ya.");
     }
     let profile: KasolProfile;
     try {
@@ -2763,6 +2883,12 @@ export const api = {
         slug: tampil.slug,
         websiteSlug: tampil.slug,
         name: tampil.name,
+        description: "",
+        category: "Kuliner",
+        modalLabel: "",
+        place: "",
+        imageUrl: null,
+        orderIndex: null,
         bundleApp: "kaki5",
         chapterCount: 9,
         status: "tampil",
@@ -2792,7 +2918,7 @@ export const api = {
     package: PackageKey;
     promoCode: string;
   }): Promise<PromoPreview> {
-    const control = BLUEPRINT_CONTROL[args.blueprintSlug];
+    const control = controlFor(args.blueprintSlug);
     if (!control) throw new Error("Blueprint tidak dikenal.");
     const promoCode = normalizePromoCode(args.promoCode);
     if (!promoCode) throw new Error("Isi kode promonya dulu ya.");
@@ -2852,6 +2978,109 @@ export const api = {
     };
   },
 
+  /* Cek kode referral lewat validate_referral; preview murni dari
+     server Control (kontrak: docs/kontrak-diskon-referral.md).
+     Server yang memeriksa kode valid + aktif, bukan kode sendiri,
+     dan pembelian pertama, lalu menghitung referral_discount 5%.
+     Promo yang sudah terpakai ikut dikirim supaya rincian gabungan
+     (promo + referral + total akhir) tetap satu hitungan server.
+     Selama aksi ini belum terhubung di Edge Function produksi,
+     error apa pun selain "kode tidak bisa dipakai" dijawab jujur
+     sebagai belum terhubung — harga tidak dipotong client. */
+  async validateReferral(args: {
+    sessionToken?: string;
+    blueprintSlug: string;
+    package: PackageKey;
+    referralCode: string;
+    promoCode?: string;
+  }): Promise<ReferralPreview> {
+    const control = controlFor(args.blueprintSlug);
+    if (!control) throw new Error("Blueprint tidak dikenal.");
+    const referralCode = args.referralCode.trim().slice(0, 40);
+    if (!referralCode) throw new Error("Isi kode referralnya dulu ya.");
+    const profile = await currentProfile();
+    if (
+      profile?.referralCode.trim() &&
+      referralCode.toUpperCase() ===
+        profile.referralCode.trim().toUpperCase()
+    ) {
+      throw new Error(
+        "Kode referral ini milik akunmu sendiri, jadi tidak bisa dipakai untuk pesananmu sendiri. Kosongkan kolom kode referral, atau pakai kode dari orang yang mereferensikanmu ya.",
+      );
+    }
+    await requireCatalogPrice(control.key, args.package);
+    const promoCode = normalizePromoCode(args.promoCode ?? "");
+    let data: Record<string, unknown>;
+    try {
+      data = await callEdgeFunction(
+        "ide-bisnis-orders",
+        {
+          action: "validate_referral",
+          blueprint_key: control.key,
+          package_key: args.package,
+          referral_code: referralCode,
+          ...(promoCode ? { promo_code: promoCode } : {}),
+        },
+        (code) =>
+          ordersErrorMessage(code, REFERRAL_NOT_CONNECTED_MESSAGE),
+      );
+    } catch (e) {
+      if (
+        e instanceof EdgeFunctionError &&
+        (e.code === "referral_invalid" ||
+          e.code === "invalid_referral" ||
+          e.code === "referral_not_found" ||
+          e.code === "referral_own_code" ||
+          e.code === "referral_not_first_purchase")
+      ) {
+        throw new Error(REFERRAL_INVALID_MESSAGE);
+      }
+      /* Aksi belum dikenal server / respons tak terbaca = belum
+         terhubung, bukan kode pembeli yang salah. Sesi kedaluwarsa
+         dan origin tetap diteruskan apa adanya. */
+      if (
+        e instanceof Error &&
+        (e.message === SESSION_EXPIRED || e.message === ORIGIN_NOT_ALLOWED)
+      ) {
+        throw e;
+      }
+      throw new Error(REFERRAL_NOT_CONNECTED_MESSAGE);
+    }
+    const referral = asRecord(data.referral);
+    const source = Object.keys(referral).length > 0 ? referral : data;
+    const originalAmount =
+      priceOrNull(source.original_amount) ?? priceOrNull(source.originalAmount);
+    const referralDiscount =
+      priceOrNull(source.referral_discount) ??
+      priceOrNull(source.referralDiscount);
+    const finalAmount =
+      priceOrNull(source.final_amount) ??
+      priceOrNull(source.finalAmount) ??
+      priceOrNull(source.amount);
+    if (
+      originalAmount === null ||
+      referralDiscount === null ||
+      referralDiscount <= 0 ||
+      finalAmount === null
+    ) {
+      throw new Error(REFERRAL_NOT_CONNECTED_MESSAGE);
+    }
+    return {
+      referralCode:
+        nullText(source.referral_code) ??
+        nullText(source.referralCode) ??
+        nullText(source.code) ??
+        referralCode,
+      originalAmount,
+      referralDiscount,
+      promoDiscount:
+        priceOrNull(source.promo_discount) ??
+        priceOrNull(source.promoDiscount) ??
+        0,
+      finalAmount,
+    };
+  },
+
   /* Buat pesanan lewat ide-bisnis-orders (create, termasuk
      promo_code bila sudah terverifikasi); bukti yang dilampirkan
      menyusul lewat upload_proof, gagal upload tidak membatalkan
@@ -2873,11 +3102,12 @@ export const api = {
     amountBeforeDiscount: number | null;
     promoCode: string;
     promoDiscount: number;
+    referralDiscount: number;
     proofError: string | null;
   }> {
     const profile = await currentProfile();
     if (!profile) throw new Error(SESSION_EXPIRED);
-    const control = BLUEPRINT_CONTROL[args.blueprintSlug];
+    const control = controlFor(args.blueprintSlug);
     if (!control) throw new Error("Blueprint tidak dikenal.");
     const referralCode = (args.referralCode ?? "").trim().slice(0, 40);
     /* Kode referral milik sendiri tidak bisa dipakai untuk
@@ -2947,6 +3177,7 @@ export const api = {
       amountBeforeDiscount: amount,
       promoCode,
       promoDiscount: 0,
+      referralDiscount: 0,
       paymentMethod: args.paymentMethod,
       referralCode,
       note,
@@ -2980,6 +3211,7 @@ export const api = {
           amountBeforeDiscount: order.amountBeforeDiscount,
           promoCode: order.promoCode,
           promoDiscount: order.promoDiscount,
+          referralDiscount: order.referralDiscount,
           paymentMethod: args.paymentMethod,
           status: "menunggu_verifikasi",
         });
@@ -3001,6 +3233,7 @@ export const api = {
       amountBeforeDiscount: order.amountBeforeDiscount,
       promoCode: order.promoCode,
       promoDiscount: order.promoDiscount,
+      referralDiscount: order.referralDiscount,
       proofError,
     };
   },
@@ -3049,7 +3282,7 @@ export const api = {
     itemKey: string;
     done: boolean;
   }): Promise<{ ok: boolean }> {
-    const control = BLUEPRINT_CONTROL[args.blueprintSlug];
+    const control = controlFor(args.blueprintSlug);
     if (!control) throw new Error("Blueprint tidak dikenal.");
     await callEdgeFunction(
       "ide-bisnis-learning",
@@ -3080,7 +3313,7 @@ export const api = {
     blueprintSlug: string;
     entries: { fieldKey: string; value: string }[];
   }): Promise<{ ok: boolean; saved: number }> {
-    const control = BLUEPRINT_CONTROL[args.blueprintSlug];
+    const control = controlFor(args.blueprintSlug);
     if (!control) throw new Error("Blueprint tidak dikenal.");
     if (args.entries.length < 1 || args.entries.length > 80) {
       throw new Error("Data worksheet tidak valid.");
@@ -3160,7 +3393,7 @@ export const api = {
     if (!profile) {
       throw new Error("Masuk dulu dengan Akun Kasol untuk menyesuaikan dokumen.");
     }
-    const control = BLUEPRINT_CONTROL[args.blueprintSlug];
+    const control = controlFor(args.blueprintSlug);
     if (!control) throw new Error("Blueprint tidak dikenal.");
     await callEdgeFunction(
       "ide-bisnis-learning",
@@ -3188,7 +3421,7 @@ export const api = {
     blueprintSlug: string;
     favorite: boolean;
   }): Promise<{ ok: boolean; favorite: boolean; favorites: string[] }> {
-    const control = BLUEPRINT_CONTROL[args.blueprintSlug];
+    const control = controlFor(args.blueprintSlug);
     if (!control) throw new Error("Blueprint tidak dikenal.");
     const profile = await currentProfile().catch(() => null);
     if (!profile) {

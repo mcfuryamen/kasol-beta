@@ -6,7 +6,11 @@ import { api } from "./api";
    Kebijakan Privasi (#privasi). Isi mengikuti produk yang benar-benar
    berjalan: blueprint digital, pembayaran manual QRIS/transfer +
    upload bukti, akses sesudah verifikasi admin, lisensi bundle
-   mengikuti ketentuan masing-masing aplikasi, Akun Kasol WA + PIN.
+   mengikuti ketentuan masing-masing aplikasi, Akun Kasol WA + PIN,
+   afiliasi generik semua produk/jasa KasirSolo dengan penghasilan
+   terakumulasi di portal mitra, dan refund yang ditinjau per kasus
+   tanpa klaim persetujuan final. Struktur halamannya mengikuti
+   struktur legal bersama KasirSolo/mitra.
    Kontak WhatsApp admin dibaca dari pengaturan yang sama dengan
    tombol konfirmasi pembayaran (api.getPaymentMethods) — nomor
    tidak hardcode di halaman ini. */
@@ -27,7 +31,7 @@ interface LegalSection {
   bulletsFirst?: boolean;
 }
 
-const LEGAL_EFFECTIVE_DATE = "12 Desember 2026";
+const LEGAL_EFFECTIVE_DATE = "13 Desember 2026";
 
 const LEGAL_CONTENT: Record<
   LegalPageId,
@@ -36,7 +40,7 @@ const LEGAL_CONTENT: Record<
   syarat: {
     title: "Syarat & Ketentuan",
     intro:
-      "Syarat & Ketentuan ini berlaku untuk penggunaan Ide Bisnis by KasirSolo, layanan blueprint bisnis digital dari PT Mesin Kasir Solo. Dengan membuat akun, membuat pesanan, atau menggunakan layanan ini, kamu menyetujui ketentuan di bawah ini.",
+      "Syarat & Ketentuan ini berlaku untuk penggunaan Ide Bisnis by KasirSolo, layanan blueprint bisnis digital dari PT Mesin Kasir Solo, termasuk program afiliasi/referral KasirSolo yang terhubung dengan akunmu. Dengan membuat akun, membuat pesanan, atau menggunakan layanan ini, kamu menyetujui ketentuan di bawah ini.",
     sections: [
       {
         heading: "1. Produk yang dijual",
@@ -58,10 +62,10 @@ const LEGAL_CONTENT: Record<
         ],
       },
       {
-        heading: "3. Pemesanan dan pembayaran",
+        heading: "3. Pemesanan dan pembayaran manual",
         paragraphs: [
-          "Pembayaran dilakukan secara manual lewat QRIS atau transfer bank ke tujuan pembayaran yang ditampilkan saat checkout. Sesudah membayar, upload bukti bayar di halaman Blueprint Saya. Kamu juga dapat mengonfirmasi pembayaran ke admin lewat tombol WhatsApp yang tersedia di halaman tersebut.",
-          "Harga yang berlaku untuk pesananmu adalah harga yang tercatat pada pesanan saat checkout. Akses belajar dan fitur paket dibuka sesudah admin memverifikasi pembayaranmu. Bila bukti bayar tidak terbaca atau tidak sesuai, admin dapat meminta bukti ulang atau menolak pesanan tersebut.",
+          "Pesanan dibuat lebih dulu di checkout atas Akun Kasolmu. Pembayaran dilakukan secara manual lewat QRIS atau transfer bank ke tujuan pembayaran yang ditampilkan saat checkout — tidak ada pembayaran otomatis yang langsung membuka akses. Sesudah membayar, upload bukti bayar di halaman Blueprint Saya; bukti dapat diupload menyusul sesudah pesanan dibuat, dan pesanan tanpa bukti bayar tetap berstatus menunggu. Kamu juga dapat mengonfirmasi pembayaran ke admin lewat tombol WhatsApp yang tersedia di halaman tersebut.",
+          "Harga yang berlaku untuk pesananmu adalah harga yang tercatat pada pesanan saat checkout, termasuk potongan kode promo atau kode referral yang tercatat pada pesanan itu bila dipakai. Akses belajar dan fitur paket dibuka sesudah admin memverifikasi pembayaranmu secara manual; kami tidak menjanjikan batas waktu verifikasi tertentu, dan status pesananmu dapat dipantau di Blueprint Saya. Bila bukti bayar tidak terbaca, tidak sesuai nominal, atau tidak dapat dipastikan berasal dari pembayaranmu, admin dapat meminta bukti ulang atau menolak pesanan tersebut.",
         ],
       },
       {
@@ -79,25 +83,34 @@ const LEGAL_CONTENT: Record<
         ],
       },
       {
-        heading: "6. Estimasi bukan jaminan hasil",
+        heading: "6. Program afiliasi dan referral",
+        paragraphs: [
+          "Program afiliasi/referral KasirSolo berlaku umum untuk produk dan jasa KasirSolo, bukan hanya blueprint Ide Bisnis. Bila seseorang membeli produk atau jasa KasirSolo yang ikut program ini dengan memakai kode atau tautan referralmu dan pembayarannya terverifikasi, kamu dapat memperoleh fee/komisi dalam rupiah sesuai ketentuan program yang berlaku — penghasilan mitra dinyatakan dalam rupiah, bukan poin.",
+          "Pembeli yang memakai kode referral memperoleh diskon 5% untuk pembelian pertamanya, selama kodenya aktif dan bukan kode miliknya sendiri. Untuk mitra, tingkatan (tier) fee dihitung per bulan kalender dari item terverifikasi bulan itu — Bronze 1–10 item 8%, Silver 11–50 item 10%, Gold 51 item ke atas 15% — persen tier final berlaku ke semua item bulan tersebut, tier dihitung ulang tiap bulan, dan fee dibatasi maksimal Rp300.000 per item. Pengguna biasa yang belum menjadi mitra memperoleh fee 8% tetap dengan batas per item yang sama.",
+          "Semua penghasilan afiliasi/referralmu terakumulasi di portal mitra KasirSolo, dan pencairannya diajukan dari portal mitra tersebut, bukan dari halaman Ide Bisnis, bila sudah mencapai minimal Rp100.000 — maksimal tanggal 7 bulan berikutnya untuk mitra dan tanggal 14 bulan berikutnya untuk pengguna biasa. Item yang verifikasinya baru selesai sesudah bulan berjalan berakhir dihitung pada bulan verifikasinya selesai.",
+          "Tautan berbagi yang kamu buat saat masuk dengan Akun Kasol membawa kode referralmu; tautan yang dibagikan tanpa masuk adalah tautan biasa tanpa kode. Kamu tidak boleh memakai kode referralmu sendiri untuk pembelianmu, merekayasa penjualan, atau membagikan kode dengan cara yang menyesatkan. Fee dari penjualan yang kemudian dibatalkan atau dananya dikembalikan dapat dibatalkan atau disesuaikan mengikuti hasil akhir penjualan tersebut.",
+        ],
+      },
+      {
+        heading: "7. Estimasi bukan jaminan hasil",
         paragraphs: [
           "Angka modal, margin, BEP, balik modal, dan contoh hitungan lain di katalog, materi, worksheet, dan Kalkulator Untung adalah estimasi awal untuk membantumu merencanakan usaha. Angka tersebut bukan janji atau jaminan hasil usaha. Hasil usahamu bergantung pada lokasi, harga bahan, cara menjalankan usaha, dan kondisi pasar di tempatmu, dan keputusan usaha tetap menjadi tanggung jawabmu.",
         ],
       },
       {
-        heading: "7. Perubahan harga dan layanan",
+        heading: "8. Perubahan harga dan layanan",
         paragraphs: [
           "Harga paket, isi blueprint, dan fitur layanan dapat berubah dari waktu ke waktu. Perubahan harga tidak mengubah harga pesanan yang sudah tercatat. Perubahan penting pada layanan atau ketentuan ini akan diumumkan di web ini, dan tanggal berlaku di halaman ini diperbarui.",
         ],
       },
       {
-        heading: "8. Penghentian akses",
+        heading: "9. Penghentian akses",
         paragraphs: [
-          "Kami dapat membatasi atau menghentikan akses akun yang menyalahgunakan layanan, misalnya membagikan atau menjual ulang materi, memakai bukti bayar palsu, membagikan akun untuk dipakai bersama di luar ketentuan, atau mengganggu keamanan sistem. Penghentian karena penyalahgunaan tidak menghapus kewajiban pembayaran yang sudah timbul.",
+          "Kami dapat membatasi atau menghentikan akses akun yang menyalahgunakan layanan, misalnya membagikan atau menjual ulang materi, memakai bukti bayar palsu, menyalahgunakan program afiliasi/referral, membagikan akun untuk dipakai bersama di luar ketentuan, atau mengganggu keamanan sistem. Penghentian karena penyalahgunaan tidak menghapus kewajiban pembayaran yang sudah timbul.",
         ],
       },
       {
-        heading: "9. Ketentuan lain",
+        heading: "10. Ketentuan lain",
         paragraphs: [
           "Bila ada bagian dari ketentuan ini yang tidak dapat diberlakukan, bagian lainnya tetap berlaku. Pertanyaan tentang ketentuan ini dapat disampaikan ke admin lewat WhatsApp dari tombol konfirmasi di halaman Blueprint Saya.",
         ],
@@ -107,39 +120,40 @@ const LEGAL_CONTENT: Record<
   refund: {
     title: "Kebijakan Refund",
     intro:
-      "Kebijakan ini menjelaskan kapan pembayaran Ide Bisnis by KasirSolo (PT Mesin Kasir Solo) dapat dikembalikan dan cara mengajukannya.",
+      "Kebijakan ini menjelaskan keadaan apa saja yang dapat diajukan untuk pengembalian dana Ide Bisnis by KasirSolo (PT Mesin Kasir Solo) dan cara mengajukannya. Setiap pengajuan ditinjau per kasus berdasarkan catatan pesanan, bukti bayar, dan status aksesmu.",
     sections: [
       {
         heading: "1. Prinsip dasar",
         paragraphs: [
-          "Produk yang dijual adalah produk digital. Sesudah pembayaran terverifikasi dan akses blueprint atau fitur paketmu terbuka, pembayaran pada dasarnya tidak dapat dikembalikan, karena materi dan dokumennya sudah dapat kamu baca dan gunakan.",
-          "Karena itu, manfaatkan preview gratis bab awal dan baca isi paket di halaman detail sebelum membayar, supaya paket yang kamu pilih memang sesuai kebutuhan usahamu.",
+          "Produk yang dijual adalah produk digital dengan pembayaran manual dan verifikasi admin. Sesudah pembayaran terverifikasi dan akses blueprint atau fitur paketmu terbuka, pembayaran pada dasarnya tidak dapat dikembalikan, karena materi dan dokumennya sudah dapat kamu baca dan gunakan.",
+          "Karena itu, manfaatkan preview gratis bab awal dan baca isi paket di halaman detail sebelum membayar, supaya paket yang kamu pilih memang sesuai kebutuhan usahamu. Perubahan pikiran sesudah akses terbuka pada dasarnya bukan alasan pengembalian dana.",
         ],
       },
       {
-        heading: "2. Pengecualian yang dapat diajukan",
+        heading: "2. Keadaan yang dapat diajukan untuk ditinjau",
         bullets: [
-          "Pembayaran dobel atau kelebihan bayar untuk pesanan yang sama. Kelebihan dananya dapat dikembalikan.",
+          "Pembayaran dobel atau kelebihan bayar untuk pesanan yang sama.",
           "Pesanan sudah terverifikasi tetapi aksesnya gagal dibuka, dan masalahnya tidak teratasi sesudah kamu melaporkannya ke admin.",
           "Kesalahan penagihan dari pihak kami, misalnya nominal yang tercatat tidak sesuai harga paket yang kamu pilih saat checkout.",
+          "Pembayaran sudah masuk tetapi pesanan belum terverifikasi dan aksesnya belum dibuka, dengan alasan yang dapat diperiksa dari catatan pesanan dan bukti bayarmu.",
         ],
         bulletsFirst: true,
         paragraphs: [
-          "Di luar pengecualian di atas, perubahan pikiran sesudah akses terbuka bukan alasan pengembalian dana.",
+          "Daftar di atas adalah keadaan yang dapat kamu ajukan untuk ditinjau, bukan jaminan bahwa setiap pengajuan akan disetujui. Hasilnya mengikuti pemeriksaan kasusmu.",
         ],
       },
       {
         heading: "3. Cara mengajukan",
         paragraphs: [
-          "Ajukan lewat WhatsApp admin dengan menyebutkan kode pesananmu dan melampirkan bukti pembayaran. Kode pesanan dapat kamu lihat di halaman Blueprint Saya. Pengajuan untuk pengecualian di atas disampaikan paling lambat 7 hari sejak pembayaran dilakukan.",
+          "Ajukan lewat WhatsApp admin dengan menyebutkan kode pesananmu dan melampirkan bukti pembayaran. Kode pesanan dapat kamu lihat di halaman Blueprint Saya. Ajukan sesegera mungkin sesudah kamu menyadari masalahnya supaya catatan pembayaranmu mudah diperiksa; pengajuan yang datang belakangan tetap dapat disampaikan dan akan ditinjau per kasus berdasarkan catatan yang tersedia.",
         ],
       },
       {
-        heading: "4. Pemeriksaan dan pengembalian dana",
+        heading: "4. Pemeriksaan per kasus dan pengembalian dana",
         paragraphs: [
-          "Admin akan memeriksa pesanan, bukti bayar, dan status aksesmu. Bila pengajuan disetujui, dana dikembalikan ke rekening atau e-wallet asal pembayaran bila memungkinkan, atau ke tujuan lain yang disepakati denganmu.",
-          "Bila pengembalian menimbulkan biaya transfer antarbank atau biaya layanan pembayaran lain, admin akan menyampaikan besarnya apa adanya sebelum pengembalian diproses, karena biaya tersebut dapat mengurangi nominal yang kamu terima.",
-          "Pengembalian dana untuk pesanan yang aksesnya dibatalkan berarti akses blueprint dan fitur paket dari pesanan tersebut ikut ditutup.",
+          "Admin akan memeriksa pesanan, bukti bayar, dan status aksesmu, lalu menyampaikan hasil peninjauan kasusmu lewat WhatsApp. Halaman ini bukan persetujuan final atas pengajuan tertentu — keputusan untuk kasusmu mengikuti hasil pemeriksaan tersebut, dan bila pengajuan tidak dapat disetujui, alasannya akan disampaikan apa adanya.",
+          "Bila pengajuanmu disetujui, dana dikembalikan ke rekening atau e-wallet asal pembayaran bila memungkinkan, atau ke tujuan lain yang disepakati denganmu. Bila pengembalian menimbulkan biaya transfer antarbank atau biaya layanan pembayaran lain, admin akan menyampaikan besarnya apa adanya sebelum pengembalian diproses, karena biaya tersebut dapat mengurangi nominal yang kamu terima.",
+          "Pengembalian dana untuk pesanan yang aksesnya dibatalkan berarti akses blueprint dan fitur paket dari pesanan tersebut ikut ditutup. Fee afiliasi/referral yang terhubung dengan pesanan yang dananya dikembalikan juga dapat dibatalkan atau disesuaikan.",
         ],
       },
     ],
@@ -156,6 +170,7 @@ const LEGAL_CONTENT: Record<
           "Data pesanan: blueprint dan paket yang dipilih, nominal, metode pembayaran, kode promo bila dipakai, catatan, kode referral bila diisi, serta status verifikasinya.",
           "Bukti bayar: gambar bukti pembayaran yang kamu upload.",
           "Data belajar: progress checklist, isian worksheet, dan salinan dokumen Template SOP yang kamu sesuaikan.",
+          "Data afiliasi/referral: kode referralmu, penjualan produk atau jasa KasirSolo yang terhubung dengan kodemu dan status verifikasinya, serta catatan fee/komisi dan pencairannya di portal mitra.",
           "Data Mentor Kasol: pertanyaan yang kamu kirim ke Mentor AI di halaman belajar, beserta konteks bab dan isian worksheet yang relevan untuk menjawabnya. Isi pertanyaan dan jawaban tidak disimpan sebagai riwayat; yang dicatat hanya hitungan pemakaian kuota.",
           "Data di perangkatmu: pilihan tema terang/gelap, sesi masuk, pilihan blueprint yang dibandingkan, dan isian personalisasi dokumen (nama usaha, nomor WA, alamat, jam operasional) yang tersimpan di penyimpanan lokal browser perangkatmu.",
         ],
@@ -167,6 +182,7 @@ const LEGAL_CONTENT: Record<
           "Memproses pesanan dan memverifikasi pembayaran manualmu.",
           "Menyimpan progress belajar, worksheet, dan salinan dokumenmu supaya mengikuti akunmu antarperangkat.",
           "Menjawab pertanyaanmu lewat Mentor Kasol berdasarkan materi bab yang sedang kamu pelajari, termasuk menyusun saran isian worksheet dan draf SOP yang kamu minta.",
+          "Menghitung fee/komisi afiliasi/referralmu dari penjualan terverifikasi, mengakumulasikannya di portal mitra, dan memproses pencairannya dari portal tersebut.",
           "Menghubungi kamu terkait pesanan atau akunmu, misalnya lewat WhatsApp bila kamu mengonfirmasi pembayaran atau mengajukan pertanyaan.",
           "Menjaga keamanan layanan dan menyelesaikan perselisihan terkait pesanan.",
         ],
@@ -182,7 +198,7 @@ const LEGAL_CONTENT: Record<
       {
         heading: "4. Pihak yang memproses data",
         paragraphs: [
-          "Untuk menjalankan layanan ini, data diproses memakai layanan pihak ketiga secukupnya: penyedia basis data dan penyimpanan privat untuk akun dan bukti bayarmu, penyedia hosting untuk web ini, WhatsApp (Meta) bila kamu menghubungi admin atau mengonfirmasi pembayaran lewat WhatsApp, serta penyedia layanan AI khusus untuk menjawab pertanyaan Mentor Kasol yang kamu kirim. Pembayaran QRIS dan transfer bank diproses oleh bank atau penyedia pembayaran yang kamu pakai.",
+          "Untuk menjalankan layanan ini, data diproses memakai layanan pihak ketiga secukupnya: penyedia basis data dan penyimpanan privat untuk akun dan bukti bayarmu, penyedia hosting untuk web ini, WhatsApp (Meta) bila kamu menghubungi admin atau mengonfirmasi pembayaran lewat WhatsApp, serta penyedia layanan AI khusus untuk menjawab pertanyaan Mentor Kasol yang kamu kirim. Pembayaran QRIS dan transfer bank diproses oleh bank atau penyedia pembayaran yang kamu pakai. Data afiliasi/referral dan penghasilanmu juga diproses di portal mitra KasirSolo, tempat penghasilan itu terakumulasi dan dicairkan.",
           "Jangan menulis PIN, kata sandi, nomor rekening, atau data sensitif lain ke Mentor Kasol — Mentor tidak pernah membutuhkannya.",
           "Pihak-pihak tersebut memproses data hanya untuk menjalankan layanan di atas, sesuai ketentuan masing-masing.",
         ],
