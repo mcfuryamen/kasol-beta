@@ -4778,3 +4778,138 @@ h1.sec, h3.sec { font-size: clamp(20px, 2.3vw, 26px); margin: 8px 0 6px; }
   justify-self: start; max-width: 100%;
   margin: 3px 0 2px; white-space: normal; text-align: left;
 }
+
+/* ===== Batch preview disetujui 2026-12-13 (lanjutan) =====
+   Filter katalog padat + X per filter, label Gratis hijau di semua
+   permukaan, gembok terbuka hijau, mata PIN presisi. Blok terakhir
+   supaya menang atas lapisan padat/breakpoint sebelumnya. */
+:root { --free-solid: #16a34a; --free-ink: #15803d; }
+[data-theme="dark"] { --free-ink: #4ade80; }
+
+/* Semua label Gratis hijau: teks label, harga Gratis di detail/
+   perbandingan/checkout/sticky, preview gratis, filter materi. */
+.free-text, .is-free { color: var(--free-ink); font-weight: 800; }
+.pill.free { color: var(--free-ink); }
+/* Badge Gratis hijau solid di mode gelap DAN terang. */
+.card-status-badge.free,
+[data-theme="dark"] .card-status-badge.free {
+  background: var(--free-solid); color: #fff;
+}
+.dash-chip.free,
+[data-theme="dark"] .dash-chip.free {
+  background: var(--free-solid); border-color: var(--free-solid); color: #fff;
+}
+/* CTA Gratis hijau solid supaya labelnya terbaca (bukan hijau di
+   atas magenta). */
+.btn.btn-free {
+  background: linear-gradient(135deg, #22c55e, var(--free-solid));
+  color: #fff; border-color: transparent;
+  box-shadow: 0 8px 22px rgba(22, 163, 74, .35);
+}
+.btn.btn-free:hover { box-shadow: 0 10px 28px rgba(22, 163, 74, .48); }
+
+/* Gembok terbuka hijau (gratis/terverifikasi/preview/contoh) +
+   centang checklist penuh hijau; terkunci tetap magenta, menunggu
+   jam tetap ungu-cyan dari aturan sebelumnya. */
+.chapter-status-icon.is-preview,
+.chapter-status-icon.is-open,
+.chapter-status-icon.is-done { color: var(--free-ink); }
+
+/* Filter katalog padat: pencarian + 4 tombol filter satu baris
+   ringkas, nilai hanya tampil saat aktif, X kecil di pojok kanan
+   atas tiap filter aktif mereset filter itu saja (tombol besar
+   reset dihapus; pencarian tetap punya X sendiri). */
+.catalog-toolbar {
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 2.5fr);
+  gap: 8px; margin-top: 18px;
+}
+.catalog-toolbar .catalog-search {
+  height: 44px; min-height: 44px; padding: 4px 14px;
+}
+.catalog-search .custom-search-clear {
+  width: 32px; height: 32px; min-width: 32px; min-height: 32px;
+}
+.catalog-toolbar .catalog-filter-btns {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.filter-accordion-wrap { position: relative; display: block; min-width: 0; }
+.catalog-toolbar .filter-accordion-btn {
+  width: 100%; height: 44px; min-height: 44px;
+  padding: 5px 10px; gap: 5px; justify-content: center;
+}
+.catalog-toolbar .filter-accordion-name { font-size: 13.5px; white-space: nowrap; }
+.catalog-toolbar .filter-accordion-value {
+  font-size: 12.5px; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.catalog-toolbar .filter-accordion-chev { flex: 0 0 auto; }
+.catalog-toolbar .filter-accordion-btn.is-free {
+  border-color: var(--free-solid);
+  background: color-mix(in srgb, var(--free-solid) 12%, var(--surface));
+}
+.filter-reset-x {
+  position: absolute; top: -7px; right: -7px; z-index: 3;
+  width: 20px; height: 20px; min-width: 20px; min-height: 20px;
+  padding: 0; border-radius: 50%;
+  display: grid; place-items: center; cursor: pointer;
+  background: var(--surface); color: var(--muted);
+  border: 1px solid var(--control-border);
+  box-shadow: 0 3px 10px rgba(24, 16, 90, .25);
+  -webkit-tap-highlight-color: transparent;
+}
+.filter-reset-x:hover, .filter-reset-x:focus-visible {
+  color: var(--cta); border-color: var(--cta);
+}
+.filter-reset-x svg { display: block; }
+.catalog-toolbar .filter-accordion-panel { padding: 8px; gap: 6px; }
+.filter-accordion-panel .chip { padding: 7px 12px; }
+.chip.chip-free { color: var(--free-ink); border-color: color-mix(in srgb, var(--free-solid) 55%, var(--control-border)); }
+.chip.chip-free.on {
+  background: var(--free-solid); border-color: transparent; color: #fff;
+  box-shadow: 0 6px 16px rgba(22, 163, 74, .35);
+}
+.chip.chip-free.on .free-text { color: #fff; }
+@media (max-width: 760px) {
+  .catalog-toolbar { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .catalog-toolbar .catalog-search { height: 44px; min-height: 44px; }
+  .catalog-toolbar .catalog-filter-btns { gap: 6px; }
+  .catalog-toolbar .filter-accordion-btn {
+    height: 42px; min-height: 42px; padding: 4px 5px; gap: 3px;
+    flex-direction: row;
+  }
+  .catalog-toolbar .filter-accordion-name { font-size: 12.5px; }
+  .catalog-toolbar .filter-accordion-value { font-size: 11.5px; }
+  .catalog-toolbar .filter-accordion-chev { display: none; }
+  .filter-reset-x { top: -6px; right: -4px; }
+}
+@media (max-width: 380px) {
+  .catalog-toolbar .filter-accordion-name { font-size: 12px; }
+  .catalog-toolbar .filter-accordion-value { font-size: 11px; }
+}
+
+/* Mata PIN Masuk/Daftar presisi tengah kolom, inset kanan rapi,
+   tanpa lingkaran putih dan tanpa tooltip: tombol transparan di
+   semua keadaan, ikon tepat di tengah area sentuhnya. */
+.custom-password-input { padding-right: 46px; }
+.custom-password-toggle {
+  right: 6px; top: 50%; transform: translateY(-50%);
+  width: 36px; height: 36px; min-width: 36px; min-height: 36px;
+  padding: 0; border: 0; border-radius: 10px;
+  background: transparent; color: var(--muted);
+  display: grid; place-items: center; line-height: 0;
+  -webkit-tap-highlight-color: transparent;
+}
+.custom-password-toggle svg { display: block; margin: auto; }
+.custom-password-toggle::after { content: none; }
+.custom-password-toggle:hover,
+.custom-password-toggle:active,
+.custom-password-toggle:focus,
+.custom-password-toggle[aria-pressed="true"] {
+  background: transparent; border-color: transparent;
+  color: var(--accent-ink); box-shadow: none;
+}
+.custom-password-toggle:focus-visible {
+  background: transparent;
+  outline: 2px solid var(--accent-ink); outline-offset: 1px;
+}
