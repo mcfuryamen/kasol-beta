@@ -108,6 +108,9 @@ export interface CatalogEntryLike {
   slug?: unknown;
   status?: unknown;
   visible?: unknown;
+  active?: unknown;
+  isActive?: unknown;
+  is_active?: unknown;
   packages?: unknown;
 }
 
@@ -143,8 +146,9 @@ export type EntitlementResult =
 
 /**
  * Entitlement Mentor: bab 1-2 preview gratis untuk blueprint tampil,
- * bab berikutnya hanya blueprint gratis (harga paket Blueprint kosong/
- * nol di katalog tampil — cermin gerbang klien saat ini) atau pesanan
+ * bab berikutnya hanya blueprint gratis (penanda free=true eksplisit
+ * + harga paket Blueprint kosong/nol + tiga status tampil/visible/
+ * active eksplisit — harga kosong saja BUKAN gratis) atau pesanan
  * terverifikasi milik akun untuk blueprint itu.
  */
 export function mentorEntitlement(args: {
@@ -153,7 +157,11 @@ export function mentorEntitlement(args: {
   hasVerifiedOrder: boolean;
 }): EntitlementResult {
   const { entry } = args;
-  if (!entry || entry.status !== "tampil" || entry.visible !== true) {
+  if (!entry || entry.status !== "tampil" || entry.visible !== true ||
+      !(entry.active === true || entry.isActive === true ||
+        entry.is_active === true) ||
+      entry.active === false || entry.isActive === false ||
+      entry.is_active === false) {
     return { ok: false, code: "blueprint_not_found" };
   }
   if (args.chapterIndex < 2) return { ok: true, basis: "preview" };
@@ -164,7 +172,8 @@ export function mentorEntitlement(args: {
     ? packages.blueprint as Record<string, unknown>
     : {};
   const price = blueprintPkg.price;
-  if (price === null || price === undefined || (typeof price === "number" && price <= 0)) {
+  if (blueprintPkg.free === true &&
+      (price === null || price === undefined || (typeof price === "number" && price <= 0))) {
     return { ok: true, basis: "gratis" };
   }
   if (args.hasVerifiedOrder) return { ok: true, basis: "terverifikasi" };

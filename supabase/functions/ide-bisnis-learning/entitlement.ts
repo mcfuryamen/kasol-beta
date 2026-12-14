@@ -8,8 +8,9 @@
 // - Draft (CMS belum published / katalog belum tampil): isi
 //   lengkap tidak pernah keluar, untuk siapa pun lewat jalur ini.
 // - Materi Bab 3+ + checklist/worksheet penuh: pesanan
-//   terverifikasi paket apa pun, ATAU blueprint gratis (harga
-//   Blueprint Saja kosong/0 dan katalog tayang+tampil+aktif).
+//   terverifikasi paket apa pun, ATAU blueprint gratis (penanda
+//   free=true + harga Blueprint Saja kosong/0 + katalog
+//   tayang+tampil+aktif eksplisit).
 // - Set Template SOP lengkap: pesanan blueprint_template atau
 //   blueprint_app_template terverifikasi. Pemilik paket lain dan
 //   blueprint gratis hanya menerima 1 dokumen contoh + metadata.
@@ -54,9 +55,11 @@ const PACKAGE_RANK: Record<string, number> = {
 export const isTemplatePackage = (k: string) =>
   k === "blueprint_template" || k === "blueprint_app_template";
 
-/* Katalog publik = tayang + tampil di katalog + aktif. Field
-   status entri ide_bisnis_catalog: 'tampil' (visible turunan
-   true). Flag aktif/published bila ada tidak boleh false. */
+/* Katalog publik = tayang + tampil di katalog + aktif, ketiganya
+   eksplisit: status 'tampil'/'tayang' + visible=true + active=true
+   (alias isActive/is_active=true = penanda aktif eksplisit).
+   Field kosong/false menggugurkan — fallback transisi dicabut
+   sesudah backfill active/visible/free 40/40 (2026-12-14). */
 export function catalogIsPublic(
   entry: CatalogEntryLike | null | undefined,
 ): boolean {
@@ -65,7 +68,9 @@ export function catalogIsPublic(
     ? entry.status.toLowerCase()
     : "";
   if (status !== "tampil" && status !== "tayang") return false;
-  if (entry.visible === false) return false;
+  if (entry.visible !== true) return false;
+  if (!(entry.active === true || entry.isActive === true ||
+        entry.is_active === true)) return false;
   if (entry.active === false || entry.isActive === false) return false;
   if (entry.is_active === false) return false;
   if (entry.published === false || entry.tayang === false) return false;
@@ -93,9 +98,10 @@ function packagePrice(
 }
 
 /* Gratis = katalog publik + harga Blueprint kosong/0 + penanda
-   free eksplisit. Transisi data lama: free belum ada (undefined)
-   masih gratis sampai backfill; free=false tegas = harga belum
-   diatur, bukan gratis. Harga kosong draft/arsip BUKAN gratis. */
+   free=true eksplisit. Harga kosong tanpa free=true (false maupun
+   field belum ada) = harga belum diatur, bukan gratis; harga
+   kosong draft/arsip juga BUKAN gratis. Fallback transisi free
+   kosong dicabut sesudah backfill 2026-12-14. */
 export function isFreeBlueprint(
   entry: CatalogEntryLike | null | undefined,
 ): boolean {
@@ -104,7 +110,7 @@ export function isFreeBlueprint(
   if (price !== null && price !== 0) return false;
   const packages = entry?.packages as JsonRecord | undefined;
   const pkg = packages?.blueprint as JsonRecord | undefined;
-  return pkg?.free !== false;
+  return pkg?.free === true;
 }
 
 export function decideEntitlement(input: {

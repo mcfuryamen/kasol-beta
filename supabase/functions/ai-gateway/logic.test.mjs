@@ -43,10 +43,10 @@ ok(FEATURE_POLICIES.asisten.systemPrompt.includes('Asisten Ide Bisnis'));
 ok(FEATURE_POLICIES.asisten.systemPrompt.includes('worksheetSuggestions selalu kosong'));
 
 // --- Entitlement Mentor ---
-const paid = { key: 'IB-SNACK-BOX', slug: 'snack-box-rumahan', status: 'tampil', visible: true,
-  packages: { blueprint: { price: 79000 } } };
-const free = { key: 'IB-X', slug: 'x', status: 'tampil', visible: true,
-  packages: { blueprint: { price: null } } };
+const paid = { key: 'IB-SNACK-BOX', slug: 'snack-box-rumahan', status: 'tampil', visible: true, active: true,
+  packages: { blueprint: { price: 79000, free: false } } };
+const free = { key: 'IB-X', slug: 'x', status: 'tampil', visible: true, active: true,
+  packages: { blueprint: { price: null, free: true } } };
 const draft = { ...paid, status: 'draft' };
 eq(mentorEntitlement({ chapterIndex: 0, entry: paid, hasVerifiedOrder: false }),
   { ok: true, basis: 'preview' });
@@ -60,6 +60,10 @@ eq(mentorEntitlement({ chapterIndex: 5, entry: free, hasVerifiedOrder: false }),
 eq(mentorEntitlement({ chapterIndex: 0, entry: draft, hasVerifiedOrder: true }).ok, false);
 eq(mentorEntitlement({ chapterIndex: 0, entry: null, hasVerifiedOrder: true }).ok, false);
 eq(mentorEntitlement({ chapterIndex: 3, entry: { ...paid, visible: false }, hasVerifiedOrder: true }).ok, false);
+// Fallback dicabut: harga kosong tanpa free=true bukan gratis; active kosong menggugurkan.
+eq(mentorEntitlement({ chapterIndex: 5, entry: { ...free, packages: { blueprint: { price: null } } }, hasVerifiedOrder: false }),
+  { ok: false, code: 'not_entitled' });
+eq(mentorEntitlement({ chapterIndex: 0, entry: { ...paid, active: undefined }, hasVerifiedOrder: true }).ok, false);
 // Alias slug website -> key katalog.
 eq(findCatalogEntry([paid], 'snack-box-rumahan'), paid);
 eq(findCatalogEntry([{ ...paid, slug: 'kopi-gerobakan', key: 'IB-KOPI-GEROBAKAN' }], 'kopi-gerobak').key,

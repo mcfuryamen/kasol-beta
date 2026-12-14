@@ -43,8 +43,8 @@
 //   draft tanpa katalog tampil = content_not_published.
 // - Materi Bab 3+ + checklist/worksheet penuh: pesanan
 //   ide_bisnis_orders 'terverifikasi' paket apa pun milik gid,
-//   ATAU blueprint gratis (harga Blueprint Saja kosong/0 +
-//   katalog tayang/tampil/aktif).
+//   ATAU blueprint gratis (penanda free=true + harga Blueprint
+//   Saja kosong/0 + katalog tayang/tampil/aktif eksplisit).
 // - Set Template SOP lengkap: paket blueprint_template atau
 //   blueprint_app_template terverifikasi. Selain itu SOP yang dikirim hanya 1 dokumen
 //   contoh + metadata, sama seperti publik.

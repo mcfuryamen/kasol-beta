@@ -307,9 +307,13 @@ async function catalogPick(
     ? (entry.packages as JsonRecord)[packageKey] as JsonRecord | undefined
     : undefined;
   const price = pkg?.price;
-  /* Tiga status + transisi data lama: visible/active belum ada
-     tidak menggugurkan; false tegas menggugurkan. */
-  if (!entry || entry.status !== 'tampil' || entry.visible === false ||
+  /* Tiga status eksplisit: tampil + visible=true + active=true
+     (alias isActive/is_active=true diterima sebagai penanda aktif
+     eksplisit). Field kosong/false menggugurkan — fallback
+     transisi dicabut sesudah backfill 40/40 (2026-12-14). */
+  if (!entry || entry.status !== 'tampil' || entry.visible !== true ||
+      !(entry.active === true || entry.isActive === true ||
+        entry.is_active === true) ||
       entry.active === false || entry.isActive === false ||
       entry.is_active === false ||
       typeof price !== 'number' || !Number.isInteger(price) || price <= 0 ||

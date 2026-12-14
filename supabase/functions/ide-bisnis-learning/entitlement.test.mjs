@@ -4,11 +4,11 @@ import {
   normalizeContent, isFullContent, pruneSopToSample, structureFromContent,
 } from "./entitlement.ts";
 
-const paid = { key:"IB-X", slug:"x", status:"tampil", visible:true,
-  packages:{ blueprint:{price:79000}, blueprint_app_template:{price:289000} } };
-const free = { ...paid, packages:{ blueprint:{price:null}, blueprint_app_template:{price:25000} } };
-const freeZero = { ...paid, packages:{ blueprint:{price:0} } };
-const draftCatalog = { ...free, status:"draft", visible:false };
+const paid = { key:"IB-X", slug:"x", status:"tampil", visible:true, active:true,
+  packages:{ blueprint:{price:79000, free:false}, blueprint_app_template:{price:289000} } };
+const free = { ...paid, packages:{ blueprint:{price:null, free:true}, blueprint_app_template:{price:25000} } };
+const freeZero = { ...paid, packages:{ blueprint:{price:0, free:true} } };
+const draftCatalog = { ...free, status:"draft", visible:false, active:false };
 
 // anon ditolak (termasuk gratis + pemilik sekalipun tanpa JWT)
 assert.equal(decideEntitlement({authenticated:false, contentPublished:true, catalogEntry:free, verifiedPackages:[]}).materi, false);
@@ -69,4 +69,11 @@ d = decideEntitlement({authenticated:true, contentPublished:true, catalogEntry:n
 assert.equal(d.materi,false);
 // free=true eksplisit = gratis
 assert.equal(isFreeBlueprint({ ...paid, packages:{ blueprint:{price:null, free:true} } }), true);
-console.log("ENTITLEMENT HARNESS: 23 assertions OK");
+// fallback transisi dicabut: free kosong + harga kosong BUKAN gratis
+assert.equal(isFreeBlueprint({ ...paid, packages:{ blueprint:{price:null} } }), false);
+// active/visible kosong menggugurkan tiga status walau status tampil
+assert.equal(catalogIsPublic({ ...paid, active:undefined }), false);
+assert.equal(catalogIsPublic({ ...paid, visible:undefined }), false);
+assert.equal(catalogIsPublic({ ...paid, active:false }), false);
+assert.equal(isFreeBlueprint({ ...free, active:undefined }), false);
+console.log("ENTITLEMENT HARNESS: 28 assertions OK");

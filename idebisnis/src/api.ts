@@ -230,8 +230,7 @@ export interface CatalogPackage {
   price: number | null;
   priceBefore: number | null;
   /* Penanda gratis eksplisit Control (packages.blueprint.free).
-     null = field belum ada di data lama (transisi, lihat
-     catalogBlueprintIsFree); false = tegas tidak gratis. */
+     Hanya true yang gratis; false/kosong = tidak gratis. */
   free: boolean | null;
 }
 
@@ -289,8 +288,9 @@ export interface CatalogEntry {
   seo: BlueprintSeo | null;
   status: string;
   /* Tiga status katalog: status='tampil' (Tayang) + visible
-     (Tampil di katalog) + active (Aktif). null = field belum ada
-     di data produksi lama (transisi, lihat catalogEntryIsSellable). */
+     (Tampil di katalog) + active (Aktif), ketiganya eksplisit.
+     null = field belum ada = tidak lolos (backfill 2026-12-14
+     mengisi 40/40 entri, fallback transisi dicabut). */
   visible: boolean | null;
   active: boolean | null;
   packages: Record<PackageKey, CatalogPackage>;
@@ -298,30 +298,25 @@ export interface CatalogEntry {
 
 /* Gerbang tampil/dijual satu fungsi bersama (keamanan katalog
    2026-12-14): Tayang + Tampil di katalog + Aktif, ketiganya
-   valid — harga BUKAN penentu dijual/gratis/pengembangan.
-   FALLBACK TRANSISI (wajib dicabut sesudah backfill): data
-   produksi lama mungkin belum punya visible/active; field yang
-   BELUM ADA (null) dianggap lolos bila status='tampil', supaya
-   deploy web sebelum backfill tidak mengosongkan katalog.
-   Field yang tegas false selalu menggugurkan. Sesudah backfill
-   active/visible/free di Control+Supabase terverifikasi penuh,
-   ubah null menjadi menggugurkan di sini + entitlement server. */
+   eksplisit true — harga BUKAN penentu dijual/gratis/
+   pengembangan. Fallback transisi field kosong dicabut sesudah
+   backfill active/visible/free 40/40 terverifikasi 2026-12-14:
+   visible/active kosong atau false sama-sama menggugurkan. */
 export function catalogEntryIsSellable<
   T extends { status: string; visible?: boolean | null; active?: boolean | null },
 >(entry: T | null | undefined): entry is T {
   if (!entry || entry.status !== "tampil") return false;
-  if (entry.visible === false) return false;
-  if (entry.active === false) return false;
+  if (entry.visible !== true) return false;
+  if (entry.active !== true) return false;
   return true;
 }
 
 /* Gratis hanya penanda eksplisit packages.blueprint.free=true +
-   harga kosong + tiga status valid. FALLBACK TRANSISI: free
-   belum ada (null, data lama) + harga kosong tetap gratis sampai
-   backfill, supaya materi gratis lama tidak terkunci mendadak;
-   free=false tegas = harga kosong berarti harga belum diatur
-   (label "Harga menyusul", materi terkunci, tidak checkout).
-   Cabut cabang null sesudah backfill terverifikasi. */
+   harga kosong + tiga status valid. Harga kosong tanpa free=true
+   (false maupun field belum ada) = harga belum diatur, bukan
+   gratis (label "Harga menyusul", materi terkunci, tidak
+   checkout). Fallback transisi free kosong dicabut sesudah
+   backfill 2026-12-14 (Camilan Pedas + Donat Topping free=true). */
 export function catalogBlueprintIsFree(
   entry:
     | {
@@ -336,7 +331,7 @@ export function catalogBlueprintIsFree(
   if (!catalogEntryIsSellable(entry)) return false;
   const pkg = entry?.packages.blueprint;
   if (!pkg || (pkg.price !== null && pkg.price > 0)) return false;
-  return pkg.free === true || pkg.free === null || pkg.free === undefined;
+  return pkg.free === true;
 }
 
 export interface CatalogConfig {
@@ -3020,9 +3015,9 @@ async function mentorAccessFor(
     };
   }
   if (chapterIndex < 2) return { access: "ok", profile, message: "" };
-  /* Blueprint gratis (penanda free eksplisit + harga kosong +
-     tiga status; fallback transisi data lama di
-     catalogBlueprintIsFree): semua bab terbuka, Mentor ikut. */
+  /* Blueprint gratis (penanda free=true eksplisit + harga kosong
+     + tiga status, catalogBlueprintIsFree): semua bab terbuka,
+     Mentor ikut. */
   try {
     const catalog = await fetchCatalog();
     const entry = catalog.entries.find((e) => e.websiteSlug === blueprintSlug);

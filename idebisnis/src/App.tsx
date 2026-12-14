@@ -311,12 +311,12 @@ function availablePackages(entry: PackageCatalogEntry) {
   return SELLABLE_PACKAGES.filter((pkg) => !isPackageHidden(entry, pkg.id));
 }
 
-/* Gratis = penanda eksplisit packages.blueprint.free + harga
-   kosong + tiga status valid (catalogBlueprintIsFree di api.ts,
-   termasuk fallback transisi data lama yang belum punya free:
-   harga kosong tetap gratis sampai backfill). Semua bab materi
-   terbuka seperti pesanan terverifikasi, tanpa checkout. Harga
-   kosong dengan free=false = harga belum diatur, bukan gratis. */
+/* Gratis = penanda eksplisit packages.blueprint.free=true +
+   harga kosong + tiga status valid (catalogBlueprintIsFree di
+   api.ts; fallback harga kosong=gratis dicabut sesudah backfill
+   2026-12-14). Semua bab materi terbuka seperti pesanan
+   terverifikasi, tanpa checkout. Harga kosong tanpa free=true =
+   harga belum diatur, bukan gratis. */
 function isFreeBlueprint(entry: PackageCatalogEntry): boolean {
   return catalogBlueprintIsFree(entry);
 }
