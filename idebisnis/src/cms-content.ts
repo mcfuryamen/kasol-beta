@@ -38,6 +38,7 @@ export interface CmsSeo {
   canonicalUrl: string | null;
   type: string | null;
   robots: string | null;
+  faq: { question: string; answer: string }[];
 }
 
 export interface CmsOverride {

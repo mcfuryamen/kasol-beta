@@ -197,6 +197,11 @@ export interface BlueprintEstimate {
 /* SEO detail blueprint dari Supabase (meta.seo dokumen CMS /
    seo entri katalog Control). Semua field opsional: web mengisi
    sisanya dari data blueprint nyata, bukan mengarang. */
+export interface BlueprintSeoFaq {
+  question: string;
+  answer: string;
+}
+
 export interface BlueprintSeo {
   title: string | null;
   description: string | null;
@@ -205,6 +210,7 @@ export interface BlueprintSeo {
   canonicalUrl: string | null;
   type: string | null;
   robots: string | null;
+  faq: BlueprintSeoFaq[];
 }
 
 export interface CatalogEntry {
@@ -555,6 +561,26 @@ function parseBlueprintSeo(...sources: unknown[]): BlueprintSeo | null {
       }
     }
   }
+  const faq: BlueprintSeoFaq[] = [];
+  for (const candidate of candidates) {
+    const rawFaq = candidate.generic
+      ? candidate.row.faq
+      : (candidate.row.seoFaq ?? candidate.row.seo_faq);
+    if (!Array.isArray(rawFaq)) continue;
+    for (const rawItem of rawFaq.slice(0, 12)) {
+      const item = asRecord(rawItem);
+      const question = nullText(item.q ?? item.question ?? item.pertanyaan)?.slice(0, 300);
+      const answer = nullText(item.a ?? item.answer ?? item.jawaban)?.slice(0, 2000);
+      if (
+        question &&
+        answer &&
+        !faq.some((entry) => entry.question.toLowerCase() === question.toLowerCase())
+      ) {
+        faq.push({ question, answer });
+      }
+    }
+    if (faq.length > 0) break;
+  }
   const typeRaw = pick(["type", "ogType", "og_type"], 40)?.toLowerCase() ?? null;
   const seo: BlueprintSeo = {
     title: pick(["seoTitle", "seo_title", "metaTitle", "meta_title", "ogTitle", "og_title", "title"], 180),
@@ -567,6 +593,7 @@ function parseBlueprintSeo(...sources: unknown[]): BlueprintSeo | null {
     canonicalUrl: pickUrl(["canonicalUrl", "canonical_url", "canonical", "url"]),
     type: typeRaw && /^[a-z]+(?:\.[a-z]+)?$/.test(typeRaw) ? typeRaw : null,
     robots,
+    faq,
   };
   return Object.values(seo).some((value) =>
     Array.isArray(value) ? value.length > 0 : value !== null,
