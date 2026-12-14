@@ -194,7 +194,10 @@ async function catalogPick(
   const bundleApp = typeof entry.bundleApp === 'string' && BUNDLE_APPS.has(entry.bundleApp)
     ? entry.bundleApp
     : null;
-  if (packageKey !== 'blueprint' && !bundleApp) return null;
+  // Hanya paket +Aplikasi yang wajib punya aplikasi bundle. Paket
+  // Blueprint + Template SOP sah tanpa aplikasi (harga paket di
+  // katalog yang menentukan dijual/tidak, sudah dicek di atas).
+  if (packageKey === 'blueprint_app' && !bundleApp) return null;
   return { entry, price, bundleApp };
 }
 
