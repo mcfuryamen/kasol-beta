@@ -10,6 +10,8 @@ Sebelum memeriksa atau mengubah aplikasi klien, baca `CONTEXT.md`. File tersebut
 - Jangan menganggap catatan di `docs/STATUS-LIVE.md` masih berlaku tanpa pemeriksaan baru. Beri tanggal dan bukti pada setiap pembaruan status.
 - Jangan mengubah port yang tercatat dalam `CONTEXT.md`, termasuk konflik port 8088, tanpa keputusan pemilik.
 - Jangan menghapus atau mengubah status folder placeholder hanya berdasarkan ukurannya atau karena belum memiliki source.
+- Tabel/kolom Supabase yang dibutuhkan tapi belum ada: langsung bikin, tanpa menunggu izin terpisah — tapi cek dulu benar-benar belum ada (skema live) agar tidak dobel (keputusan pemilik 2026-12-14). Izin ini hanya untuk membuat tabel/kolom; push/deploy aplikasi tetap butuh izin eksplisit terpisah.
+- Data katalog ikut Supabase apa adanya, jangan hardcoded (keputusan pemilik 2026-12-14): harga, status jual/tampil, nama produk, dan pengecualian produk tertentu tidak ditulis sebagai nilai tetap di kode. Produk **dijual/tayang hanya bila ketiga status Supabase valid sekaligus**: `products.status` Tayang (`live`), `products.visible=true` (Tampil di katalog), dan `products.active=true` (Produk aktif). `products.price_label` kosong hanya berarti harga katalog belum ditetapkan — **bukan** penentu pengembangan/belum dijual, bukan gratis, dan jangan diberi label “Gratis” kecuali memang tertulis begitu di Supabase. Kalau data Supabase berubah, tampilan harus ikut berubah sesudah data dimuat ulang.
 
 ## Git dan rilis
 
