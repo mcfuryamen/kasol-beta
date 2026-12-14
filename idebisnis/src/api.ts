@@ -236,9 +236,13 @@ export interface PromoPreview {
 export interface ReferralPreview {
   referralCode: string;
   originalAmount: number;
+  /* 0 pada pembelian berikutnya: diskon hanya pembelian pertama,
+     tetapi kode tetap tercatat untuk fee pengundang. */
   referralDiscount: number;
   promoDiscount: number;
   finalAmount: number;
+  isFirstPurchase: boolean;
+  feeEligible: boolean;
 }
 
 export interface ProofInput {
@@ -3191,7 +3195,7 @@ export const api = {
     if (
       originalAmount === null ||
       referralDiscount === null ||
-      referralDiscount <= 0 ||
+      referralDiscount < 0 ||
       finalAmount === null
     ) {
       throw new Error(REFERRAL_NOT_CONNECTED_MESSAGE);
@@ -3209,6 +3213,12 @@ export const api = {
         priceOrNull(source.promoDiscount) ??
         0,
       finalAmount,
+      isFirstPurchase:
+        source.is_first_purchase !== false &&
+        source.isFirstPurchase !== false &&
+        referralDiscount > 0,
+      feeEligible:
+        source.fee_eligible !== false && source.feeEligible !== false,
     };
   },
 

@@ -467,6 +467,22 @@ function viewToHash(v: View): string {
    tercatat dengan kode pemilik tautan. */
 const PUBLIC_SITE_URL = "https://idebisnis.kasirsolo.com";
 const REFERRAL_STORAGE_KEY = "idebisnis-ref";
+/* Atribusi referral otomatis (keputusan nobi 2026-12-14): pengunjung
+   yang datang lewat tautan undangan (?ref=MKS-…) otomatis membawa
+   kode pengundangnya sampai checkout — tanpa ketik manual. Atribusi
+   berlaku 30 hari sejak klik terakhir; tautan undangan lain yang
+   dibuka sesudahnya menggantikan yang lama (klik terakhir menang).
+   Diskon 5% tetap hanya pembelian pertama, tetapi kode tetap
+   tercatat pada pembelian berikutnya dalam masa atribusi supaya fee
+   pemilik kode tetap jalan (ditegakkan server). Promo boleh ditumpuk
+   dengan referral; pembeli diberi pilihan visual di checkout. */
+const REFERRAL_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+
+interface ReferralAttribution {
+  code: string;
+  capturedAt: number;
+  expiresAt: number;
+}
 
 function shareUrlFor(slug: string, referralCode: string | null): string {
   const route = `#detail/${slug}`;
@@ -475,12 +491,125 @@ function shareUrlFor(slug: string, referralCode: string | null): string {
     : `${PUBLIC_SITE_URL}/${route}`;
 }
 
-function capturedReferralCode(): string {
+function normalizeReferralCode(raw: string | null | undefined): string {
+  const code = (raw ?? "").trim().toUpperCase();
+  return /^[A-Z0-9-]{3,40}$/.test(code) ? code : "";
+}
+
+function parseReferralAttribution(
+  raw: string | null,
+  now: number,
+): ReferralAttribution | null {
+  if (!raw) return null;
   try {
-    return window.localStorage.getItem(REFERRAL_STORAGE_KEY) ?? "";
+    const parsed = JSON.parse(raw) as Partial<ReferralAttribution>;
+    const code = normalizeReferralCode(parsed.code);
+    const capturedAt = Number(parsed.capturedAt);
+    const expiresAt = Number(parsed.expiresAt);
+    if (!code || !Number.isFinite(capturedAt) || !Number.isFinite(expiresAt)) {
+      return null;
+    }
+    if (expiresAt <= now || expiresAt - capturedAt > REFERRAL_TTL_MS) {
+      return null;
+    }
+    return { code, capturedAt, expiresAt };
   } catch {
-    return "";
+    /* Format lama: kode polos tanpa tanggal. Anggap baru tertangkap
+       sekarang supaya masa 30 harinya mulai terhitung jujur dari
+       migrasi ini, bukan berlaku selamanya seperti sebelumnya. */
+    const code = normalizeReferralCode(raw);
+    return code
+      ? { code, capturedAt: now, expiresAt: now + REFERRAL_TTL_MS }
+      : null;
   }
+}
+
+function readReferralCookie(): string | null {
+  try {
+    const hit = document.cookie
+      .split(";")
+      .map((part) => part.trim())
+      .find((part) => part.startsWith(`${REFERRAL_STORAGE_KEY}=`));
+    return hit ? decodeURIComponent(hit.slice(REFERRAL_STORAGE_KEY.length + 1)) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeReferralAttribution(attr: ReferralAttribution | null): void {
+  try {
+    if (attr) {
+      window.localStorage.setItem(REFERRAL_STORAGE_KEY, JSON.stringify(attr));
+    } else {
+      window.localStorage.removeItem(REFERRAL_STORAGE_KEY);
+    }
+  } catch {
+    /* penyimpanan atribusi best-effort */
+  }
+  try {
+    /* Cookie pihak pertama 30 hari sebagai cermin localStorage:
+       di domain Kasir Solo dibagikan ke subdomain produk lain,
+       di pratinjau/localhost tetap host yang sama. */
+    const host = window.location.hostname;
+    const domain = host.endsWith(".kasirsolo.com") || host === "kasirsolo.com"
+      ? "; Domain=.kasirsolo.com"
+      : "";
+    const secure = window.location.protocol === "https:" ? "; Secure" : "";
+    document.cookie = attr
+      ? `${REFERRAL_STORAGE_KEY}=${encodeURIComponent(JSON.stringify(attr))}; Max-Age=${Math.floor(REFERRAL_TTL_MS / 1000)}; Path=/${domain}; SameSite=Lax${secure}`
+      : `${REFERRAL_STORAGE_KEY}=; Max-Age=0; Path=/${domain}; SameSite=Lax${secure}`;
+  } catch {
+    /* cookie atribusi best-effort */
+  }
+}
+
+function readReferralAttribution(): ReferralAttribution | null {
+  const now = Date.now();
+  let stored: string | null = null;
+  try {
+    stored = window.localStorage.getItem(REFERRAL_STORAGE_KEY);
+  } catch {
+    stored = null;
+  }
+  const candidates = [
+    parseReferralAttribution(stored, now),
+    parseReferralAttribution(readReferralCookie(), now),
+  ].filter((a): a is ReferralAttribution => a !== null);
+  if (candidates.length === 0) {
+    if (stored) writeReferralAttribution(null);
+    return null;
+  }
+  /* Klik terakhir menang: kandidat tertangkap paling baru dipakai,
+     lalu kedua penyimpanan disamakan ke nilai itu. */
+  const latest = candidates.sort((a, b) => b.capturedAt - a.capturedAt)[0] ?? null;
+  writeReferralAttribution(latest);
+  return latest;
+}
+
+function referralCodeFromUrl(): string {
+  try {
+    const fromSearch = new URLSearchParams(window.location.search).get("ref");
+    if (fromSearch) return normalizeReferralCode(fromSearch);
+    const hash = window.location.hash;
+    const q = hash.indexOf("?");
+    if (q >= 0) {
+      return normalizeReferralCode(
+        new URLSearchParams(hash.slice(q + 1)).get("ref"),
+      );
+    }
+  } catch {
+    /* abaikan URL yang tidak terbaca */
+  }
+  return "";
+}
+
+function captureReferralFromUrl(): ReferralAttribution | null {
+  const code = referralCodeFromUrl();
+  if (!code) return readReferralAttribution();
+  const now = Date.now();
+  const attr = { code, capturedAt: now, expiresAt: now + REFERRAL_TTL_MS };
+  writeReferralAttribution(attr);
+  return attr;
 }
 
 function isPackageId(v: string | undefined): v is PackageId {
@@ -1219,17 +1348,17 @@ export function App() {
      dulu. Tautan tanpa kode tidak menghapus kode yang sudah
      tertangkap sebelumnya. */
   useEffect(() => {
-    try {
-      const ref = new URLSearchParams(window.location.search)
-        .get("ref")
-        ?.trim()
-        .toUpperCase();
-      if (ref && /^[A-Z0-9-]{3,40}$/.test(ref)) {
-        window.localStorage.setItem(REFERRAL_STORAGE_KEY, ref);
-      }
-    } catch {
-      /* referral capture is best-effort */
-    }
+    /* Klik terakhir menang: setiap tautan undangan yang dibuka
+       menggantikan atribusi lama dan mengulang masa 30 harinya.
+       Tautan tanpa kode tidak menghapus atribusi yang masih hidup. */
+    captureReferralFromUrl();
+    const onNavigate = () => captureReferralFromUrl();
+    window.addEventListener("hashchange", onNavigate);
+    window.addEventListener("popstate", onNavigate);
+    return () => {
+      window.removeEventListener("hashchange", onNavigate);
+      window.removeEventListener("popstate", onNavigate);
+    };
   }, []);
 
   const choosePkg = (slug: string, pkg: PackageId) => {
@@ -7235,7 +7364,7 @@ function assistantPageContext(args: {
     "Preview gratis: Bab 1-2 tiap blueprint bisa dibaca sebelum membayar, plus satu dokumen pertama tiap blueprint sebagai contoh Template SOP. Sesudah pembayaran terverifikasi semua materi bab terbuka dibaca; checklist dan worksheet dikerjakan berurutan.",
     "Beda paket: Blueprint Saja = materi bab + checklist + worksheet di web. Blueprint + Aplikasi = ditambah aplikasi Kasol pendukung usahanya. Blueprint + Aplikasi + Template SOP = ditambah perpustakaan dokumen SOP khusus blueprint itu, termasuk edit dokumennya. Sebagian blueprint tidak dijual dengan aplikasi: untuk blueprint itu paket templatenya bernama Blueprint + Template SOP (tanpa aplikasi/lisensi bundle), dan hanya paket yang tercantum di baris katalog blueprint itu yang boleh ditawarkan.",
     "Cara beli: pilih blueprint dan paket, checkout dengan Akun Kasol, bayar manual QRIS/transfer ke tujuan yang tampil di halaman checkout, lalu upload bukti bayar di Blueprint Saya. Admin memverifikasi manual; status pesanan dipantau di Blueprint Saya dan akses terbuka sesudah terverifikasi.",
-    "Kode promo dan kode referral dimasukkan saat checkout; kode referral memberi diskon 5% pembelian pertama sesudah kodenya dicek.",
+    "Datang dari tautan undangan? Kode pengundangmu otomatis terbawa sampai checkout selama 30 hari sejak klik terakhir — tidak perlu diketik. Kode promo tetap dimasukkan saat checkout dan boleh ditumpuk dengan referral, kamu yang memilih. Diskon referral 5% untuk pembelian pertama.",
     "Angka modal/margin/BEP/balik modal adalah estimasi awal, bukan janji hasil. Kalkulator Untung gratis bisa dipakai menghitung dengan angka daerah pengguna.",
     "Kuota Asisten dan Mentor Kasol satu jatah yang sama nempel Akun Kasol; tiap pertanyaan memakai 1 kuota.",
   ];
@@ -10379,7 +10508,20 @@ function Checkout({
      diperiksa sebagai kode promo/diskon. Preview potongan HANYA
      dari respons server (validatePromo / validateReferral),
      tidak pernah dihitung browser, dan terikat paket yang dicek. */
-  const [codeInput, setCodeInput] = useState(() => capturedReferralCode());
+  /* Atribusi undangan tidak lagi sekadar isi awal kolom: kode dari
+     tautan (?ref=…) otomatis dicek dan terpasang di checkout ini,
+     jadi kolom manual mulai kosong untuk kode promo/lainnya. */
+  const [codeInput, setCodeInput] = useState("");
+  const [attribution] = useState<ReferralAttribution | null>(() =>
+    captureReferralFromUrl(),
+  );
+  const [useAttribution, setUseAttribution] = useState(true);
+  const [discountChoice, setDiscountChoice] = useState<
+    "both" | "promo" | "referral"
+  >("both");
+  const [attributionNote, setAttributionNote] = useState("");
+  const [attributionRejected, setAttributionRejected] = useState(false);
+  const autoAttemptRef = useRef("");
   const [codeError, setCodeError] = useState("");
   const [promoApplied, setPromoApplied] = useState<
     (ApiResponse<typeof api, "validatePromo"> & { pkg: PackageId }) | null
@@ -10442,10 +10584,18 @@ function Checkout({
       (promoApplied && promoApplied.pkg !== pkg) ||
       (referralApplied && referralApplied.pkg !== pkg)
     ) {
+      /* Kode undangan otomatis tidak dikembalikan ke kolom manual:
+         effect atribusi mengeceknya ulang untuk paket baru. */
       const codes = [
         promoApplied?.promoCode,
-        referralApplied?.referralCode,
+        referralApplied &&
+        !(attribution && useAttribution &&
+          referralApplied.referralCode.toUpperCase() === attribution.code)
+          ? referralApplied.referralCode
+          : undefined,
       ].filter(Boolean) as string[];
+      autoAttemptRef.current = "";
+      setDiscountChoice("both");
       setPromoApplied(null);
       setReferralApplied(null);
       if (codes.length > 0) {
@@ -10475,7 +10625,8 @@ function Checkout({
           blueprintSlug: b.slug,
           package: pkg,
           referralCode: code,
-          promoCode: promoApplied?.promoCode ?? "",
+          promoCode:
+          discountChoice === "referral" ? "" : (promoApplied?.promoCode ?? ""),
         });
         return { kind: "referral" as const, result };
       }
@@ -10508,6 +10659,12 @@ function Checkout({
     onSuccess: (outcome) => {
       setCodeInput("");
       if (outcome.kind === "referral") {
+        if (
+          attribution &&
+          outcome.result.referralCode.toUpperCase() !== attribution.code
+        ) {
+          setUseAttribution(false);
+        }
         setReferralApplied({
           ...outcome.result,
           pkg,
@@ -10515,6 +10672,9 @@ function Checkout({
         });
         setCodeError("");
       } else {
+        /* Promo yang baru terpakai ditumpuk dengan referral secara
+           bawaan; pembeli bisa mengubahnya lewat pilihan visual. */
+        setDiscountChoice("both");
         setPromoApplied({ ...outcome.result, pkg });
         if (referralApplied) {
           if (outcome.referral) {
@@ -10559,6 +10719,125 @@ function Checkout({
     applyCode.mutate(code);
   };
 
+  const attributionIsOwn = Boolean(
+    attribution &&
+      account?.referralCode &&
+      attribution.code === account.referralCode.trim().toUpperCase(),
+  );
+  useEffect(() => {
+    /* Tautan undangan berisi kode sendiri tidak pernah diatribusikan. */
+    if (attributionIsOwn) writeReferralAttribution(null);
+  }, [attributionIsOwn]);
+
+  /* Atribusi otomatis: begitu pembeli masuk dan harga paket terbaca,
+     kode undangan dicek ke server dan langsung terpasang — pembeli
+     tidak perlu mengetik atau menekan Pakai kode. Diskon 5% hanya
+     pembelian pertama; pembelian berikutnya server mengembalikan
+     potongan 0 tetapi kode tetap tercatat untuk fee pengundang.
+     Gagal cek karena layanan belum terhubung tidak membuang
+     atribusi: kode tetap dikirim saat pesanan dibuat dan server
+     memvalidasinya ulang di transaksi pembuatan pesanan. */
+  useEffect(() => {
+    if (
+      !attribution ||
+      !useAttribution ||
+      attributionRejected ||
+      attributionIsOwn ||
+      discountChoice === "promo" ||
+      !account ||
+      !canCheckout ||
+      referralApplied ||
+      applyCode.isPending
+    ) {
+      return;
+    }
+    const promoCode =
+      discountChoice === "referral" ? "" : (promoApplied?.promoCode ?? "");
+    const key = `${attribution.code}|${pkg}|${promoCode}|${discountChoice}`;
+    if (autoAttemptRef.current === key) return;
+    autoAttemptRef.current = key;
+    setAttributionNote("Kode undanganmu sedang dicek otomatis…");
+    api
+      .validateReferral({
+        sessionToken: token,
+        blueprintSlug: b.slug,
+        package: pkg,
+        referralCode: attribution.code,
+        promoCode,
+      })
+      .then((result) => {
+        setReferralApplied({ ...result, pkg, promoCodeUsed: promoCode });
+        setAttributionNote("");
+      })
+      .catch((e) => {
+        const message =
+          e instanceof Error
+            ? e.message
+            : "Kode undangan belum bisa dicek. Kodemu tetap tercatat di pesanan ini.";
+        if (message.startsWith("Kode referral tidak bisa dipakai")) {
+          setAttributionRejected(true);
+        }
+        setAttributionNote(message);
+      });
+    // applyCode berubah tiap render; pemicunya keadaan di bawah ini.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    attribution,
+    useAttribution,
+    attributionRejected,
+    attributionIsOwn,
+    discountChoice,
+    account,
+    canCheckout,
+    referralApplied,
+    promoApplied,
+    pkg,
+    token,
+    b.slug,
+  ]);
+
+  /* Pilihan visual tumpukan diskon (keputusan nobi 2026-12-14):
+     promo + referral boleh ditumpuk, pembeli yang memilih. */
+  const chooseDiscount = (choice: "both" | "promo" | "referral") => {
+    setDiscountChoice(choice);
+    if (choice === "promo") {
+      setReferralApplied(null);
+      return;
+    }
+    const promoCode = choice === "both" ? (promoApplied?.promoCode ?? "") : "";
+    if (referralApplied && referralApplied.promoCodeUsed === promoCode) {
+      return;
+    }
+    const code = referralApplied?.referralCode ?? attribution?.code ?? "";
+    if (!code) return;
+    if (attribution && code.toUpperCase() === attribution.code) {
+      setUseAttribution(true);
+      setAttributionRejected(false);
+      autoAttemptRef.current = "";
+      setReferralApplied(null);
+      return;
+    }
+    setReferralApplied(null);
+    api
+      .validateReferral({
+        sessionToken: token,
+        blueprintSlug: b.slug,
+        package: pkg,
+        referralCode: code,
+        promoCode,
+      })
+      .then((result) =>
+        setReferralApplied({ ...result, pkg, promoCodeUsed: promoCode }),
+      )
+      .catch((e) =>
+        setCodeError(
+          e instanceof Error
+            ? e.message
+            : "Kode referral perlu dicek ulang untuk total terbaru.",
+        ),
+      );
+  };
+
   /* Hapus promo sesudah referral terpakai: rincian referral dicek
      ulang otomatis tanpa promo; gagal cek = referral ikut lepas
      dengan pesan jujur, total kembali harga paket. */
@@ -10574,6 +10853,7 @@ function Checkout({
       });
     },
     onSuccess: (referral) => {
+      setDiscountChoice("both");
       setPromoApplied(null);
       if (referral) {
         setReferralApplied({ ...referral, pkg, promoCodeUsed: "" });
@@ -10598,7 +10878,16 @@ function Checkout({
         blueprintSlug: b.slug,
         package: pkg,
         paymentMethod: payment,
-        referralCode: referralApplied?.referralCode ?? "",
+        referralCode:
+          discountChoice === "promo"
+            ? ""
+            : (referralApplied?.referralCode ??
+              (useAttribution &&
+              attribution &&
+              !attributionIsOwn &&
+              !attributionRejected
+                ? attribution.code
+                : "")),
         note: note.trim(),
         promoCode: promoApplied?.promoCode ?? "",
         /* Bukti bayar diupload sesudah pesanan dibuat, dari dashboard
@@ -10630,6 +10919,8 @@ function Checkout({
       }
       if (message.startsWith("Kode referral tidak bisa dipakai")) {
         setReferralApplied(null);
+        setAttributionRejected(true);
+        setUseAttribution(false);
         setCodeError(message);
       }
     },
@@ -10853,12 +11144,95 @@ function Checkout({
           <div className="panel">
             <h4>Kode referral / promo / diskon</h4>
             <p className="sub">
-              Punya kode referral? Pakai di pembelian pertama dan dapat
-              diskon 5%. Kode promo/diskon berlaku sesuai ketentuan kode
-              itu. Kode bisa dipakai berurutan, misalnya promo lalu
+              Datang dari tautan undangan? Kode pengundangmu otomatis
+              terbawa sampai checkout ini. Kode promo/diskon lain tetap
+              bisa dimasukkan di bawah dan boleh ditumpuk dengan
               referral — potongannya dicek langsung untuk paket terpilih
               dan ringkasan pesanan langsung menyesuaikan.
             </p>
+            {attribution && !attributionIsOwn && (
+              <div className="ref-attribution" role="status">
+                <span>
+                  Kamu datang dari tautan undangan — kode{" "}
+                  <b>{attribution.code}</b> otomatis terbawa, berlaku
+                  sampai{" "}
+                  {new Date(attribution.expiresAt).toLocaleDateString(
+                    "id-ID",
+                    { day: "numeric", month: "long", year: "numeric" },
+                  )}{" "}
+                  (30 hari dari klik terakhir). Diskon 5% untuk pembelian
+                  pertamamu; pembelian berikutnya kode ini tetap tercatat
+                  untuk pengundangmu.
+                </span>
+                <div className="ref-choice-row" role="group" aria-label="Pakai kode undangan">
+                  <button
+                    type="button"
+                    aria-pressed={useAttribution && !attributionRejected}
+                    className={`ref-choice-btn${useAttribution && !attributionRejected ? " on" : ""}`}
+                    onClick={() => {
+                      setUseAttribution(true);
+                      setAttributionRejected(false);
+                      autoAttemptRef.current = "";
+                    }}
+                  >
+                    Pakai kode undangan
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={!useAttribution}
+                    className={`ref-choice-btn${!useAttribution ? " on" : ""}`}
+                    onClick={() => {
+                      setUseAttribution(false);
+                      if (
+                        referralApplied?.referralCode.toUpperCase() ===
+                        attribution.code
+                      ) {
+                        setReferralApplied(null);
+                      }
+                    }}
+                  >
+                    Tanpa kode undangan
+                  </button>
+                </div>
+                {attributionNote && (
+                  <span className="ref-attribution-note">{attributionNote}</span>
+                )}
+              </div>
+            )}
+            {attribution && attributionIsOwn && (
+              <p className="proof-note ref-own-hint" role="note">
+                Tautan yang kamu buka berisi kode referral milikmu sendiri,
+                jadi tidak dihitung untuk pesananmu.
+              </p>
+            )}
+            {promoApplied &&
+              (referralApplied || (attribution && useAttribution)) && (
+                <div className="ref-attribution" role="group" aria-label="Pilihan tumpukan diskon">
+                  <span>
+                    Promo dan referral bisa ditumpuk. Pilihanmu yang dipakai
+                    di pesanan ini:
+                  </span>
+                  <div className="ref-choice-row">
+                    {(
+                      [
+                        ["both", "Tumpuk promo + referral"],
+                        ["promo", "Promo saja"],
+                        ["referral", "Referral saja"],
+                      ] as const
+                    ).map(([value, label]) => (
+                      <button
+                        key={value}
+                        type="button"
+                        aria-pressed={discountChoice === value}
+                        className={`ref-choice-btn${discountChoice === value ? " on" : ""}`}
+                        onClick={() => chooseDiscount(value)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
             <label className="field-label" htmlFor="kode-universal">
               Kode referral / promo / diskon (opsional)
             </label>
@@ -10928,17 +11302,35 @@ function Checkout({
               <p className="promo-applied" role="status">
                 <span>
                   Kode referral <b>{referralApplied.referralCode}</b> terpakai
-                  ✓ — diskon referral 5%{" "}
-                  <b className="promo-discount-text">
-                    −{rupiah(referralApplied.referralDiscount)}
-                  </b>{" "}
-                  dari {rupiah(referralApplied.originalAmount)}, total bayar{" "}
-                  <b>{rupiah(referralApplied.finalAmount)}</b>.
+                  ✓
+                  {referralApplied.referralDiscount > 0 ? (
+                    <>
+                      {" "}— diskon referral 5%{" "}
+                      <b className="promo-discount-text">
+                        −{rupiah(referralApplied.referralDiscount)}
+                      </b>{" "}
+                      dari {rupiah(referralApplied.originalAmount)}, total
+                      bayar <b>{rupiah(referralApplied.finalAmount)}</b>.
+                    </>
+                  ) : (
+                    <>
+                      {" "}— tercatat untuk pengundangmu. Diskon 5% hanya
+                      pembelian pertama, jadi harga pesanan ini tidak
+                      berubah karena kode referral.
+                    </>
+                  )}
                 </span>
                 <button
                   type="button"
                   className="pay-copy promo-remove"
                   onClick={() => {
+                    if (
+                      attribution &&
+                      referralApplied.referralCode.toUpperCase() ===
+                        attribution.code
+                    ) {
+                      setUseAttribution(false);
+                    }
                     setReferralApplied(null);
                     setCodeError("");
                   }}
@@ -11139,9 +11531,15 @@ function Checkout({
                 </div>
               ) : null}
               <div className="summary-row">
-                <span>Diskon referral 5% · {referralApplied.referralCode}</span>
+                <span>
+                  {referralApplied.referralDiscount > 0
+                    ? `Diskon referral 5% · ${referralApplied.referralCode}`
+                    : `Kode undangan tercatat · ${referralApplied.referralCode}`}
+                </span>
                 <b className="promo-discount-text">
-                  −{rupiah(referralApplied.referralDiscount)}
+                  {referralApplied.referralDiscount > 0
+                    ? `−${rupiah(referralApplied.referralDiscount)}`
+                    : "—"}
                 </b>
               </div>
               <div className="summary-row">
