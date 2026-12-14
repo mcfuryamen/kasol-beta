@@ -692,7 +692,7 @@ begin
         (v_res ->> 'owner_gid'),
         date_trunc('month',
           coalesce(new.verified_at, now()) at time zone 'Asia/Jakarta')::date);
-      new.referral_sale_no := (v_summary ->> 'items')::int;
+      new.referral_sale_no := nullif((v_summary ->> 'items')::int, 0);
       new.referral_tier_pct := (v_summary ->> 'tier_pct')::int;
       if coalesce(new.fee_hold, false)
          and coalesce(new.fee_review_status, '') <> 'disetujui' then
@@ -814,7 +814,7 @@ begin
          set fee_hold = false, fee_review_status = 'disetujui',
              fee_reviewed_by = nullif(btrim(coalesce(p_admin, '')), ''),
              fee_reviewed_at = now(),
-             referral_sale_no = (v_summary ->> 'items')::int,
+             referral_sale_no = nullif((v_summary ->> 'items')::int, 0),
              referral_tier_pct = (v_summary ->> 'tier_pct')::int,
              referral_fee = least(300000, floor(coalesce(v.amount, 0)
                * (v_summary ->> 'tier_pct')::int / 100.0)::bigint),
@@ -1454,3 +1454,17 @@ commit;
 --   select cron.schedule('ide-bisnis-expire-orders', '*/15 * * * *',
 --     $$select public.ide_bisnis_expire_stale_orders(1000)$$);
 -- ------------------------------------------------------------
+
+-- Perbaikan deploy beta 2026-12-14: constraint lama belum mengizinkan
+-- package_key blueprint_template (template tanpa aplikasi) sehingga
+-- checkout paket itu gagal 500. Idempoten untuk pemasangan ulang:
+do $$
+begin
+  alter table public.ide_bisnis_orders
+    drop constraint if exists ide_bisnis_orders_package_key_check;
+  alter table public.ide_bisnis_orders
+    add constraint ide_bisnis_orders_package_key_check
+    check (package_key = any (array['blueprint','blueprint_app',
+      'blueprint_template','blueprint_app_template']));
+exception when duplicate_object then null;
+end $$;
