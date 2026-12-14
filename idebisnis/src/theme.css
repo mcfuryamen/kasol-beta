@@ -4997,7 +4997,7 @@ h1.sec, h3.sec { font-size: clamp(20px, 2.3vw, 26px); margin: 8px 0 6px; }
   font-size: 14.5px; line-height: 1.6; color: var(--ink); font-weight: 600;
 }
 .btn.btn-wa.ask-wa-btn { width: auto; margin-top: 14px; padding: 11px 20px; }
-.foot { flex-direction: column; align-items: center; gap: 10px; }
+/* Susunan footer fixed: blok rapi satu/dua baris di akhir berkas. */
 .foot-identity { font-weight: 700; color: var(--ink); }
 .foot .ask-wa-btn { margin-top: 2px; }
 @media (max-width: 900px) {
@@ -5049,24 +5049,36 @@ h1.sec, h3.sec { font-size: clamp(20px, 2.3vw, 26px); margin: 8px 0 6px; }
 .ref-mitra-cta b { color: var(--ink); }
 .ref-mitra-cta p { margin: 6px 0 0; color: var(--muted); font-size: 14px; line-height: 1.65; }
 
-/* ===== Deskripsi + judul kartu dipotong otomatis (keputusan
-   pemilik 2026-12-14) =====
+/* ===== Deskripsi kartu narasi penuh dipotong otomatis
+   (keputusan pemilik 2026-12-14) =====
    Kartu katalog + unggulan beranda (komponen BlueprintCard yang
-   sama): deskripsi panjang tidak lagi mendorong tinggi kartu /
-   tombol preview. Desktop dibatasi 3 baris, HP (grid 2 kolom)
-   2 baris, sisanya elipsis via line-clamp; tinggi 3/2 baris itu
-   dicadangkan tetap (min-height) supaya deskripsi pendek pun
-   setinggi deskripsi panjang dan kartu sebaris sama tinggi.
-   Judul dibatasi + dicadangkan 2 baris dengan cara yang sama
-   supaya judul panjang/pendek tidak membuat kartu timpang.
-   Teks penuh tidak hilang: tagline utuh tetap di DOM kartu
-   (terbaca teknologi bantu, clamp hanya tampilan), judul utuh di
-   aria-label tombol judul, dan keduanya tampil penuh di halaman
-   detail. Blok isi terdorong ke bawah (margin-top:auto, jarak
-   tetapnya jadi padding-top) supaya isi + tombol preview kartu
-   sebaris sejajar di bawah walau catatan gratis hanya ada di
-   kartu gratis. Blok terakhir supaya menang atas lapisan padat/
-   breakpoint sebelumnya. */
+   sama): deskripsi narasi Supabase ±1000 karakter mengisi area
+   di atas ISI & PILIHAN PAKET dan terpotong elipsis line-clamp,
+   tidak ada ruang kosong besar. Ukuran pas terukur dari lebar
+   kartu nyata: desktop kolom 1080px/3 kartu, teks 13px, ±48
+   karakter/baris; HP 390px/2 kartu, teks 12,5px, ±25
+   karakter/baris — narasi ±1000 karakter selalu lebih panjang
+   dari yang tampil (dilebihkan sedikit dari kebutuhan baris
+   terbanyak, 8 baris desktop ±390 karakter / 8 baris HP ±200
+   karakter), jadi pemotongan selalu terjadi rapi.
+   Isi paket sedikit = deskripsi lebih banyak baris menggantikan
+   tinggi baris paket yang tidak ada (baris paket desktop
+   ±31px ≈ 1,6 baris deskripsi 19,5px; HP baris paket bertumpuk
+   ±47px ≈ 2,5 baris deskripsi 18,75px):
+   - isi 3 baris: deskripsi 4 baris desktop / 3 baris HP
+   - isi 2 baris: deskripsi 6 baris desktop / 5 baris HP
+   - isi 1 baris: deskripsi 8 baris desktop / 8 baris HP
+   Catatan gratis di kartu gratis mengurangi baris deskripsi
+   setinggi catatan itu (2 baris desktop / 3 baris HP) supaya
+   total kartu sebaris tetap sejajar; sisa selisih kecil
+   diserap margin-top:auto blok isi, tombol preview sejajar.
+   Judul dibatasi + dicadangkan 2 baris supaya judul
+   panjang/pendek tidak membuat kartu timpang. Teks penuh tidak
+   hilang: deskripsi utuh tetap di DOM kartu (terbaca teknologi
+   bantu, clamp hanya tampilan), judul utuh di aria-label tombol
+   judul, dan deskripsi tampil penuh di halaman detail. Blok
+   terakhir supaya menang atas lapisan padat/breakpoint
+   sebelumnya. */
 .card h4 { line-height: 1.25; min-height: 2.5em; }
 .card-title-btn {
   display: -webkit-box; -webkit-box-orient: vertical;
@@ -5075,15 +5087,194 @@ h1.sec, h3.sec { font-size: clamp(20px, 2.3vw, 26px); margin: 8px 0 6px; }
 }
 .card p.card-desc {
   display: -webkit-box; -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3; line-clamp: 3;
   overflow: hidden; text-overflow: ellipsis;
-  flex: 0 0 auto; line-height: 1.55; min-height: calc(3 * 1.55em);
+  flex: 0 0 auto; line-height: 1.55;
+}
+.card p.card-desc.desc-items-3 {
+  -webkit-line-clamp: 4; line-clamp: 4; min-height: calc(4 * 1.55em);
+}
+.card p.card-desc.desc-items-2 {
+  -webkit-line-clamp: 6; line-clamp: 6; min-height: calc(6 * 1.55em);
+}
+.card p.card-desc.desc-items-1 {
+  -webkit-line-clamp: 8; line-clamp: 8; min-height: calc(8 * 1.55em);
+}
+.card p.card-desc.desc-items-3.desc-free-note {
+  -webkit-line-clamp: 2; line-clamp: 2; min-height: calc(2 * 1.55em);
+}
+.card p.card-desc.desc-items-2.desc-free-note {
+  -webkit-line-clamp: 4; line-clamp: 4; min-height: calc(4 * 1.55em);
+}
+.card p.card-desc.desc-items-1.desc-free-note {
+  -webkit-line-clamp: 6; line-clamp: 6; min-height: calc(6 * 1.55em);
 }
 .card .card-block { margin-top: auto; padding-top: 12px; }
 @media (max-width: 640px) {
-  .grid3 .card p.card-desc {
-    -webkit-line-clamp: 2; line-clamp: 2;
-    line-height: 1.5; min-height: calc(2 * 1.5em);
+  .grid3 .card p.card-desc { line-height: 1.5; }
+  .grid3 .card p.card-desc.desc-items-3 {
+    -webkit-line-clamp: 3; line-clamp: 3; min-height: calc(3 * 1.5em);
+  }
+  .grid3 .card p.card-desc.desc-items-2 {
+    -webkit-line-clamp: 5; line-clamp: 5; min-height: calc(5 * 1.5em);
+  }
+  .grid3 .card p.card-desc.desc-items-1 {
+    -webkit-line-clamp: 8; line-clamp: 8; min-height: calc(8 * 1.5em);
+  }
+  .grid3 .card p.card-desc.desc-items-3.desc-free-note {
+    -webkit-line-clamp: 2; line-clamp: 2; min-height: calc(2 * 1.5em);
+  }
+  .grid3 .card p.card-desc.desc-items-2.desc-free-note {
+    -webkit-line-clamp: 2; line-clamp: 2; min-height: calc(2 * 1.5em);
+  }
+  .grid3 .card p.card-desc.desc-items-1.desc-free-note {
+    -webkit-line-clamp: 5; line-clamp: 5; min-height: calc(5 * 1.5em);
   }
   .grid3 .card .card-block { padding-top: 9px; }
+}
+
+/* ===== Footer fixed rapi satu/dua baris (2026-12-14) =====
+   Identitas penjual + CTA WhatsApp (usulan 2026-12-14) sebelumnya
+   ditumpuk kolom di footer fixed setinggi --foot-h 48/40px,
+   sehingga bar-nya membengkak ±130px menutupi konten dan ruang
+   bawah .wrap tidak lagi cukup. Sekarang: desktop lebar satu
+   baris (identitas kiri · FAQ/legal tengah · WhatsApp kompak
+   kanan, tinggi tetap 48px); layar ≤1180px dua baris rapi
+   (identitas + WhatsApp, lalu legal tengah) dengan --foot-h
+   dinaikkan supaya padding bawah konten dan elemen melayang
+   (baki banding, CTA detail, Mentor) yang membaca var itu ikut
+   bergeser benar. Akhiran identitas disembunyikan di HP supaya
+   baris pertama muat tanpa terpotong; layar tersempit identitas
+   disembunyikan, WhatsApp + legal dua baris tetap terbaca. */
+.site-frame > .foot {
+  flex-direction: row; flex-wrap: nowrap;
+  align-items: center; align-content: center;
+  justify-content: space-between; gap: 14px;
+  padding: 6px 16px calc(6px + var(--twsa-safe-area-inset-bottom, 0px));
+  text-align: left;
+}
+.foot-identity {
+  order: 1; flex: 0 1 auto; min-width: 0;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  font-size: 12.5px; line-height: 1.35;
+}
+.foot-legal {
+  order: 2; flex: 0 1 auto; min-width: 0;
+  white-space: nowrap; text-align: center;
+}
+.foot button { font-size: 12.5px; min-height: 36px; padding: 4px 2px; }
+.foot .ask-wa-btn {
+  order: 3; flex: 0 0 auto; margin: 0;
+  padding: 8px 16px; font-size: 13px; line-height: 1.3;
+  min-height: 36px; white-space: nowrap;
+}
+@media (max-width: 1180px) {
+  :root { --foot-h: 86px; }
+  .site-frame > .foot { flex-wrap: wrap; row-gap: 4px; padding-top: 8px; }
+  .foot-identity { flex: 1 1 auto; }
+  .foot .ask-wa-btn { order: 2; }
+  .foot-legal { order: 3; flex-basis: 100%; }
+  .foot button { min-height: 32px; }
+}
+@media (max-width: 900px) {
+  :root { --foot-h: 84px; }
+  .site-frame > .foot {
+    padding: 8px 12px; gap: 4px 10px; font-size: 11.5px;
+  }
+  .foot-identity { font-size: 11.5px; }
+  .foot-identity-sub { display: none; }
+  .foot .ask-wa-btn { padding: 7px 12px; font-size: 12px; min-height: 34px; }
+  .foot button { font-size: 11.5px; min-height: 30px; padding: 2px 1px; }
+}
+@media (max-width: 380px) {
+  :root { --foot-h: 98px; }
+  .foot-identity { display: none; }
+  .foot .ask-wa-btn { margin-inline: auto; }
+  .foot-legal { white-space: normal; line-height: 1.35; }
+  .foot button { min-height: 24px; }
+}
+
+/* ===== Hero cakep rapi neon tenang (keputusan pemilik
+   2026-12-14) =====
+   Neon cyan-magenta tetap identitasnya, tapi tidak menyala
+   norak: gradien latar alpha kecil, border tipis, bayangan
+   lembut, tanpa drop-shadow teks. Harga mulai hanya tampil di
+   badge + CTA (tidak diulang di lead), badge-nya permukaan
+   tenang berbingkai tipis, bukan gradasi magenta besar.
+   Ritme kolom kiri seragam: eyebrow, judul, lead, badge, CTA,
+   pencarian dengan jarak tetap dan sejajar kiri; CTA dua
+   tombol sama tinggi. Kartu Blueprint Saya kanan senada:
+   border cyan tipis, glow diredam, isi paket sejajar. */
+.hero {
+  gap: 22px; padding: 26px;
+  background:
+    radial-gradient(460px 260px at 92% 0%, rgba(0, 229, 255, .07), transparent 65%),
+    radial-gradient(380px 240px at 0% 100%, rgba(255, 46, 158, .05), transparent 65%),
+    linear-gradient(160deg, var(--surface) 0%, var(--soft2) 100%);
+  border: 1px solid color-mix(in srgb, var(--accent) 22%, var(--line));
+  box-shadow: 0 14px 36px rgba(10, 8, 50, .10);
+}
+[data-theme="dark"] .hero {
+  background:
+    radial-gradient(460px 260px at 92% 0%, rgba(0, 229, 255, .08), transparent 65%),
+    radial-gradient(380px 240px at 0% 100%, rgba(255, 46, 158, .06), transparent 65%),
+    linear-gradient(160deg, rgba(20, 20, 52, .66) 0%, rgba(10, 10, 36, .80) 100%);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, .28);
+}
+.hero > div:first-child {
+  justify-content: center; gap: 14px;
+}
+.hero .eyebrow { box-shadow: none; text-shadow: none; }
+.hero h1.big {
+  font-size: clamp(32px, 4vw, 48px); line-height: 1.1;
+  letter-spacing: -.025em; text-wrap: balance;
+}
+.hero .hl { filter: none; }
+.hero .lead { font-size: 15px; line-height: 1.65; max-width: 34em; }
+.hero-price-badge {
+  align-self: flex-start; margin-top: 2px;
+  padding: 8px 16px; font-size: clamp(17px, 3.6vw, 21px);
+  background: color-mix(in srgb, var(--cta) 10%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--cta) 42%, var(--line));
+  color: var(--ink); box-shadow: none;
+}
+.hero-price-badge b { color: var(--cta); }
+.hero-cta-row { margin-top: 2px; gap: 10px; }
+.hero-cta-row .btn {
+  flex-wrap: wrap; gap: 0 6px; text-align: center;
+  min-height: 48px; padding: 12px 18px; font-size: 14.5px;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.hero-cta-row .btn-lime { box-shadow: 0 6px 16px rgba(255, 46, 158, .16); }
+.hero-cta-row .btn-ghost {
+  border-color: color-mix(in srgb, var(--accent) 38%, var(--control-border));
+  box-shadow: none;
+}
+.hero .searchbar {
+  margin-top: 4px; box-shadow: none;
+  border-color: color-mix(in srgb, var(--accent) 26%, var(--control-border));
+}
+.hero .mock {
+  background:
+    radial-gradient(380px 220px at 100% 0%, rgba(255, 46, 158, .10), transparent 65%),
+    linear-gradient(150deg, #191945 0%, #10102e 62%, #0d0d2b 100%);
+  border-color: rgba(0, 229, 255, .26);
+  box-shadow: 0 16px 38px rgba(10, 8, 50, .22);
+}
+.hero .mock:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 20px 44px rgba(10, 8, 50, .28);
+}
+.hero .mock-head { border-bottom-color: rgba(0, 229, 255, .20); }
+.hero .mock-grid .mock-card {
+  background: rgba(244, 246, 255, .05);
+  border-color: rgba(0, 229, 255, .18);
+}
+.hero .mock-grid b.num { text-shadow: none; font-size: 19px; }
+@media (max-width: 900px) {
+  .hero { padding: 20px 16px; gap: 18px; }
+  .hero > div:first-child { gap: 12px; }
+  .hero .lead { max-width: none; }
+}
+@media (max-width: 640px) {
+  .hero-cta-row .btn { flex: 1 1 140px; min-height: 46px; }
 }

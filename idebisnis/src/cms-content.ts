@@ -42,6 +42,9 @@ export interface CmsSeo {
 }
 
 export interface CmsOverride {
+  /* Deskripsi narasi blueprint dari Supabase (description dokumen
+     CMS / content.blueprint.description), untuk kartu katalog. */
+  description?: string;
   /* Poster blueprint dari Supabase image_url dokumen CMS. */
   imageUrl?: string;
   /* Estimasi usaha dari Supabase (estimate/estimates terbitan CMS). */

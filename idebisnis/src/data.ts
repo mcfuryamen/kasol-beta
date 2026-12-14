@@ -460,6 +460,48 @@ export function blueprintImg(b: Blueprint): string {
   return catalogImages[b.slug] ?? cmsOverrideFor(b.slug)?.imageUrl ?? b.img;
 }
 
+/* Deskripsi narasi kartu katalog sumber kebenaran di Supabase:
+   description entri katalog Control (diisi dari materi blueprint,
+   ±1000 karakter, dipotong line-clamp di kartu), disusul
+   description dokumen CMS tayang, disusul ringkasan Bab 1 materi
+   CMS itu sendiri. Deskripsi yang cuma mengulang judul blueprint
+   (keadaan lama entri dinamis yang description-nya kosong)
+   ditolak supaya kartu tidak tampil judul dua kali + ruang
+   kosong. Blueprint bawaan menggabungkan tagline + desc-nya
+   bila sumber Supabase belum lebih panjang. */
+let catalogDescriptions: Record<string, string> = {};
+export function registerCatalogDescriptions(
+  list: { slug: string; description: string | null }[],
+): string {
+  const next: Record<string, string> = {};
+  for (const entry of list) {
+    const text = entry.description?.trim();
+    if (text) next[entry.slug] = text;
+  }
+  catalogDescriptions = next;
+  return Object.entries(next)
+    .map(([slug, text]) => `${slug}:${text.length}`)
+    .join(",");
+}
+export function descriptionFor(b: Blueprint): string {
+  const titleKey = b.title.trim().toLowerCase();
+  const usable = (text: string | undefined): string =>
+    text && text.trim().toLowerCase() !== titleKey ? text.trim() : "";
+  const candidates = [
+    usable(catalogDescriptions[b.slug]),
+    usable(cmsOverrideFor(b.slug)?.description),
+    usable(cmsOverrideFor(b.slug)?.chapters?.[0]?.summary),
+    usable(
+      b.tagline && b.desc && b.tagline.trim() !== b.desc.trim()
+        ? `${b.tagline.trim()} ${b.desc.trim()}`
+        : b.desc || b.tagline,
+    ),
+  ].filter(Boolean);
+  /* Narasi terpanjang yang nyata menang: deskripsi katalog pendek
+     lama tidak mengalahkan narasi CMS/materi yang lebih penuh. */
+  return candidates.sort((a, z) => z.length - a.length)[0] ?? "";
+}
+
 /* Estimasi usaha sumber kebenaran di Supabase: estimate katalog
    Control menang, disusul estimate terbitan CMS, terakhir angka
    bawaan blueprint (sandaran luring). Diisi dari Control tanpa
@@ -507,6 +549,7 @@ export interface CmsContentEntry {
   slug: string;
   status: string;
   updatedAt: string | null;
+  description?: string | null;
   imageUrl?: string | null;
   estimate?: CmsEstimate | null;
   seo?: CmsSeo | null;
@@ -543,6 +586,11 @@ export function applyCmsContent(entries: CmsContentEntry[]): string {
        kartu muncul dari katalog, materi dari CMS tayang ini. */
     const bundledChapters = blueprint ? bundledChaptersFor(blueprint) : [];
     const override: CmsOverride = { updatedAt: entry.updatedAt };
+    const cmsDescription =
+      entry.description?.trim() ||
+      entry.chapters?.[0]?.summary?.trim() ||
+      "";
+    if (cmsDescription) override.description = cmsDescription;
     if (entry.imageUrl) override.imageUrl = entry.imageUrl;
     if (entry.estimate) override.estimate = entry.estimate;
     if (entry.seo) override.seo = entry.seo;
@@ -595,6 +643,7 @@ export function applyCmsContent(entries: CmsContentEntry[]): string {
       override.worksheet = worksheet;
     }
     if (
+      override.description ||
       override.imageUrl ||
       override.estimate ||
       override.seo ||

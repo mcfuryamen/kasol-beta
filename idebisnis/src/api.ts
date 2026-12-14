@@ -1680,6 +1680,9 @@ export interface CmsContentEntry {
   slug: string;
   status: string;
   updatedAt: string | null;
+  /* Deskripsi narasi dari Supabase (description dokumen /
+     content.blueprint.description / meta.description). */
+  description: string | null;
   /* Poster blueprint dari Supabase (image_url dokumen CMS /
      meta.image_url, bucket publik ide-bisnis/posters/). */
   imageUrl: string | null;
@@ -1986,6 +1989,12 @@ async function fetchCmsContent(): Promise<CmsContent> {
       slug,
       status,
       updatedAt: nullText(doc.updatedAt),
+      description:
+        nullText(doc.description) ??
+        nullText(asRecord(content.blueprint).description) ??
+        nullText(asRecord(content.blueprint).desc) ??
+        nullText(meta.description) ??
+        nullText(content.description),
       imageUrl:
         imageRaw && /^https:\/\//i.test(imageRaw) ? imageRaw : null,
       estimate: parseBlueprintEstimate(doc, meta, content),

@@ -19,6 +19,8 @@ BLUEPRINTS,
 allBlueprints,
 blueprintBySlug,
 blueprintImg,
+descriptionFor,
+registerCatalogDescriptions,
 registerCatalogEstimates,
 registerCatalogImages,
 registerDynamicBlueprints,
@@ -947,12 +949,20 @@ export function App() {
           imageUrl: entry.imageUrl,
         })),
     );
+    const descriptionSignature = registerCatalogDescriptions(
+      catalogRoot.data.entries
+        .filter((entry) => entry.status === "tampil")
+        .map((entry) => ({
+          slug: entry.websiteSlug,
+          description: entry.description,
+        })),
+    );
     const estimateSignature = registerCatalogEstimates(
       catalogRoot.data.entries
         .filter((entry) => entry.status === "tampil")
         .map((entry) => ({ slug: entry.websiteSlug, estimate: entry.estimate })),
     );
-    const signature = `${registerDynamicBlueprints(dynamic)}|${imageSignature}|${estimateSignature}`;
+    const signature = `${registerDynamicBlueprints(dynamic)}|${imageSignature}|${estimateSignature}|${descriptionSignature}`;
     if (signature !== dynamicSignatureRef.current) {
       dynamicSignatureRef.current = signature;
       setCmsRenderTick((tick) => tick + 1);
@@ -1578,7 +1588,10 @@ export function App() {
             {/* Identitas penjual jujur + CTA WhatsApp berkode
                 (usulan 2026-12-14); tautan legal tetap di bawahnya. */}
             <span className="foot-identity">
-              IdeBisnis by KasirSolo, PT Mesin Kasir Solo, Solo–Sukoharjo
+              IdeBisnis by KasirSolo
+              <span className="foot-identity-sub">
+                , PT Mesin Kasir Solo, Solo–Sukoharjo
+              </span>
             </span>
             <AskAdminWhatsapp />
             <span className="foot-legal">
@@ -3093,6 +3106,13 @@ function BlueprintCard({
      / istilah Template SOP di detail, checkout, dan perpustakaan
      dokumen. */
   const { entry } = useCatalogEntry(b.slug);
+  /* Jumlah baris isi & pilihan paket yang benar-benar tampil di
+     kartu ini (bab selalu ada; Template/aplikasi mengikuti paket
+     yang dijual katalog) — menentukan baris deskripsi di CSS. */
+  const contentsCount =
+    1 +
+    (isPackageHidden(entry, "blueprint_app_template") ? 0 : 1) +
+    (isPackageHidden(entry, "blueprint_app") ? 0 : 1);
   const openDetail = () => go({ name: "detail", slug: b.slug });
   return (
     <article className="card card-clickable" onClick={openDetail}>
@@ -3230,11 +3250,22 @@ function BlueprintCard({
           {b.title}
         </button>
       </h4>
-      {/* Deskripsi kartu dipotong line-clamp di CSS (3 baris
-          desktop, 2 baris HP) supaya kartu sebaris sama tinggi;
-          teks tagline utuh tetap di DOM ini untuk teknologi
-          bantu dan tampil penuh di halaman detail. */}
-      <p className="card-desc">{b.tagline}</p>
+      {/* Deskripsi kartu narasi penuh dari Supabase (description
+          katalog/CMS, ±1000 karakter) dipotong line-clamp di CSS
+          supaya kartu sebaris sama tinggi dan tidak ada ruang
+          kosong besar di atas isi paket (keputusan pemilik
+          2026-12-14). Isi paket yang sedikit mendapat baris
+          deskripsi lebih banyak (kelas desc-items-*) menggantikan
+          tinggi baris paket yang tidak ada; catatan gratis juga
+          mengurangi barisnya. Teks utuh tetap di DOM ini untuk
+          teknologi bantu dan tampil penuh di halaman detail. */}
+      <p
+        className={`card-desc desc-items-${contentsCount}${
+          isFreeBlueprint(entry) ? " desc-free-note" : ""
+        }`}
+      >
+        {descriptionFor(b)}
+      </p>
       {isFreeBlueprint(entry) && (
         <p className="card-free-note">
           Mulai dari yang <span className="free-text">gratis</span>. Baca Bab
@@ -3409,15 +3440,7 @@ function Home({
           </h1>
           <p className="lead">
             Blueprint bisnis siap pakai: materi belajar + Template SOP +
-            kalkulator modal &amp; HPP.{" "}
-            {cheapest ? (
-              <>
-                Mulai <b>{rupiahShort(cheapest.price)}</b>, belajar langsung
-                dari HP.
-              </>
-            ) : (
-              "Belajar langsung dari HP, harga tiap paket tampil di katalog."
-            )}
+            kalkulator modal &amp; HPP. Belajar langsung dari HP.
           </p>
           {cheapest && (
             <span className="hero-price-badge">
@@ -5267,11 +5290,11 @@ function Detail({
           <h1 className="big" style={{ fontSize: "clamp(22px,3vw,31px)" }}>
             {b.title}
           </h1>
-          {/* Tagline utuh tampil penuh di detail (di kartu katalog
-              deskripsinya dipotong line-clamp, keputusan pemilik
-              2026-12-14), diikuti deskripsi lengkapnya. */}
+          {/* Deskripsi narasi Supabase tampil penuh di detail (di
+              kartu katalog dipotong line-clamp, keputusan pemilik
+              2026-12-14), sekali saja tanpa mengulang tagline. */}
           <p className="lead">
-            {b.tagline} {b.desc} {chapterRationaleFor(b)}
+            {descriptionFor(b)} {chapterRationaleFor(b)}
           </p>
           <div className="stat-grid">
             <div className="stat">
