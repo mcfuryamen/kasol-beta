@@ -8,7 +8,7 @@ import { STATE, subscribe, setState } from './app-state.js';
 import { formatRupiah, escapeHtml } from './utils.js';
 import { showToast } from './toast.js';
 import { confirmDialog } from './dialog.js';
-import { supabaseFetch, supabaseStorageSign } from './api.js';
+import { supabaseFetch, supabaseStorageSign, adminDecision } from './api.js';
 import { updateSidebarBadges } from './navigation.js';
 import { icon, appIcon } from './icons.js';
 import { initCodesTab, refreshCodesUI, getCodesCount, getCodesLine, renderProductCodeSummary } from './codes.js';
@@ -1388,6 +1388,7 @@ const IDE_COLLECTION_KEY = 'ide_bisnis_catalog';
 const IDE_PACKAGES = [
   { key: 'blueprint', label: 'Blueprint Saja' },
   { key: 'blueprint_app', label: 'Blueprint + Aplikasi' },
+  { key: 'blueprint_template', label: 'Blueprint + Template Siap Pakai' },
   { key: 'blueprint_app_template', label: 'Blueprint + Aplikasi + Template Siap Pakai' }
 ];
 const IDE_BUNDLE_APPS = ['kaki5', 'laundry', 'retail', 'rosok'];
@@ -2165,7 +2166,7 @@ async function loadIdeOrderLicenses() {
 
 async function loadIdeOrders() {
   const res = await supabaseFetch(
-    '/rest/v1/ide_bisnis_orders?select=id,created_at,global_identity_id,buyer_name,buyer_wa,blueprint_key,blueprint_slug,package_key,bundle_app,amount,amount_before_discount,promo_code,promo_discount,payment_method,status,proof_path,proof_uploaded_at,referral_code,verified_at'
+    '/rest/v1/ide_bisnis_orders?select=id,created_at,global_identity_id,buyer_name,buyer_wa,blueprint_key,blueprint_slug,package_key,bundle_app,amount,unique_code,payable_amount,amount_before_discount,promo_code,promo_discount,payment_method,status,proof_path,proof_uploaded_at,referral_code,verified_at'
     + '&order=created_at.desc&limit=100'
   ).catch(() => null);
   if (!res || !res.ok || !Array.isArray(res.data)) {
@@ -2180,6 +2181,14 @@ async function loadIdeOrders() {
   return ideOrderLicensesState !== 'gagal';
 }
 window.refreshIdeOrders = loadIdeOrders;
+
+function ideOrderPayable(o) {
+  const payable = Number(o.payable_amount);
+  if (Number.isFinite(payable) && payable > 0) return payable;
+  const amount = Number(o.amount);
+  const code = Number(o.unique_code);
+  return Number.isFinite(amount) ? amount + (Number.isFinite(code) && code > 0 ? code : 0) : null;
+}
 
 function ideOrderStatusChip(status) {
   if (status === 'terverifikasi') return '<span class="domain-chip domain-live">Terverifikasi</span>';
@@ -2228,7 +2237,7 @@ function renderIdeOrders() {
       <div class="oc-ava">🧾</div>
       <div class="oc-main">
         <div class="oc-name">${escapeHtml(bpName(o))} · ${escapeHtml(pkgLabel(o.package_key))}</div>
-        <div class="oc-sub">${escapeHtml(o.buyer_name || 'Pembeli')} · ${escapeHtml(o.buyer_wa || '')} · ${o.amount === null || o.amount === undefined ? 'harga belum terkonfirmasi' : escapeHtml(formatRupiah(o.amount))} · ${escapeHtml(o.payment_method || '—')}${o.promo_code ? ' · promo ' + escapeHtml(o.promo_code) + ' −' + escapeHtml(formatRupiah(o.promo_discount || 0)) + (o.amount_before_discount ? ' dari ' + escapeHtml(formatRupiah(o.amount_before_discount)) : '') : ''}${o.referral_code ? ' · referral ' + escapeHtml(o.referral_code) : ''}</div>
+        <div class="oc-sub">${escapeHtml(o.buyer_name || 'Pembeli')} · ${escapeHtml(o.buyer_wa || '')} · ${ideOrderPayable(o) === null ? 'harga belum terkonfirmasi' : 'total bayar ' + escapeHtml(formatRupiah(ideOrderPayable(o))) + (Number(o.unique_code) > 0 ? ' (paket ' + escapeHtml(formatRupiah(o.amount)) + ' + kode unik ' + escapeHtml(String(o.unique_code)) + ')' : '')} · ${escapeHtml(o.payment_method || '—')}${o.promo_code ? ' · promo ' + escapeHtml(o.promo_code) + ' −' + escapeHtml(formatRupiah(o.promo_discount || 0)) + (o.amount_before_discount ? ' dari ' + escapeHtml(formatRupiah(o.amount_before_discount)) : '') : ''}${o.referral_code ? ' · referral ' + escapeHtml(o.referral_code) : ''}</div>
         <div class="oc-sub">${o.proof_path ? 'Bukti bayar terupload' : 'Bukti bayar belum ada'} · ${escapeHtml(String(o.created_at || '').slice(0, 16).replace('T', ' '))}</div>
         ${bundle ? `<div class="oc-sub">${escapeHtml(ideOrderLicenseLabel(o))}</div>` : ''}
       </div>
@@ -2237,7 +2246,7 @@ function renderIdeOrders() {
         <span style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">
           ${o.proof_path ? `<button type="button" class="btn btn-outline btn-sm" onclick="ideOrderProof(${i}, this)">Lihat bukti</button>` : ''}
           ${canIssue ? `<button type="button" class="btn btn-outline btn-sm" onclick="ideOrderIssueLicense(${i}, this)">Terbitkan lisensi bundle</button>` : ''}
-          ${o.status === 'menunggu_verifikasi' ? `<button type="button" class="btn btn-primary btn-sm" onclick="ideOrderVerify(${i}, 'terverifikasi', this)">Verifikasi</button><button type="button" class="btn btn-outline btn-sm" onclick="ideOrderVerify(${i}, 'ditolak', this)">Tolak</button>` : ''}
+          ${o.status === 'menunggu_verifikasi' ? `<label><input type="checkbox" data-ide-check="nominal" ${o.proof_path ? '' : 'disabled'}> Nominal persis</label><label><input type="checkbox" data-ide-check="tanggal" ${o.proof_path ? '' : 'disabled'}> Tanggal sesuai</label><label><input type="checkbox" data-ide-check="tujuan" ${o.proof_path ? '' : 'disabled'}> Tujuan benar</label><button type="button" class="btn btn-primary btn-sm" ${o.proof_path ? '' : 'disabled title="Bukti pembayaran belum ada"'} onclick="ideOrderVerify(${i}, 'terverifikasi', this)">Verifikasi</button><button type="button" class="btn btn-outline btn-sm" onclick="ideOrderVerify(${i}, 'ditolak', this)">Tolak</button>` : ''}
         </span>
       </div>
     </div>`;
@@ -2403,8 +2412,19 @@ window.ideOrderVerify = async function (idx, status, btn) {
     setTimeout(() => { if (btn.isConnected) { btn.dataset.armed = ''; renderIdeOrders(); } }, 4000);
     return;
   }
+  const row = btn.closest('.oc-row');
+  const checklist = {
+    nominal: Boolean(row?.querySelector('[data-ide-check="nominal"]')?.checked),
+    tanggal: Boolean(row?.querySelector('[data-ide-check="tanggal"]')?.checked),
+    tujuan: Boolean(row?.querySelector('[data-ide-check="tujuan"]')?.checked)
+  };
+  if (status === 'terverifikasi' && (!o.proof_path || !checklist.nominal || !checklist.tanggal || !checklist.tujuan)) {
+    showToast('Bukti wajib ada dan checklist nominal/tanggal/tujuan wajib dicentang sebelum verifikasi', 3500, 'error');
+    btn.dataset.armed = '';
+    renderIdeOrders();
+    return;
+  }
   btn.disabled = true;
-  const verifiedAt = new Date().toISOString();
   let claimed = false;
   try {
     // Saga sejauh jalur REST existing (belum ada RPC transaksional):
@@ -2413,13 +2433,20 @@ window.ideOrderVerify = async function (idx, status, btn) {
     //    terbit untuk pesanan yang gagal diverifikasi;
     // 2) terbitkan lisensi bundle idempoten;
     // 3) lisensi gagal -> rollback klaim ke menunggu_verifikasi.
-    const res = await supabaseFetch(`/rest/v1/ide_bisnis_orders?id=eq.${encodeURIComponent(o.id)}&status=eq.menunggu_verifikasi`, {
-      method: 'PATCH',
-      data: { status, verified_at: verifiedAt },
-      headers: { Prefer: 'return=representation' }
+    const res = await adminDecision({
+      adminAction: 'ide_order_decision',
+      decision_id: (crypto.randomUUID ? crypto.randomUUID() : 'decision-' + Date.now()),
+      order_id: o.id,
+      decision: status,
+      checklist,
+      expected_payable_amount: ideOrderPayable(o)
     }).catch(() => null);
-    if (!res || !res.ok || !(res.data || []).length) {
-      throw new Error('Status pesanan sudah berubah di server — muat ulang sebelum verifikasi');
+    if (!res || !res.ok) {
+      throw new Error(res?.data?.error === 'proof_required'
+        ? 'Bukti pembayaran belum ada — pesanan belum bisa diverifikasi'
+        : res?.data?.error === 'payable_mismatch'
+          ? 'Nominal di layar tidak sama dengan data terbaru — muat ulang sebelum verifikasi'
+          : 'Status pesanan sudah berubah di server — muat ulang sebelum verifikasi');
     }
     claimed = true;
     if (status === 'terverifikasi' && ideOrderIsBundle(o)) {
@@ -2434,7 +2461,7 @@ window.ideOrderVerify = async function (idx, status, btn) {
   } catch (e) {
     if (claimed && status === 'terverifikasi') {
       const rb = await supabaseFetch(
-        `/rest/v1/ide_bisnis_orders?id=eq.${encodeURIComponent(o.id)}&status=eq.terverifikasi&verified_at=eq.${encodeURIComponent(verifiedAt)}`, {
+        `/rest/v1/ide_bisnis_orders?id=eq.${encodeURIComponent(o.id)}&status=eq.terverifikasi`, {
         method: 'PATCH',
         data: { status: 'menunggu_verifikasi', verified_at: null },
         headers: { Prefer: 'return=representation' }

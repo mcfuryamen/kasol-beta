@@ -10,3 +10,21 @@ docs/
 *.backup*
 # Generated — nilai dari Vercel env build, TIDAK boleh pakai file workspace
 js/env-loader.js
+# Source yang tidak boleh publik (outputDirectory "." + rewrite SPA membuat
+# berkas statis apa pun bisa diunduh langsung, mis. /server.js,
+# /design-src/App.tsx, /scripts/...). Yang memang disajikan ke browser
+# hanya index.html, design/app.js, design/theme.css, assets/, manifest.json,
+# sw.js, dan fungsi api/*.js. package.json SENGAJA tidak diabaikan:
+# "type": "module" di sana dibutuhkan fungsi api/ (ESM).
+design-src/
+js/
+scripts/
+tests/
+supabase/
+server.js
+style.css
+dexie.min.js
+tailwind.theme.json
+.gitignore
+# design/ SENGAJA tidak diabaikan: isinya hanya hasil build app.js +
+# theme.css yang dimuat index.html.

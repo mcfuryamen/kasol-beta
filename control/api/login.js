@@ -4,6 +4,7 @@
  * Sukses → cookie sesi HttpOnly. Gagal → 401 generik.
  */
 import { adminPasswordConfigured, checkAdminPassword, mintAdminSession, sessionCookieHeader, originAllowed, loginRateLimited, loginSucceeded } from './_auth.js';
+import { checkTotp, totpConfigured } from './_totp.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'method_not_allowed' });
@@ -18,9 +19,15 @@ export default async function handler(req, res) {
   if (!checkAdminPassword(body.password)) {
     return res.status(401).json({ error: 'invalid_credentials' });
   }
+  /* Faktor kedua opsional: hanya dituntut bila secret TOTP terisi di env.
+     Tanpa secret, login kata sandi persis seperti sebelumnya. */
+  const totp = checkTotp(body.totp);
+  if (!totp.ok) {
+    return res.status(401).json({ error: totp.error, totp_required: true });
+  }
   loginSucceeded(req);
   const { token, expiresAt } = mintAdminSession();
   res.setHeader('Set-Cookie', sessionCookieHeader(req, token));
   res.setHeader('Cache-Control', 'no-store');
-  return res.status(200).json({ ok: true, expiresAt });
+  return res.status(200).json({ ok: true, expiresAt, totp: totpConfigured() });
 }

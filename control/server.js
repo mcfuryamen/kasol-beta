@@ -11,6 +11,8 @@ import { maskBankInfo, mergeBankInfo, mergeQrisInfo, validateQrisUpload } from '
 import { handleAiAsisten } from './api/ai-asisten.js';
 import { buktiObjectPath, buktiPathForUnit, buktiPathForIdeOrder } from './api/_receipt-path.js';
 import { mintSessionToken, validateSessionToken } from './api/_token.js';
+import { handleAdminDecision, guardGenericOrderDecision } from './api/_admin-decision.js';
+import { checkTotp } from './api/_totp.js';
 import { checkAdminPassword, adminPasswordConfigured, mintAdminSession, sessionCookieHeader, clearCookieHeader, checkSessionCookie, originAllowed, loginRateLimited, loginSucceeded } from './api/_auth.js';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
@@ -76,7 +78,10 @@ const allowedFunctions = new Set([
 // RPC Postgres (parity dengan ALLOWED_RPCS di api/rest.js)
 const allowedRpcs = new Set([
   'license_claim_identity', 'license_activate_device',
-  'partner_approve', 'partner_issue_token', 'referral_resolve_pending'
+  'partner_approve', 'partner_issue_token', 'referral_resolve_pending',
+  // Keamanan pesanan Ide Bisnis: kunci bukti, flag TES, review fee ditahan.
+  'ide_bisnis_order_lock_proof', 'ide_bisnis_order_set_test',
+  'ide_bisnis_order_review_fee_hold'
 ]);
 const mimeTypes = {
   '.html': 'text/html; charset=utf-8',
@@ -446,6 +451,17 @@ async function proxy(req, res) {
   const svc = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
   if (!base || !svc) return json(res, 500, { error: 'server_not_configured' });
 
+  /* Keputusan berisiko uang: jalur khusus ber-checklist + audit,
+     sama persis api/rest.js (lihat api/_admin-decision.js). */
+  if (typeof body.adminAction === 'string' && body.adminAction) {
+    try {
+      const out = await handleAdminDecision(body, { base, svc });
+      return json(res, out.status, out.json);
+    } catch (e) {
+      return json(res, 502, { error: 'admin_decision_failed', detail: String((e && e.message) || e).slice(0, 200) });
+    }
+  }
+
   if (body.aiTest === true) {
     try {
       const out = await handleAiTest(body, base, svc);
@@ -575,6 +591,15 @@ async function proxy(req, res) {
       try { body.data = await prepareSettingsWrite({ method, path: targetPath, data: body.data, base, svc }); }
       catch (e) { return json(res, e.status || 502, { error: e.message || 'secret_settings_merge_failed' }); }
     }
+    /* CRUD generik tidak boleh mengubah status pesanan menjadi
+       terverifikasi/ditolak — parity api/rest.js. */
+    try {
+      const blocked = await guardGenericOrderDecision(
+        { method, path: targetPath, data: body.data }, { base, svc });
+      if (blocked) return json(res, blocked.status, blocked.json);
+    } catch {
+      return json(res, 502, { error: 'decision_guard_failed' });
+    }
     target = base + targetPath;
     options = { method, headers: { ...(body.headers && body.headers.Prefer ? { Prefer: String(body.headers.Prefer).slice(0, 200) } : {}), apikey: svc, Authorization: `Bearer ${svc}`, ...(method === 'GET' ? {} : { 'Content-Type': 'application/json' }) }, body: method === 'GET' ? undefined : JSON.stringify(body.data) };
   }
@@ -628,6 +653,8 @@ const server = http.createServer(async (req, res) => {
       let body;
       try { body = await readBody(req); } catch { return json(res, 400, { error: 'bad_json' }); }
       if (!checkAdminPassword(body.password)) return json(res, 401, { error: 'invalid_credentials' });
+      const totp = checkTotp(body.totp);
+      if (!totp.ok) return json(res, 401, { error: totp.error, totp_required: true });
       loginSucceeded(req);
       const { token, expiresAt } = mintAdminSession();
       res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Set-Cookie': sessionCookieHeader(req, token) });

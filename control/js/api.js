@@ -229,6 +229,21 @@ export async function supabaseFetch(path, { method = 'GET', data, headers = {} }
   return { ok: false, status: 401, data: { error: 'token_refresh_exhausted' }, text: null };
 }
 
+/* Keputusan berisiko uang (verifikasi/tolak pesanan, pencairan dibayar)
+   lewat jalur server ber-checklist + audit — bukan PATCH status generik. */
+export async function adminDecision(body) {
+  const hdrs = await authHeaders();
+  const r = await fetch('/api/rest', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { ...hdrs, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body)
+  });
+  let data = null;
+  try { data = await r.json(); } catch { /* kosong */ }
+  return { ok: r.ok && data?.ok === true, status: r.status, data };
+}
+
 export async function supabaseStorageSign(bucket, objectPath, unitId, orderId) {
   const hdrs = await authHeaders();
   let retries = 0;

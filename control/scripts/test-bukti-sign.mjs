@@ -42,6 +42,10 @@ const { buktiObjectPath, buktiPathForUnit } = await import(
 );
 const rest = await import(new URL(`file://${REST_PATH.replace(/\\/g, '/')}`).href);
 const handler = rest.default;
+/* Gate sekarang hanya menerima sesi login admin (x-admin-key dari klien
+   sudah dicabut): mint session token seperti browser sesudah login. */
+const { mintSessionToken } = await import('../api/_token.js');
+const SESSION_TOKEN = mintSessionToken(process.env.ADMIN_API_KEY).token;
 
 const UNIT_A = 'unit-a123';
 const UNIT_B = 'unit-b456';
@@ -108,7 +112,7 @@ function fakeRes() {
 
 async function call(body) {
   const res = fakeRes();
-  await handler({ method: 'POST', headers: { 'x-admin-key': 'test-admin-key' }, body }, res);
+  await handler({ method: 'POST', headers: { 'x-session-key': SESSION_TOKEN }, body }, res);
   return res.out;
 }
 
@@ -192,7 +196,7 @@ await scenario('bucket selain bukti ditolak', {
 lookupFails = true;
 await scenario('gagal baca clients → fail-closed', {
   body: { storageSign: true, bucket: 'bukti', path: GOOD_PATH, unitId: UNIT_A },
-  expectCode: 502, expectError: 'clients_lookup_failed',
+  expectCode: 502, expectError: 'bukti_lookup_failed',
 });
 lookupFails = false;
 

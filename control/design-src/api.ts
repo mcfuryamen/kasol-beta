@@ -78,12 +78,12 @@ async function refreshToken(force = false): Promise<void> {
 /** Masuk admin: kata sandi diteruskan ke /api/login, tidak disimpan.
  *  Cookie sesi HttpOnly tersimpan di browser sampai Keluar supaya refresh
  *  tidak meminta kata sandi lagi. */
-async function controlLogin(args: { password: string }): Promise<{ ok: true }> {
+async function controlLogin(args: { password: string; totp?: string }): Promise<{ ok: true }> {
   const r = await fetch("/api/login", {
     method: "POST",
     credentials: "same-origin",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ password: args.password }),
+    body: JSON.stringify({ password: args.password, totp: args.totp ?? "" }),
   });
   if (!r.ok) {
     const b = (await r.json().catch(() => ({}))) as Row;
@@ -92,7 +92,9 @@ async function controlLogin(args: { password: string }): Promise<{ ok: true }> {
         ? "Login admin belum dikonfigurasi di server."
         : b.error === "too_many_attempts"
           ? "Terlalu banyak percobaan. Coba lagi nanti."
-          : "Kata sandi admin salah.",
+          : b.totp_required === true
+            ? "Kode verifikasi 6 digit dari aplikasi authenticator belum benar. Isi kode terbaru lalu coba lagi."
+            : "Kata sandi admin salah.",
     );
   }
   token = "";
@@ -144,7 +146,11 @@ async function rest(
       parsed && typeof parsed === "object"
         ? String((parsed as Row).message ?? (parsed as Row).error ?? `HTTP ${r.status}`)
         : `HTTP ${r.status}`;
-    throw new Error(msg);
+    throw new Error(
+      msg === "decision_requires_checklist"
+        ? "Status terverifikasi/ditolak hanya bisa diubah dari tombol Verifikasi/Tolak di detail pesanan, sesudah bukti dan checklist diperiksa."
+        : msg,
+    );
   }
   return parsed;
 }
@@ -179,7 +185,7 @@ const TABLES: { name: string; label: string; select: string; limit: number; fall
   { name: "outreach_contacts", label: "Outreach", limit: 1000, select: "id,nama,alamat,kategori,nomor_wa,status,catatan,sent_count,last_contact_at,source,created_at,updated_at" },
   { name: "outreach_whatsapp_messages", label: "Riwayat WA outreach", limit: 200, select: "id,outreach_contact_id,phone_e164,message_text,source,opened_whatsapp,created_at" },
   { name: "masjid_sites", label: "Situs masjid", limit: 200, select: "id,outlet_ref,slug,nama,status,created_at,updated_at" },
-  { name: "ide_bisnis_orders", label: "Pesanan Ide Bisnis", limit: 200, select: "id,created_at,updated_at,global_identity_id,buyer_name,buyer_wa,blueprint_key,blueprint_slug,package_key,bundle_app,amount,payment_method,referral_code,note,status,proof_path,proof_uploaded_at,verified_at,promo_code,promo_discount,amount_before_discount,referral_fee,referral_tier_pct,referral_sale_no,referral_ready_at,referral_paid_at" },
+  { name: "ide_bisnis_orders", label: "Pesanan Ide Bisnis", limit: 200, select: "id,created_at,updated_at,global_identity_id,buyer_name,buyer_wa,blueprint_key,blueprint_slug,package_key,bundle_app,amount,unique_code,payable_amount,payment_method,referral_code,note,status,proof_path,proof_uploaded_at,verified_at,promo_code,promo_discount,amount_before_discount,referral_fee,referral_tier_pct,referral_sale_no,referral_ready_at,referral_paid_at,is_test,expires_at,cancelled_at,cancel_reason,proof_sha256,proof_replace_count,proof_locked_at,proof_locked_by,fee_hold,fee_hold_score,fee_hold_reasons,fee_review_status" },
   { name: "product_requests", label: "Request katalog mitra", limit: 500, select: "id,jenis,nama_kebutuhan,cerita,nama,whatsapp,anggaran,kode_referral,status,created_at,updated_at" },
   { name: "ide_bisnis_promos", label: "Promo Ide Bisnis", limit: 200, select: "id,code,description,discount_type,discount_value,max_discount,min_amount,starts_at,ends_at,quota,per_account_limit,used_count,active,blueprint_keys,package_keys,created_at,updated_at" },
   { name: "ide_bisnis_cms_documents", label: "CMS blueprint", limit: 100, select: "id,slug,title,status,meta,created_at,updated_at" },
@@ -1145,7 +1151,102 @@ async function getBlueprintCms(args: { slug: string; title?: string }): Promise<
   };
 }
 
+/* Tulis tiga tempat (dokumen CMS privat + terbitan publik +
+   katalog jualan) tidak atomik di REST: bungkus kompensasi —
+   snapshot nilai lama ketiganya, bila satu langkah gagal atau
+   verifikasi baca ulang tidak cocok, kembalikan ketiganya ke
+   snapshot dan laporkan jujur. Tidak ada setengah tertulis
+   diam-diam. */
 async function saveBlueprintCms(args: {
+  slug: string; title: string; status: string; content: unknown;
+}) {
+  const slug = args.slug.trim();
+  const publicKey = cmsPublicKey(slug);
+  const [oldDocs, oldPubs, oldCatalogRows] = await Promise.all([
+    getRows(`/rest/v1/ide_bisnis_cms_documents?select=*&slug=eq.${encodeURIComponent(slug)}&order=updated_at.desc&limit=1`),
+    getRows(`/rest/v1/site_content?select=key,value&key=eq.${publicKey}`),
+    getRows("/rest/v1/site_content?select=key,value&key=eq.ide_bisnis_catalog"),
+  ]);
+  const restore = async (): Promise<string[]> => {
+    const failed: string[] = [];
+    const steps: [string, () => Promise<unknown>][] = [
+      ["katalog", async () => {
+        if (oldCatalogRows.length) {
+          await rest("PATCH", "/rest/v1/site_content?key=eq.ide_bisnis_catalog",
+            { value: oldCatalogRows[0].value });
+        }
+      }],
+      ["terbitan publik", async () => {
+        if (oldPubs.length) {
+          await rest("PATCH", `/rest/v1/site_content?key=eq.${publicKey}`,
+            { value: oldPubs[0].value });
+        } else {
+          await rest("DELETE", `/rest/v1/site_content?key=eq.${publicKey}`);
+        }
+      }],
+      ["dokumen CMS", async () => {
+        if (oldDocs.length) {
+          const { id: _id, created_at: _c, ...row } = oldDocs[0];
+          await rest("POST", "/rest/v1/ide_bisnis_cms_documents?on_conflict=slug",
+            [row], { Prefer: "resolution=merge-duplicates,return=minimal" });
+        } else {
+          await rest("DELETE",
+            `/rest/v1/ide_bisnis_cms_documents?slug=eq.${encodeURIComponent(slug)}`);
+        }
+      }],
+    ];
+    for (const [name, step] of steps) {
+      try { await step(); } catch { failed.push(name); }
+    }
+    return failed;
+  };
+  try {
+    const result = await saveBlueprintCmsWrites(args);
+    /* Verifikasi baca ulang tiga tempat sebelum bilang berhasil. */
+    const tayang = args.status === "tayang";
+    const [docs, pubs, catalogRows] = await Promise.all([
+      getRows(`/rest/v1/ide_bisnis_cms_documents?select=slug,status&slug=eq.${encodeURIComponent(slug)}&limit=1`),
+      getRows(`/rest/v1/site_content?select=key,value&key=eq.${publicKey}`),
+      getRows("/rest/v1/site_content?select=key,value&key=eq.ide_bisnis_catalog"),
+    ]);
+    const catalog = Array.isArray(catalogRows[0]?.value)
+      ? (catalogRows[0].value as Row[]) : [];
+    const entry = catalog.find(
+      (e) => String(e?.slug ?? "").toLowerCase() === slug
+        && e?.duplicateOf === undefined);
+    const publicStatus = String(
+      ((pubs[0]?.value ?? {}) as Row).status ?? "").toLowerCase();
+    const problems: string[] = [];
+    if (String(docs[0]?.status ?? "") !== (tayang ? "published" : "draft")) {
+      problems.push("dokumen CMS");
+    }
+    if (tayang && publicStatus !== "tayang") problems.push("terbitan publik");
+    if (!tayang && pubs.length && publicStatus === "tayang") {
+      problems.push("terbitan publik");
+    }
+    if (tayang && (!entry || entry.status !== "tampil"
+        || entry.visible !== true || entry.active !== true)) {
+      problems.push("katalog jualan");
+    }
+    if (!tayang && entry && entry.status === "tampil"
+        && entry.visible === true && entry.active === true) {
+      problems.push("katalog jualan");
+    }
+    if (problems.length) {
+      throw new Error(
+        `Verifikasi baca ulang tidak cocok di: ${problems.join(", ")}.`);
+    }
+    return result;
+  } catch (e) {
+    const failed = await restore();
+    const msg = e instanceof Error ? e.message : String(e);
+    throw new Error(failed.length
+      ? `${msg} Pengembalian ke keadaan lama gagal di: ${failed.join(", ")} — periksa manual sebelum mencoba lagi.`
+      : `${msg} Keadaan lama ketiga tempat sudah dikembalikan, tidak ada yang setengah tertulis.`);
+  }
+}
+
+async function saveBlueprintCmsWrites(args: {
   slug: string; title: string; status: string; content: unknown;
 }) {
   const slug = args.slug.trim();
@@ -1233,8 +1334,10 @@ async function saveBlueprintCms(args: {
      entri katalog) wajib MEMBUAT entri katalognya dari
      meta.pricing, kalau tidak blueprint tayang di Control tapi
      tidak pernah nongol di web. Entri yang sudah ada: status/
-     visible mengikuti editor. Harga kosong berarti gratis dan tidak
-     dihidupkan lagi dari meta.pricing; meta hanya mengisi paket yang
+     visible/active mengikuti editor (tiga status katalog). Gratis
+     hanya dari penanda free=true eksplisit; harga kosong tanpa penanda
+     berarti belum diatur dan tidak dihidupkan lagi dari meta.pricing;
+     meta hanya mengisi paket yang
      belum ada di katalog. */
   const pricing = (oldMeta.pricing ?? {}) as Row;
   const pricingPackages = (pricing.packages ?? {}) as Record<string, Row>;
@@ -1306,9 +1409,10 @@ async function saveBlueprintCms(args: {
   const finalCatalog = next.map((entry) => {
     const entrySlug = String(entry.slug ?? "").toLowerCase();
     if (revisionBaseSlug(entrySlug) !== slug) return entry;
-    if (entry.status === "draft" && entry.visible === false && entry.duplicateOf === slug) return entry;
+    if (entry.status === "draft" && entry.visible === false
+      && entry.active === false && entry.duplicateOf === slug) return entry;
     catalogChanged = true;
-    return { ...entry, status: "draft", visible: false, duplicateOf: slug, updatedAt: now };
+    return { ...entry, status: "draft", visible: false, active: false, duplicateOf: slug, updatedAt: now };
   });
   if (catalogChanged) {
     if (catalogRows.length) {
@@ -1406,7 +1510,7 @@ async function saveBlueprintPrices(args: {
   chapterCount?: number;
   bundleApp?: string;
   tayang?: boolean;
-  packages: Record<string, { label?: string; price: number | null; priceBefore: number | null }>;
+  packages: Record<string, { label?: string; price: number | null; priceBefore: number | null; free?: boolean }>;
   /* Paket yang sengaja dihapus; daftar paket di atas adalah daftar
      akhir, paket yang tidak ada di dalamnya ikut terhapus dari
      katalog + meta.pricing dan ditandai di sini supaya tidak
@@ -1428,7 +1532,7 @@ async function saveBlueprintPrices(args: {
   const now = new Date().toISOString();
   const packages: Record<string, Row> = {};
   for (const [key, pkg] of Object.entries(args.packages)) {
-    packages[key] = { label: pkg.label ?? key, price: pkg.price, priceBefore: pkg.priceBefore };
+    packages[key] = { label: pkg.label ?? key, price: pkg.price, priceBefore: pkg.priceBefore, free: pkg.free === true && pkg.price === null };
   }
   const catalogKey = args.key || `IB-${args.slug.toUpperCase()}`;
   const deletedPackages = normalizeDeletedBlueprintPackages(
@@ -1461,6 +1565,7 @@ async function saveBlueprintPrices(args: {
           label: pkg.label ?? oldPkgs[key]?.label ?? key,
           price: pkg.price,
           priceBefore: pkg.priceBefore,
+          free: pkg.free === true && pkg.price === null,
         };
       }
       const { duplicateOf: _duplicateOf, ...restEntry } = e;
@@ -1511,6 +1616,7 @@ async function saveBlueprintPrices(args: {
         label: pkg.label ?? oldPricingPackages[key]?.label ?? key,
         price: pkg.price,
         priceBefore: pkg.priceBefore,
+        free: pkg.free === true && pkg.price === null,
       };
     }
     const {
@@ -2010,6 +2116,112 @@ async function askAiAssistant(args: { question: string }): Promise<{
   };
 }
 
+/* Keputusan berisiko uang lewat jalur server ber-checklist + audit
+   (api/_admin-decision.js). UI tidak mengubah status pesanan/pencairan
+   lewat CRUD generik lagi: server menolak transisi keputusan di sana. */
+async function adminDecision(body: Row): Promise<Row> {
+  await refreshToken();
+  const call = () =>
+    fetch("/api/rest", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json", "x-session-key": token },
+      body: JSON.stringify(body),
+    });
+  let r = await call();
+  if (r.status === 401) {
+    await refreshToken(true);
+    r = await call();
+    if (r.status === 401) throw new AuthRequiredError();
+  }
+  const out = (await r.json().catch(() => null)) as Row | null;
+  if (!r.ok || !out || out.ok !== true) {
+    const code = String(out?.error ?? "");
+    throw new Error(
+      code === "proof_required"
+        ? "Bukti pembayaran belum ada. Pesanan belum bisa diverifikasi."
+        : code === "checklist_incomplete"
+          ? "Centang dulu pemeriksaan nominal, tanggal, dan tujuan pembayaran."
+          : code === "payable_mismatch" || code === "payout_amount_mismatch"
+            ? "Nominal di layar tidak sama dengan data terbaru. Muat ulang lalu periksa lagi sebelum memutuskan."
+            : code === "order_not_pending" || code === "order_status_changed"
+              ? "Status pesanan sudah berubah. Muat ulang daftar pesanan."
+              : code === "payout_not_pending" || code === "payout_status_changed"
+                ? "Status pencairan sudah berubah. Muat ulang daftar pencairan."
+                : code === "audit_unavailable"
+                  ? "Catatan audit belum bisa ditulis, jadi keputusan tidak dijalankan. Coba lagi sebentar lagi."
+                  : "Keputusan belum bisa disimpan. Coba lagi sebentar lagi.",
+    );
+  }
+  return out;
+}
+
+const newDecisionId = (): string =>
+  typeof crypto !== "undefined" && "randomUUID" in crypto
+    ? crypto.randomUUID()
+    : `decision-${Date.now()}-${Math.floor(Math.random() * 1e9)}`;
+
+async function decideOrder(args: {
+  orderId: string;
+  decision: "terverifikasi" | "ditolak";
+  checklist: { nominal: boolean; tanggal: boolean; tujuan: boolean };
+  expectedPayableAmount: number;
+}): Promise<{ ok: true }> {
+  await adminDecision({
+    adminAction: "ide_order_decision",
+    decision_id: newDecisionId(),
+    order_id: args.orderId,
+    decision: args.decision,
+    checklist: args.checklist,
+    expected_payable_amount: args.expectedPayableAmount,
+  });
+  return { ok: true as const };
+}
+
+async function decidePayout(args: {
+  payoutId: string;
+  checklist: { nominal: boolean; tujuan: boolean };
+  expectedAmountRupiah: number;
+}): Promise<{ ok: true }> {
+  await adminDecision({
+    adminAction: "payout_decision",
+    decision_id: newDecisionId(),
+    payout_id: args.payoutId,
+    decision: "paid",
+    checklist: args.checklist,
+    expected_amount_rupiah: args.expectedAmountRupiah,
+  });
+  return { ok: true as const };
+}
+
+/* Keamanan pesanan Ide Bisnis (migrasi C): RPC service-role lewat
+   proxy admin. p_admin diisi server? RPC menerima label admin;
+   proxy terautentikasi admin adalah gerbangnya, label tetap
+   dicatat apa adanya untuk audit. */
+async function orderLockProof(orderId: string): Promise<void> {
+  await rest("POST", "/rest/v1/rpc/ide_bisnis_order_lock_proof", {
+    p_order_id: orderId,
+    p_admin: "control",
+  });
+}
+async function orderSetTest(orderId: string, isTest: boolean): Promise<void> {
+  await rest("POST", "/rest/v1/rpc/ide_bisnis_order_set_test", {
+    p_order_id: orderId,
+    p_is_test: isTest,
+    p_admin: "control",
+  });
+}
+async function orderReviewFeeHold(
+  orderId: string,
+  decision: "disetujui" | "ditolak",
+): Promise<void> {
+  await rest("POST", "/rest/v1/rpc/ide_bisnis_order_review_fee_hold", {
+    p_order_id: orderId,
+    p_decision: decision,
+    p_admin: "control",
+  });
+}
+
 export const api = {
   controlBootstrap: (_args: Record<string, never>) => controlBootstrap(),
   testAiProvider,
@@ -2031,6 +2243,11 @@ export const api = {
   deleteOutreach: (args: { id: string }) => deleteOutreachWrite(rest, args.id),
   saveCrudRecord,
   setProductRequestStatus,
+  decideOrder,
+  decidePayout,
+  orderLockProof,
+  orderSetTest,
+  orderReviewFeeHold,
   saveSettingValue,
   uploadQrisImage,
   deleteCrudRecord,

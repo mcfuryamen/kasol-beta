@@ -21,7 +21,26 @@ import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 /** TTL sesi: 400 hari (batas Max-Age cookie browser) dan digeser
  *  maju tiap /api/token dipanggil, jadi sesi praktis tersimpan
  *  sampai pemilik klik Keluar/logout — keputusan pemilik. */
-export const SESSION_TTL_MS = 400 * 24 * 60 * 60 * 1000;
+/* TTL bawaan mengikuti keputusan pemilik (sesi sampai Keluar). Pemilik
+   boleh memendekkannya lewat env CONTROL_SESSION_TTL_DAYS (1..400 hari)
+   tanpa ubah kode; nilai tidak valid jatuh ke bawaan. */
+function sessionTtlMs() {
+  const days = Number(process.env.CONTROL_SESSION_TTL_DAYS);
+  if (Number.isFinite(days) && days >= 1 && days <= 400) {
+    return Math.floor(days) * 24 * 60 * 60 * 1000;
+  }
+  return 400 * 24 * 60 * 60 * 1000;
+}
+export const SESSION_TTL_MS = sessionTtlMs();
+
+/* Cabut semua sesi: naikkan env CONTROL_SESSION_EPOCH ke angka lebih
+   besar dari sebelumnya lalu redeploy manual. Token lama (epoch lebih
+   kecil, termasuk token warisan tanpa epoch = 0) langsung ditolak di
+   semua endpoint; login berikutnya menerbitkan token epoch baru. */
+export function sessionEpoch() {
+  const epoch = Number(process.env.CONTROL_SESSION_EPOCH);
+  return Number.isInteger(epoch) && epoch > 0 ? epoch : 0;
+}
 
 /**
  * Hitung signature HMAC-SHA256 dari payload JSON terurut menggunakan ADMIN_KEY.
@@ -43,8 +62,8 @@ export function signPayload(adminKey, payload) {
  * @param {number} exp - expired-at (epoch ms)
  * @returns {string} token string siap dikirim ke client
  */
-export function buildSessionToken(adminKey, tokenId, iat, exp) {
-  const payload = { id: tokenId, iat, exp };
+export function buildSessionToken(adminKey, tokenId, iat, exp, epoch = sessionEpoch()) {
+  const payload = epoch > 0 ? { id: tokenId, iat, exp, epoch } : { id: tokenId, iat, exp };
   const signature = signPayload(adminKey, payload);
   return Buffer.from(JSON.stringify({ ...payload, token: signature })).toString('base64url');
 }
@@ -90,7 +109,7 @@ export function validateSessionToken(adminKey, tokenB64url) {
     return { ok: false, code: 401, error: 'unauthorized' };
   }
 
-  const { id, iat, exp, token: suppliedSig } = decoded;
+  const { id, iat, exp, epoch, token: suppliedSig } = decoded;
 
   if (!id || typeof iat !== 'number' || typeof exp !== 'number' || !suppliedSig) {
     return { ok: false, code: 401, error: 'unauthorized' };
@@ -101,8 +120,14 @@ export function validateSessionToken(adminKey, tokenB64url) {
     return { ok: false, code: 401, error: 'token_expired' };
   }
 
+  const tokenEpoch = Number.isInteger(epoch) && epoch > 0 ? epoch : 0;
+  if (tokenEpoch < sessionEpoch()) {
+    return { ok: false, code: 401, error: 'token_revoked' };
+  }
+
   // Recompute signature (constant-time compare, tanpa reveal key/token asli)
-  const expectedSig = signPayload(adminKey, { id, iat, exp });
+  const expectedSig = signPayload(adminKey,
+    tokenEpoch > 0 ? { id, iat, exp, epoch: tokenEpoch } : { id, iat, exp });
   const a = Buffer.from(suppliedSig, 'base64url');
   const b = Buffer.from(expectedSig, 'base64url');
   const equal = a.length === b.length && timingSafeEqual(a, b);

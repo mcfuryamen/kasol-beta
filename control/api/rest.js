@@ -82,13 +82,17 @@ const ALLOWED_FUNCTIONS = new Set([
 // portal / referral_resolve_pending warisan skema lama). SECURITY DEFINER svc-only.
 const ALLOWED_RPCS = new Set([
   'license_claim_identity', 'license_activate_device',
-  'partner_approve', 'partner_issue_token', 'referral_resolve_pending'
+  'partner_approve', 'partner_issue_token', 'referral_resolve_pending',
+  // Keamanan pesanan Ide Bisnis: kunci bukti, flag TES, review fee ditahan.
+  'ide_bisnis_order_lock_proof', 'ide_bisnis_order_set_test',
+  'ide_bisnis_order_review_fee_hold'
 ]);
 
 import { checkAdminGate } from './_gate.js';
 import { buktiObjectPath, buktiPathForUnit, buktiPathForIdeOrder } from './_receipt-path.js';
 import { askAssistant } from './_ai-core.js';
 import { maskBankInfo, mergeBankInfo, mergeQrisInfo, validateQrisUpload } from './_payment-settings.js';
+import { handleAdminDecision, guardGenericOrderDecision } from './_admin-decision.js';
 
 /* ── Bukti pembayaran: jalur & kepemilikan unit ──────────────────────────────
  * Pemeriksa bentuk path dipakai bersama server dev agar perilakunya sama dengan
@@ -451,6 +455,20 @@ export default async function handler(req, res) {
     return res.status(400).json({ error: 'bad_json' });
   }
 
+  /* Keputusan berisiko uang (verifikasi/tolak pesanan, pencairan dibayar):
+     jalur khusus ber-checklist + audit, lihat _admin-decision.js. */
+  if (typeof body.adminAction === 'string' && body.adminAction) {
+    const baseUrl = process.env.SUPABASE_URL || '';
+    const svc = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_KEY || '';
+    if (!baseUrl || !svc) return res.status(500).json({ error: 'server_not_configured' });
+    try {
+      const out = await handleAdminDecision(body, { base: baseUrl.replace(/\/$/, ''), svc });
+      return res.status(out.status).json(out.json);
+    } catch (e) {
+      return res.status(502).json({ error: 'admin_decision_failed', detail: String((e && e.message) || e).slice(0, 200) });
+    }
+  }
+
   if (body.storageSign === true) {
     const bucket = String(body.bucket || '');
     const unitId = String(body.unitId || '').trim();
@@ -653,6 +671,15 @@ export default async function handler(req, res) {
   if (restTable === 'settings') {
     try { data = await prepareSettingsWrite({ method, path: targetPath, data, base: apiBase, svc }); }
     catch (e) { return res.status(e.status || 502).json({ error: e.message || 'secret_settings_merge_failed' }); }
+  }
+  /* CRUD generik tidak boleh mengubah status pesanan menjadi
+     terverifikasi/ditolak — wajib jalur keputusan ber-checklist. */
+  try {
+    const blocked = await guardGenericOrderDecision(
+      { method, path: targetPath, data }, { base: apiBase, svc });
+    if (blocked) return res.status(blocked.status).json(blocked.json);
+  } catch {
+    return res.status(502).json({ error: 'decision_guard_failed' });
   }
   const target = apiBase + targetPath;
 

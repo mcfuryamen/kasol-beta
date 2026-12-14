@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type ApiResponse } from "./api";
 import { BlueprintCms } from "./KopiCms";
 import {
+CustomCheckbox,
 CustomDatePicker,
 CustomFileInput,
 CustomNumberInput,
@@ -2061,10 +2062,12 @@ function LoginGate({
   onTheme: (theme: ThemeId) => void;
 }) {
   const [password, setPassword] = useState("");
+  const [totp, setTotp] = useState("");
   const mutation = useMutation({
-    mutationFn: () => api.controlLogin({ password }),
+    mutationFn: () => api.controlLogin({ password, totp: totp.trim() }),
     onSuccess: () => {
       setPassword("");
+      setTotp("");
       onDone();
     },
     onError: (e) =>
@@ -2107,6 +2110,18 @@ function LoginGate({
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             autoFocus
+          />
+        </label>
+        <label className="crud-field" style={{ marginBottom: 14 }}>
+          <span className="crud-label">Kode verifikasi (bila aktif)</span>
+          <CustomTextInput
+            className="form-input"
+            autoComplete="one-time-code"
+            inputMode="numeric"
+            aria-label="Kode verifikasi 6 digit"
+            placeholder="6 digit dari aplikasi authenticator"
+            value={totp}
+            onChange={(e) => setTotp(e.target.value.replace(/[^0-9]/g, "").slice(0, 6))}
           />
         </label>
         <button
@@ -3681,6 +3696,304 @@ function ClientProofField({ client }: { client: Row }) {
   );
 }
 
+/** Nominal persis yang harus dibayar pembeli: payable_amount dari server
+    (nominal paket + kode unik). Pesanan lama tanpa kode unik memakai
+    nominal paket apa adanya. */
+/* Label paket kanonis termasuk blueprint_template (template
+   tanpa aplikasi) — jangan salah label jadi paket aplikasi. */
+const PACKAGE_LABEL: Record<string, string> = {
+  blueprint: "Blueprint Saja",
+  blueprint_app: "Blueprint + Aplikasi",
+  blueprint_template: "Blueprint + Template SOP",
+  blueprint_app_template: "Blueprint + Aplikasi + Template SOP",
+};
+const packageLabel = (o: Row): string =>
+  PACKAGE_LABEL[s(o.package_key)] ?? displayName(o.package_key);
+const bundleLicenseLabel = (o: Row): string => {
+  const pkg = s(o.package_key);
+  if (pkg === "blueprint_template") {
+    return "Tidak ada — paket template tanpa aplikasi";
+  }
+  if (pkg !== "blueprint_app" && pkg !== "blueprint_app_template") {
+    return "Tidak ada — paket tanpa aplikasi";
+  }
+  const app = s(o.bundle_app) || "aplikasi bundle";
+  return s(o.status) === "terverifikasi"
+    ? `Lisensi ${app} diterbitkan server saat verifikasi (sekali bayar seumur hidup, menempel Akun Kasol)`
+    : `Lisensi ${app} diterbitkan sesudah verifikasi (sekali bayar seumur hidup)`;
+};
+
+const orderPayableAmount = (o: Row): number => {
+  const payable = n(o.payable_amount);
+  if (payable > 0) return payable;
+  const amount = n(o.amount);
+  const code = n(o.unique_code);
+  return code > 0 ? amount + code : amount;
+};
+
+/** Panel keputusan pesanan: checklist pemeriksaan bukti + tombol
+    Verifikasi/Tolak di footer. Verifikasi hanya aktif bila bukti ada
+    dan ketiga pemeriksaan dicentang; server menegakkan aturan yang
+    sama dan mencatat auditnya. */
+function OrderDecisionPanel({ order, onDone }: { order: Row; onDone: () => void }) {
+  const queryClient = useQueryClient();
+  const [check, setCheck] = useState({ nominal: false, tanggal: false, tujuan: false });
+  /* Mulai verifikasi = kunci bukti (keamanan pesanan): membuka
+     panel ini mengunci bukti supaya pembeli tidak menggantinya
+     di tengah pemeriksaan. Gagal kunci tidak memblokir layar,
+     tetapi dicatat sebagai peringatan; sesudah semua admin
+     lewat jalur ini proof_lock_required_for_verify dinyalakan. */
+  const [lockNote, setLockNote] = useState("");
+  const lockAttemptedRef = useRef("");
+  useEffect(() => {
+    const orderId = s(order.id);
+    if (
+      !orderId ||
+      lockAttemptedRef.current === orderId ||
+      !orderHasProof(order) ||
+      s(order.proof_locked_at) ||
+      !["menunggu_pembayaran", "menunggu_verifikasi"].includes(s(order.status))
+    ) {
+      return;
+    }
+    lockAttemptedRef.current = orderId;
+    api
+      .orderLockProof(orderId)
+      .then(() => {
+        setLockNote("Bukti terkunci untuk pemeriksaan — pembeli tidak bisa menggantinya.");
+        void queryClient.invalidateQueries({ queryKey: ["control-bootstrap"] });
+      })
+      .catch(() =>
+        setLockNote("Bukti belum berhasil dikunci. Periksa bukti yang tampil dengan hati-hati sebelum verifikasi."),
+      );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [order.id]);
+  const [confirmReject, setConfirmReject] = useState(false);
+  const payable = orderPayableAmount(order);
+  const hasProof = orderHasProof(order);
+  const allChecked = check.nominal && check.tanggal && check.tujuan;
+  const mutation = useMutation({
+    mutationFn: (decision: "terverifikasi" | "ditolak") =>
+      api.decideOrder({
+        orderId: s(order.id),
+        decision,
+        checklist: check,
+        expectedPayableAmount: payable,
+      }),
+    onSuccess: async (_res, decision) => {
+      await queryClient.invalidateQueries({ queryKey: ["control-bootstrap"] });
+      pushToast("success", decision === "terverifikasi"
+        ? `Pesanan terverifikasi — pembayaran ${rp(payable)} tercatat.`
+        : "Pesanan ditolak dan tercatat.");
+      onDone();
+    },
+    onError: (e) =>
+      pushToast("error", e instanceof Error ? e.message : "Keputusan belum bisa disimpan."),
+  });
+  if (!["menunggu_pembayaran", "menunggu_verifikasi"].includes(s(order.status))) return null;
+  return (
+    <div className="proof-section">
+      <h3>Periksa sebelum verifikasi</h3>
+      {!hasProof && (
+        <p className="proof-note" role="status">
+          Bukti pembayaran belum ada, jadi tombol Verifikasi belum aktif.
+          Minta pembeli mengunggah bukti dulu, atau tolak pesanan ini.
+        </p>
+      )}
+      {(lockNote || s(order.proof_locked_at)) && (
+        <p className="proof-note" role="status">
+          {lockNote ||
+            `Bukti terkunci sejak ${fmtDateTime(order.proof_locked_at)}${s(order.proof_locked_by) ? ` oleh ${s(order.proof_locked_by)}` : ""}.`}
+          {s(order.proof_sha256)
+            ? ` Sidik bukti ${s(order.proof_sha256).slice(0, 12)}…`
+            : ""}
+        </p>
+      )}
+      <CustomCheckbox
+        label={`Nominal bukti sama persis dengan total bayar ${rp(payable)}`}
+        checked={check.nominal}
+        disabled={!hasProof || mutation.isPending}
+        onChange={(v) => setCheck((c) => ({ ...c, nominal: v }))}
+      />
+      <CustomCheckbox
+        label="Tanggal pembayaran sesuai dan bukan bukti lama"
+        checked={check.tanggal}
+        disabled={!hasProof || mutation.isPending}
+        onChange={(v) => setCheck((c) => ({ ...c, tanggal: v }))}
+      />
+      <CustomCheckbox
+        label={`Tujuan pembayaran benar (${displayName(order.payment_method)})`}
+        checked={check.tujuan}
+        disabled={!hasProof || mutation.isPending}
+        onChange={(v) => setCheck((c) => ({ ...c, tujuan: v }))}
+      />
+      <SheetFooter>
+        <button
+          type="button"
+          className="mini-btn green"
+          disabled={!hasProof || !allChecked || mutation.isPending}
+          title={!hasProof
+            ? "Bukti pembayaran belum ada"
+            : !allChecked
+              ? "Centang ketiga pemeriksaan dulu"
+              : undefined}
+          onClick={() => mutation.mutate("terverifikasi")}
+        >
+          {mutation.isPending ? "Menyimpan…" : `Verifikasi ${rp(payable)}`}
+        </button>
+        <button
+          type="button"
+          className="mini-btn danger"
+          disabled={mutation.isPending}
+          onClick={() => {
+            if (!confirmReject) { setConfirmReject(true); return; }
+            mutation.mutate("ditolak");
+          }}
+        >
+          {confirmReject ? "Yakin tolak pesanan ini?" : "Tolak"}
+        </button>
+      </SheetFooter>
+    </div>
+  );
+}
+
+/** Panel pencairan: checklist nominal + tujuan sebelum Tandai dibayar.
+    Server mencatat audit dan menolak nominal yang tidak sama dengan data. */
+function PayoutDecisionPanel({ payout, onDone }: { payout: Row; onDone: () => void }) {
+  const queryClient = useQueryClient();
+  const [check, setCheck] = useState({ nominal: false, tujuan: false });
+  const amount = n(payout.amount_rupiah);
+  const mutation = useMutation({
+    mutationFn: () =>
+      api.decidePayout({
+        payoutId: s(payout.id),
+        checklist: check,
+        expectedAmountRupiah: amount,
+      }),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["control-bootstrap"] });
+      pushToast("success", `Pencairan ${rp(amount)} ditandai dibayar dan tercatat.`);
+      onDone();
+    },
+    onError: (e) =>
+      pushToast("error", e instanceof Error ? e.message : "Keputusan belum bisa disimpan."),
+  });
+  if (["paid", "ditolak", "rejected", "cancelled", "dibatalkan"].includes(s(payout.status))) return null;
+  return (
+    <div className="proof-section">
+      <h3>Periksa sebelum menandai dibayar</h3>
+      <CustomCheckbox
+        label={`Sudah ditransfer persis ${rp(amount)}`}
+        checked={check.nominal}
+        disabled={mutation.isPending}
+        onChange={(v) => setCheck((c) => ({ ...c, nominal: v }))}
+      />
+      <CustomCheckbox
+        label={`Tujuan benar (${s(payout.bank_name) || "bank tujuan tercatat"})`}
+        checked={check.tujuan}
+        disabled={mutation.isPending}
+        onChange={(v) => setCheck((c) => ({ ...c, tujuan: v }))}
+      />
+      <SheetFooter>
+        <button
+          type="button"
+          className="mini-btn green"
+          disabled={!(check.nominal && check.tujuan) || mutation.isPending}
+          title={!(check.nominal && check.tujuan) ? "Centang kedua pemeriksaan dulu" : undefined}
+          onClick={() => mutation.mutate()}
+        >
+          {mutation.isPending ? "Menyimpan…" : "Tandai dibayar"}
+        </button>
+      </SheetFooter>
+    </div>
+  );
+}
+
+/** Keamanan pesanan: flag TES (hanya sebelum terverifikasi) +
+    antrean review fee ditahan. Skor/alasan hanya bahasa admin,
+    tidak ditampilkan ke pembeli/pemilik kode. */
+function OrderSecurityPanel({ order }: { order: Row }) {
+  const queryClient = useQueryClient();
+  const refresh = () =>
+    queryClient.invalidateQueries({ queryKey: ["control-bootstrap"] });
+  const setTest = useMutation({
+    mutationFn: (isTest: boolean) => api.orderSetTest(s(order.id), isTest),
+    onSuccess: async (_res, isTest) => {
+      await refresh();
+      pushToast("success", isTest ? "Pesanan ditandai TES." : "Tanda TES pesanan dicabut.");
+    },
+    onError: (e) =>
+      pushToast("error", e instanceof Error ? e.message : "Tanda TES belum bisa diubah."),
+  });
+  const reviewFee = useMutation({
+    mutationFn: (decision: "disetujui" | "ditolak") =>
+      api.orderReviewFeeHold(s(order.id), decision),
+    onSuccess: async (_res, decision) => {
+      await refresh();
+      pushToast(
+        "success",
+        decision === "disetujui"
+          ? "Fee referral disetujui dan masuk perhitungan."
+          : "Fee referral ditolak dan tidak dibayarkan.",
+      );
+    },
+    onError: (e) =>
+      pushToast("error", e instanceof Error ? e.message : "Review fee belum bisa disimpan."),
+  });
+  const feeHeld =
+    order.fee_hold === true && s(order.fee_review_status) === "menunggu_review";
+  const reasons = Array.isArray(order.fee_hold_reasons)
+    ? order.fee_hold_reasons.map((r) => s(r)).filter(Boolean)
+    : s(order.fee_hold_reasons)
+      ? [s(order.fee_hold_reasons)]
+      : [];
+  return (
+    <div className="proof-section">
+      <h3>Keamanan pesanan</h3>
+      {s(order.status) !== "terverifikasi" ? (
+        <CustomCheckbox
+          label="Pesanan TES (tidak masuk fee/payout)"
+          checked={order.is_test === true}
+          disabled={setTest.isPending}
+          onChange={(v) => setTest.mutate(v)}
+        />
+      ) : order.is_test === true ? (
+        <p className="proof-note" role="status">Pesanan TES.</p>
+      ) : null}
+      {feeHeld && (
+        <>
+          <p className="proof-note" role="alert">
+            Fee referral pesanan ini ditahan untuk review
+            {order.fee_hold_score !== null && order.fee_hold_score !== undefined
+              ? ` (skor ${num(n(order.fee_hold_score))})`
+              : ""}
+            {reasons.length ? `: ${reasons.join(", ")}` : ""}. Selama
+            ditahan fee tidak masuk ringkasan tier/payout.
+          </p>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <button
+              type="button"
+              className="mini-btn green"
+              disabled={reviewFee.isPending}
+              onClick={() => reviewFee.mutate("disetujui")}
+            >
+              Setujui fee
+            </button>
+            <button
+              type="button"
+              className="mini-btn danger"
+              disabled={reviewFee.isPending}
+              onClick={() => reviewFee.mutate("ditolak")}
+            >
+              Tolak fee
+            </button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
 function openOrderDetail(ctx: Ctx, o: Row, opts?: { allowReject?: boolean }) {
   openDetail(ctx, {
     title: `Pesanan ${displayName(o.blueprint_slug)}`,
@@ -3691,15 +4004,25 @@ function openOrderDetail(ctx: Ctx, o: Row, opts?: { allowReject?: boolean }) {
     chips: (
       <>
         {statusChip(s(o.status))}
-        <span className="chip grey">Paket {displayName(o.package_key)}</span>
+        {o.is_test === true && <span className="chip amber">TES</span>}
+        {s(o.cancel_reason) === "kedaluwarsa_otomatis" && (
+          <span className="chip red">Kedaluwarsa otomatis</span>
+        )}
+        {o.fee_hold === true && s(o.fee_review_status) === "menunggu_review" && (
+          <span className="chip amber">Fee ditahan — review</span>
+        )}
+        <span className="chip grey">Paket {packageLabel(o)}</span>
         <span className="chip blue">{displayName(o.payment_method)}</span>
         {orderProofChip(o)}
       </>
     ),
     stats: [
-      ["Nominal", rp(o.amount), displayName(o.payment_method)],
+      ["Total bayar", rp(orderPayableAmount(o)),
+        n(o.unique_code) > 0
+          ? `Paket ${rp(o.amount)} + kode unik ${num(n(o.unique_code))}`
+          : displayName(o.payment_method)],
       ["Status", statusLabel(o.status), orderHasProof(o) ? "Bukti pembayaran masuk" : "Bukti pembayaran belum ada"],
-      ["Paket", displayName(o.package_key), displayName(o.blueprint_slug)],
+      ["Paket", packageLabel(o), displayName(o.blueprint_slug)],
       ["Tanggal pesanan", fmtDate(o.created_at), fmtDateTime(o.created_at)],
     ],
     editConfig: orderConfig(),
@@ -3718,21 +4041,43 @@ function openOrderDetail(ctx: Ctx, o: Row, opts?: { allowReject?: boolean }) {
           <div className="proof-section">
             <h3>Bukti pembayaran</h3>
             <OrderProofField order={o} />
+            <OrderDecisionPanel order={o} onDone={ctx.close} />
+            <OrderSecurityPanel order={o} />
           </div>
         ),
       },
       {
         title: "Pesanan & pembayaran",
         rows: [
-          ["Blueprint", <CrudInlineField key="blueprint_slug" config={orderConfig()} row={o} fieldKey="blueprint_slug" />],
-          ["Paket", <CrudInlineField key="package_key" config={orderConfig()} row={o} fieldKey="package_key" />],
-          ["Nominal (Rp)", <CrudInlineField key="amount" config={orderConfig()} row={o} fieldKey="amount" />],
-          ["Metode pembayaran", <CrudInlineField key="payment_method" config={orderConfig()} row={o} fieldKey="payment_method" />],
-          ["Status pesanan", <CrudInlineField key="status" config={orderConfig()} row={o} fieldKey="status" />],
+          ["Blueprint", displayName(o.blueprint_slug)],
+          ["Paket", packageLabel(o)],
+          ["Lisensi bundle", bundleLicenseLabel(o)],
+          ["Nominal paket", rp(o.amount)],
+          ["Kode unik", n(o.unique_code) > 0 ? num(n(o.unique_code)) : "Tidak ada (pesanan lama)"],
+          ["Total bayar persis", rp(orderPayableAmount(o))],
+          ["Metode pembayaran", displayName(o.payment_method)],
+          ["Status", statusChip(s(o.status))],
           ["Bukti pembayaran", orderHasProof(o)
             ? `Sudah masuk${s(o.proof_uploaded_at) ? ` · ${fmtDateTime(o.proof_uploaded_at)}` : ""}`
             : "Belum ada"],
           ["Tanggal pesanan", fmtDateTime(o.created_at)],
+          ...(s(o.expires_at)
+            ? [["Batas bayar", fmtDateTime(o.expires_at)] as DetailField]
+            : []),
+          ...(s(o.cancel_reason)
+            ? [[
+                "Alasan batal",
+                s(o.cancel_reason) === "kedaluwarsa_otomatis"
+                  ? "Kedaluwarsa otomatis (48 jam)"
+                  : s(o.cancel_reason),
+              ] as DetailField]
+            : []),
+          ...(s(o.proof_sha256)
+            ? [["Sidik bukti", `${s(o.proof_sha256).slice(0, 12)}…`] as DetailField]
+            : []),
+          ...(n(o.proof_replace_count) > 0
+            ? [["Ganti bukti", `${num(n(o.proof_replace_count))} kali`] as DetailField]
+            : []),
           ["Tanggal verifikasi", verifiedText(o.verified_at)],
           ...(s(o.verified_at)
             ? [["Bulan tier", new Date(s(o.verified_at)).toLocaleDateString("id-ID", {
@@ -3748,19 +4093,9 @@ function openOrderDetail(ctx: Ctx, o: Row, opts?: { allowReject?: boolean }) {
       },
     ],
     fields: [],
-    actions: (
-      <>
-        {s(o.status) !== "terverifikasi" && (
-          <QuickCrudButton entity="order" row={o}
-            data={{ status: "terverifikasi", verified_at: new Date().toISOString() }}
-            label="Verifikasi" tone="green" onDone={ctx.close} />
-        )}
-        {opts?.allowReject && s(o.status) !== "ditolak" && (
-          <QuickCrudButton entity="order" row={o} data={{ status: "ditolak" }}
-            label="Tolak" tone="danger" onDone={ctx.close} />
-        )}
-      </>
-    ),
+    actions: undefined,
+    editLabel: "Ubah pesanan",
+    onEdit: () => ctx.crud(orderConfig(), o),
     reopen: (fresh) => openOrderDetail(fresh, freshRow(fresh, "ide_bisnis_orders", o), opts),
   });
 }
@@ -3887,19 +4222,25 @@ function openPayoutDetail(ctx: Ctx, p: Row) {
     sub: `${s(p.bank_name) || "Bank belum tercatat"} · ${fmtDate(p.created_at)}`,
     icon: "wallet",
     tone: "amber",
+    cards: [{
+      title: "Pencairan",
+      wide: true,
+      rows: [
+        ["Nominal pencairan", rp(p.amount_rupiah)],
+        ["Bank tujuan", s(p.bank_name)],
+        ["Jenis pencairan", s(p.payout_type) === "beli_lisensi" ? "Beli lisensi" : titleCase(s(p.payout_type))],
+        ["Status", statusChip(s(p.status))],
+        ["Catatan admin", s(p.admin_note)],
+        ["Tanggal permintaan", fmtDateTime(p.created_at)],
+        ["Tanggal verifikasi", verifiedText(p.processed_at)],
+        ["Tanggal dibayar", s(p.paid_at) ? fmtDateTime(p.paid_at) : "Belum dibayar"],
+      ],
+      body: <PayoutDecisionPanel payout={p} onDone={ctx.close} />,
+    }],
     fields: [],
-    editConfig: payoutConfig(),
-    editRow: p,
-    extraRows: [
-      ["Tanggal permintaan", fmtDateTime(p.created_at)],
-      ["Tanggal verifikasi", verifiedText(p.processed_at)],
-      ["Tanggal dibayar", s(p.paid_at) ? fmtDateTime(p.paid_at) : "Belum dibayar"],
-    ],
-    actions: s(p.status) !== "paid" ? (
-      <QuickCrudButton entity="payout" row={p}
-        data={{ status: "paid", paid_at: new Date().toISOString() }}
-        label="Tandai dibayar" tone="green" onDone={ctx.close} />
-    ) : undefined,
+    actions: undefined,
+    editLabel: "Ubah pencairan",
+    onEdit: () => ctx.crud(payoutConfig(), p),
     reopen: (fresh) => openPayoutDetail(fresh, freshRow(fresh, "payout_requests", p)),
   });
 }
@@ -4256,7 +4597,7 @@ function Analitik({ ctx }: { ctx: Ctx }) {
 
   const perhatian: { icon: string; tone: string; title: string; sub: string; chip: string; chipTone: string; view: View }[] = [];
   if (needVerify.length)
-    perhatian.push({ icon: "check", tone: "red", title: `${needVerify.length} pembayaran perlu verifikasi`, sub: needVerify.map((o) => `${s(o.buyer_name) || "Pembeli"} · ${rp(o.amount)}`).join(" · "), chip: "Prioritas", chipTone: "red", view: "klien" });
+    perhatian.push({ icon: "check", tone: "red", title: `${needVerify.length} pembayaran perlu verifikasi`, sub: needVerify.map((o) => `${s(o.buyer_name) || "Pembeli"} · ${rp(orderPayableAmount(o))}`).join(" · "), chip: "Prioritas", chipTone: "red", view: "klien" });
   if (pendingOrders.length > needVerify.length)
     perhatian.push({ icon: "check", tone: "amber", title: `${pendingOrders.length - needVerify.length} pesanan menunggu pembayaran`, sub: `Nilai antrean ${rp(sum(pendingOrders, "amount"))}.`, chip: "Pantau", chipTone: "amber", view: "klien" });
   const newRequests = rows(d, "product_requests").filter((r) => s(r.status) === "baru");
@@ -6566,13 +6907,17 @@ type BlueprintItem = {
   syncIssues: BlueprintSyncIssue[];
 };
 
-const PACKAGE_ORDER = ["blueprint", "blueprint_app", "blueprint_app_template"];
-/* Paket baku bila harga blueprint kosong (draft / baru tayang di luar
-   katalog): harga kosong berarti gratis, editor tetap menyediakan
-   tiga paket ini untuk diisi bila ingin berbayar. */
+const PACKAGE_ORDER = ["blueprint", "blueprint_app", "blueprint_template", "blueprint_app_template"];
+/* Paket baku bila harga blueprint belum diatur (draft / baru tayang di
+   luar katalog): harga kosong berarti belum diatur, BUKAN gratis —
+   gratis hanya lewat penanda free=true eksplisit di editor harga. */
 const DEFAULT_BLUEPRINT_PACKAGES: Record<string, Row> = {
   blueprint: { label: "Blueprint Saja", price: null, priceBefore: null },
   blueprint_app: { label: "Blueprint + Aplikasi", price: null, priceBefore: null },
+  blueprint_template: {
+    label: "Blueprint + Template Siap Pakai",
+    price: null, priceBefore: null,
+  },
   blueprint_app_template: {
     label: "Blueprint + Aplikasi + Template Siap Pakai",
     price: null, priceBefore: null,
@@ -6598,7 +6943,10 @@ const effectiveBlueprintPackages = (item: BlueprintItem): Record<string, Row> =>
 const blueprintPriceSummary = (item: BlueprintItem): string => {
   const entries = packageEntries(effectiveBlueprintPackages(item));
   if (entries.length === 0) return "Belum ada paket";
-  const prices = entries.map(([, pkg]) => blueprintPackageIsFree(pkg) ? 0 : blueprintPackagePrice(pkg)!);
+  const prices = entries
+    .map(([, pkg]) => blueprintPackageIsFree(pkg) ? 0 : blueprintPackagePrice(pkg))
+    .filter((v): v is number => v !== null);
+  if (prices.length === 0) return "Harga belum diisi";
   const lo = Math.min(...prices);
   const hi = Math.max(...prices);
   const label = (v: number) => v === 0 ? "Gratis" : rp(v);
@@ -6736,9 +7084,9 @@ function buildBlueprintItems(d: Bootstrap): BlueprintItem[] {
           const metaPkg = (pricingPackages[pkgKey] ?? {}) as Row;
           const catalogPrice = (catalogPkg as Row)?.price;
           /* Paket katalog yang sudah ada dengan harga kosong adalah
-             pilihan gratis yang disengaja; jangan hidupkan lagi harga
-             lama dari meta.pricing. Meta hanya mengisi paket yang
-             belum ada di katalog. */
+             keadaan yang disengaja (gratis eksplisit atau belum
+             diatur); jangan hidupkan lagi harga lama dari
+             meta.pricing. Meta hanya mengisi paket yang belum ada. */
           merged[pkgKey] = {
             ...metaPkg,
             ...(catalogPkg as Row),
@@ -6986,8 +7334,9 @@ function InlineEditText({
     harga coret (bila ada, atau label samar untuk menambahnya) dan
     harga jual sama-sama diklik lalu diedit langsung di baris itu,
     tanpa sub-modal form dan tanpa tombol Ubah harga di footer.
-    Enter / klik luar menyimpan per nilai; kosongkan harga untuk
-    gratis. Ikon hapus di ujung baris menghapus paketnya sekalian
+    Enter / klik luar menyimpan per nilai. Gratis hanya lewat centang
+    Gratis eksplisit (paket Blueprint Saja); harga kosong tanpa centang
+    berarti belum diatur. Ikon hapus di ujung baris menghapus paketnya
     (bukan cuma harganya), dengan konfirmasi sebaris. Simpan tetap
     lewat api.saveBlueprintPrices dengan daftar paket akhir supaya
     paket lain tidak hilang, termasuk blueprint draft yang belum
@@ -7027,6 +7376,7 @@ async function persistBlueprintPackages(
       label: s(entry.label) || key,
       price: storedBlueprintPrice(entry.price),
       priceBefore: storedBlueprintPrice(entry.priceBefore),
+      free: entry.free === true && storedBlueprintPrice(entry.price) === null,
     }])),
     deletedPackages,
   });
@@ -7067,7 +7417,9 @@ function BlueprintPackagePriceInline({
       const fieldLabel = field === "price" ? "Harga" : "Harga coret";
       pushToast("success", nextValue === null || nextValue === 0
         ? field === "price"
-          ? `${label} ${item.name} sekarang gratis${packageKey === "blueprint" ? " — materi bisa dibuka" : ""}.`
+          ? blueprintPackageIsFree({ ...pkg, price: null })
+            ? `${label} ${item.name} gratis — materi bisa dibuka.`
+            : `Harga ${label} ${item.name} dikosongkan. Belum gratis sampai Gratis dicentang.`
           : `${fieldLabel} ${label} ${item.name} dikosongkan.`
         : `${fieldLabel} ${label} ${item.name} tersimpan: ${rp(nextValue)}.`);
     } finally {
@@ -7117,8 +7469,10 @@ function BlueprintPackagePriceInline({
       <InlineEditText
         value={price === null || price === 0 ? "" : s(price)}
         display={price === null || price === 0 ? undefined : rp(price)}
-        emptyLabel={packageKey === "blueprint" ? "Gratis · materi bisa dibuka" : "Gratis"}
-        placeholder="Kosong = gratis"
+        emptyLabel={blueprintPackageIsFree(pkg)
+          ? "Gratis · materi bisa dibuka"
+          : "Harga belum diisi"}
+        placeholder="cth. 79.000"
         ariaLabel={`harga ${label} ${item.name}`}
         maxLength={20}
         inputMode="numeric"
@@ -7126,6 +7480,29 @@ function BlueprintPackagePriceInline({
         disabled={Boolean(savingField && savingField !== `${packageKey}:price`)}
         onSave={(next) => saveField("price", next)}
       />
+      {packageKey === "blueprint" && (
+        <CustomCheckbox
+          label="Gratis"
+          checked={blueprintPackageIsFree(pkg)}
+          disabled={Boolean(savingField)}
+          onChange={(checked) => {
+            onSavingFieldChange(`${packageKey}:free`);
+            void persistBlueprintPackages(
+              queryClient,
+              item,
+              entries.map(([key, entry]) => [key, key === packageKey
+                ? { ...entry, free: checked, price: checked ? null : entry.price }
+                : entry] as [string, Row]),
+              item.deletedPackages,
+            ).then(() => pushToast("success", checked
+              ? `${label} ${item.name} sekarang gratis — materi bisa dibuka.`
+              : `${label} ${item.name} tidak lagi gratis. Isi harganya sebelum dijual.`))
+              .catch((e) => pushToast("error", e instanceof Error
+                ? e.message : "Penanda gratis belum bisa disimpan. Coba lagi."))
+              .finally(() => onSavingFieldChange(null));
+          }}
+        />
+      )}
       {confirmingDelete ? (
         <span className="blueprint-package-delete-confirm" role="group"
           aria-label={`Konfirmasi hapus paket ${label} ${item.name}`}>
@@ -7165,7 +7542,7 @@ function BlueprintPackagePriceInline({
 
 /** Paket yang belum ditawarkan (terhapus atau memang belum ada)
     bisa ditambah kembali dari baris senyap di bawah daftar harga;
-    harga awalnya kosong = gratis, lalu diedit langsung di barisnya. */
+    harga awalnya belum diisi, lalu diedit langsung di barisnya. */
 function BlueprintAddPackageInline({
   item,
   entries,
@@ -8001,7 +8378,7 @@ function IdeBisnisSection({
             onClick={() => openOrderDetail(ctx, o)}>
             <span className="qico green"><Icon name="wallet" /></span>
             <span className="row-main">
-              <b>{s(o.buyer_name) || "Pembeli"} · {rp(o.amount)}</b>
+              <b>{s(o.buyer_name) || "Pembeli"} · {rp(orderPayableAmount(o))}</b>
               <span>{displayName(o.blueprint_slug)} · Paket {displayName(o.package_key)} · {fmtDateTime(o.created_at)}{verifiedSuffix(o.verified_at)}{orderHasProof(o) ? " · bukti pembayaran masuk" : " · bukti pembayaran belum ada"}</span>
             </span>
             {statusChip(s(o.status))}
@@ -8580,7 +8957,7 @@ function Klien({ ctx }: { ctx: Ctx }) {
                 <span className="km-card-meta">{displayName(o.blueprint_slug)} · Paket {displayName(o.package_key)}</span>
                 <span className="km-card-meta">{displayName(o.payment_method)} · {fmtDateTime(o.created_at)}{verifiedSuffix(o.verified_at)}</span>
                 <span className="km-card-foot">
-                  <b>{rp(o.amount)}</b>
+                  <b>{rp(orderPayableAmount(o))}</b>
                   {statusChip(s(o.status))}
                   <span className={`chip ${orderHasProof(o) ? "green" : "grey"}`}>
                     {orderHasProof(o) ? "Bukti masuk" : "Belum ada bukti"}
@@ -9451,7 +9828,7 @@ function ContactDetail({ ctx, c, gone = false }: { ctx: Ctx; c: Row; gone?: bool
           onClick={() => openOrderDetail(ctx, o)}>
           <span className="qico amber"><Icon name="wallet" /></span>
           <span className="row-main">
-            <b>{displayName(o.blueprint_slug)} · {rp(o.amount)}</b>
+            <b>{displayName(o.blueprint_slug)} · {rp(orderPayableAmount(o))}</b>
             <span>Paket {displayName(o.package_key)} · {fmtDateTime(o.created_at)}{verifiedSuffix(o.verified_at)}{orderHasProof(o) ? " · bukti pembayaran masuk" : " · bukti pembayaran belum ada"}</span>
           </span>
           {statusChip(s(o.status))}
@@ -9899,7 +10276,7 @@ function Laporan({ ctx }: { ctx: Ctx }) {
           <Paged items={orders} label="pesanan">
             {(pageItems) => (
           <div className="table-wrap"><table className="data">
-            <thead><tr><th>Pembeli</th><th>Blueprint</th><th>Paket</th><th style={{ textAlign: "right" }}>Nominal</th><th>Tanggal pesanan</th><th>Tanggal verifikasi</th><th>Bukti pembayaran</th><th>Status</th><th aria-label="Detail" /></tr></thead>
+            <thead><tr><th>Pembeli</th><th>Blueprint</th><th>Paket</th><th style={{ textAlign: "right" }}>Total bayar</th><th>Tanggal pesanan</th><th>Tanggal verifikasi</th><th>Bukti pembayaran</th><th>Status</th><th aria-label="Detail" /></tr></thead>
             <tbody>{pageItems.map((o) => (
               <tr key={s(o.id)} className="clickable-row" tabIndex={0}
                 aria-label={`Lihat detail pesanan ${s(o.buyer_name) || "pembeli"}`}
@@ -9912,7 +10289,7 @@ function Laporan({ ctx }: { ctx: Ctx }) {
                 }}>
                 <td><b>{s(o.buyer_name) || "—"}</b><br /><span style={{ color: "var(--muted)" }}>{s(o.buyer_wa)}</span></td>
                 <td>{displayName(o.blueprint_slug)}</td><td>{displayName(o.package_key)}</td>
-                <td style={{ textAlign: "right", fontWeight: 800 }}>{rp(o.amount)}</td>
+                <td style={{ textAlign: "right", fontWeight: 800 }}>{rp(orderPayableAmount(o))}</td>
                 <td>{fmtDate(o.created_at)}</td><td>{verifiedText(o.verified_at)}</td><td>{orderProofChip(o)}</td><td>{statusChip(s(o.status))}</td>
                 <td><span className="chev"><Icon name="chev" size={18} /></span></td>
               </tr>))}
@@ -12309,7 +12686,7 @@ function SearchResults({ ctx, query }: { ctx: Ctx; query: string }) {
           aria-label={`Lihat detail pesanan ${s(o.buyer_name)}`}
           onClick={() => openOrderDetail(ctx, o)}>
           <span className="qico green"><Icon name="wallet" /></span>
-          <span className="row-main"><b>{s(o.buyer_name)} · {rp(o.amount)}</b><span>Pesanan {displayName(o.blueprint_slug)}{orderHasProof(o) ? " · bukti pembayaran masuk" : " · bukti pembayaran belum ada"}</span></span>
+          <span className="row-main"><b>{s(o.buyer_name)} · {rp(orderPayableAmount(o))}</b><span>Pesanan {displayName(o.blueprint_slug)}{orderHasProof(o) ? " · bukti pembayaran masuk" : " · bukti pembayaran belum ada"}</span></span>
           {statusChip(s(o.status))}
         </button>
       ))}

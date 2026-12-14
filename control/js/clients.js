@@ -1615,7 +1615,7 @@ window.prepareAccountLogin = async function (key) {
       showToast('🔐 Login siap — serahkan PIN ke pelanggan.', 4000, 'success');
       return;
     }
-    if (body.code === 'already_registered') {
+    if ((body.code === 'registration_conflict' || body.code === 'already_registered')) {
       // Auth user sudah ada (mis. pelanggan sudah daftar sendiri) → sinkronkan.
       preparedLogin = null;
       await loadClients();

@@ -118,11 +118,11 @@ export function withBlueprintStartTime<T extends BlueprintRow>(
   return next as T;
 }
 
-/** Harga paket blueprint: kosong/null/0 berarti GRATIS, bukan
-    "belum diatur". Paket Blueprint Saja yang gratis membuka akses
-    materi; paket aplikasi/template boleh tetap berbayar sebagai
-    peningkatan. Nilai negatif/teks bukan angka dianggap kosong
-    supaya label akses tidak mengarang harga. */
+/** Harga paket blueprint. Gratis HANYA bila data eksplisit free=true
+    dan harga kosong — harga kosong tanpa penanda berarti "belum
+    diatur", bukan gratis (keputusan tiga status katalog: harga bukan
+    penentu dijual/gratis). Nilai negatif/teks bukan angka dianggap
+    kosong supaya label akses tidak mengarang harga. */
 export function blueprintPackagePrice(pkg: unknown): number | null {
   const raw = row(pkg).price;
   if (raw === null || raw === undefined || text(raw) === "") return null;
@@ -130,15 +130,14 @@ export function blueprintPackagePrice(pkg: unknown): number | null {
   return Number.isFinite(value) && value > 0 ? value : null;
 }
 export function blueprintPackageIsFree(pkg: unknown): boolean {
-  return blueprintPackagePrice(pkg) === null;
+  return row(pkg).free === true && blueprintPackagePrice(pkg) === null;
 }
 export type BlueprintMaterialAccess = "gratis" | "berbayar";
 export function blueprintMaterialAccess(packages: unknown): BlueprintMaterialAccess {
   const pkgs = row(packages);
   /* Paket dasar yang DIHAPUS tidak sama dengan paket dasar gratis:
-     materi hanya gratis bila paket Blueprint Saja memang ada dan
-     harganya kosong. Paket aplikasi/template yang tersisa tetap
-     berbayar, tidak ikut jadi gratis. */
+     materi hanya gratis bila paket Blueprint Saja memang ada,
+     berpenanda free=true, dan harganya kosong. */
   return Object.prototype.hasOwnProperty.call(pkgs, "blueprint")
     && blueprintPackageIsFree(pkgs.blueprint)
     ? "gratis"
@@ -463,6 +462,7 @@ export function syncCatalogEntries(args: {
         slug: args.slug,
         status: args.tayang ? "tampil" : "draft",
         visible: args.tayang,
+        active: args.tayang,
         updatedAt: args.now,
       }],
       changed: true,
@@ -494,13 +494,15 @@ export function syncCatalogEntries(args: {
         slug: args.slug,
         status: args.tayang ? "tampil" : "draft",
         visible: args.tayang,
+        active: args.tayang,
         updatedAt: args.now,
       };
       if (JSON.stringify(next) !== JSON.stringify(entry)) changed = true;
       return next;
     }
     if (!matches.some((m) => m.index === index)) return entry;
-    if (entry.status === "draft" && entry.visible === false && entry.duplicateOf === args.slug) {
+    if (entry.status === "draft" && entry.visible === false
+      && entry.active === false && entry.duplicateOf === args.slug) {
       return entry;
     }
     changed = true;
@@ -508,6 +510,7 @@ export function syncCatalogEntries(args: {
       ...entry,
       status: "draft",
       visible: false,
+      active: false,
       duplicateOf: args.slug,
       updatedAt: args.now,
     };

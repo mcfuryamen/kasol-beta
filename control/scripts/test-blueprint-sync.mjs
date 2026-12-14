@@ -98,6 +98,11 @@ assert.equal(deduped.catalog.length, 3);
 assert.equal(deduped.catalog.filter((e) => e.slug === "es-teh-jumbo" && e.visible).length, 1);
 assert.equal(deduped.catalog[1].duplicateOf, "es-teh-jumbo");
 assert.equal(deduped.catalog[1].visible, false);
+assert.equal(deduped.catalog[1].active, false);
+assert.equal(deduped.catalog[1].status, "draft");
+const primary = deduped.catalog.find((e) => e.slug === "es-teh-jumbo" && e.visible);
+assert.equal(primary.status, "tampil");
+assert.equal(primary.active, true);
 assert.equal(deduped.catalog[2].visible, true);
 
 // Published tanpa katalog: entri dibuat tampil.
@@ -177,23 +182,29 @@ assert.equal(blueprintChapterCount({}, { chapterCount: 0 }, { content: full }), 
 assert.equal(blueprintChapterCount({ chapterCount: "10" }), 10);
 assert.equal(blueprintChapterCount({}, { chapterCount: 0 }, null), 0);
 
-// Harga kosong/null/0 = gratis; paket dasar gratis membuka materi,
-// paket peningkatan boleh tetap berbayar.
+// Gratis hanya dari penanda free=true eksplisit + harga kosong; harga
+// kosong tanpa penanda = belum diatur, bukan gratis.
 assert.equal(blueprintPackagePrice({ price: null }), null);
 assert.equal(blueprintPackagePrice({ price: "" }), null);
 assert.equal(blueprintPackagePrice({ price: 0 }), null);
 assert.equal(blueprintPackagePrice({ price: 79000 }), 79000);
-assert.equal(blueprintPackageIsFree({}), true);
+assert.equal(blueprintPackageIsFree({}), false);
+assert.equal(blueprintPackageIsFree({ price: null }), false);
+assert.equal(blueprintPackageIsFree({ price: null, free: true }), true);
+assert.equal(blueprintPackageIsFree({ price: 79000, free: true }), false);
 assert.equal(blueprintMaterialAccess({}), "berbayar");
 assert.equal(blueprintMaterialAccess({
   blueprint: { price: null }, blueprint_app: { price: 199000 },
+}), "berbayar");
+assert.equal(blueprintMaterialAccess({
+  blueprint: { price: null, free: true }, blueprint_app: { price: 199000 },
 }), "gratis");
 assert.equal(blueprintMaterialAccess({ blueprint: { price: 79000 } }), "berbayar");
 /* Paket dasar yang dihapus tidak membuat paket aplikasi ikut gratis. */
 assert.equal(blueprintMaterialAccess({ blueprint_app: { price: 199000 } }), "berbayar");
 assert.equal(blueprintMaterialAccessLabel({}), "Belum ada paket harga");
 assert.equal(
-  blueprintMaterialAccessLabel({ blueprint: { price: null } }),
+  blueprintMaterialAccessLabel({ blueprint: { price: null, free: true } }),
   "Gratis · materi bisa dibuka",
 );
 
