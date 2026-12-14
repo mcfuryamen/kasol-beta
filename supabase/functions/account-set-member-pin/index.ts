@@ -35,6 +35,37 @@
 //   ACCOUNT_CORS_ORIGIN (opsional — MENAMBAH origin baseline)
 // ============================================================================
 
+/* PIN lemah ditolak (salinan isWeakPin ai-gateway/logic.ts, pola
+   salin yang sama seperti account-register/account-login). */
+const COMMON_WEAK_PINS = new Set([
+  "123456", "654321", "123123", "112233", "121212", "123321", "111222",
+  "000000", "123654", "112211", "123443", "111111", "222222", "333333",
+  "444444", "555555", "666666", "777777", "888888", "999999", "102030",
+  "11223344", "12345678", "87654321", "11111111", "00000000",
+]);
+function isWeakPin(pin: string, wa = ""): boolean {
+  if (!/^[0-9]{6,12}$/.test(pin)) return true;
+  if (COMMON_WEAK_PINS.has(pin)) return true;
+  const digits = pin.split("").map(Number);
+  if (digits.every((d) => d === digits[0])) return true;
+  for (const period of [1, 2, 3]) {
+    if (pin.length % period === 0 && pin.length > period) {
+      const unit = pin.slice(0, period);
+      if (unit.repeat(pin.length / period) === pin) return true;
+    }
+  }
+  let runUp = 1;
+  let runDown = 1;
+  for (let i = 1; i < digits.length; i += 1) {
+    runUp = digits[i] === digits[i - 1] + 1 ? runUp + 1 : 1;
+    runDown = digits[i] === digits[i - 1] - 1 ? runDown + 1 : 1;
+    if (runUp >= 5 || runDown >= 5) return true;
+  }
+  const waDigits = wa.replace(/[^0-9]/g, "");
+  if (waDigits && (waDigits.endsWith(pin) || waDigits.startsWith(pin))) return true;
+  return false;
+}
+
 const SB_URL = Deno.env.get('SUPABASE_URL') || '';
 const SB_ANON = Deno.env.get('SUPABASE_ANON_KEY') || '';
 const SB_SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
@@ -250,6 +281,9 @@ Deno.serve(async (req) => {
   if (!/^[0-9]{6,}$/.test(pin)) {
     return json({ ok: false, code: 'invalid_pin', reason: `PIN minimal ${MIN_PIN} digit angka` }, 400, origin);
   }
+  if (isWeakPin(pin)) {
+    return json({ ok: false, code: 'weak_pin', reason: 'PIN itu terlalu mudah ditebak. Pilih digit lain yang tidak berurutan atau berulang ya.' }, 400, origin);
+  }
 
   try {
     // 1) Verifikasi PEMILIK lewat sesi yang diteruskan (owner-only, scope outlet).
@@ -278,6 +312,9 @@ Deno.serve(async (req) => {
 
     const wa = String(t.wa || '');
     const gid = String(t.gid || '');
+    if (isWeakPin(pin, wa)) {
+      return json({ ok: false, code: 'weak_pin', reason: 'PIN itu terlalu mudah ditebak. Pilih digit lain yang tidak berurutan atau berulang dan bukan potongan nomor WA pegawai ya.' }, 400, origin);
+    }
     if (!wa || !gid) {
       return json({ ok: false, code: 'server_error', reason: 'Data pegawai tidak lengkap.' }, 500, origin);
     }

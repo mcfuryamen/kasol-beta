@@ -10,15 +10,32 @@
 //     { action: 'validate_referral', blueprint_key, package_key,
 //       referral_code, promo_code? }
 //     { action: 'create', blueprint_key, package_key, payment_method,
-//       referral_code?, note?, promo_code? }
+//       referral_code?, note?, promo_code?, idempotency_key?,
+//       device_signal? }
 //     { action: 'list' }
 //     { action: 'upload_proof', order_id, proof_base64 }
 //     { action: 'proof_url', order_id }
 //   200/201 { ok: true, order } | { ok: true, orders } |
 //           { ok: true, proof_url, expires_in }
 //   400 invalid_body/invalid_request | 401 no_session/not_signed_in
-//   403 origin_not_allowed | 404 not_found | 409 not_available/not_uploadable; promo_invalid 400
-//   413 proof_too_large | 415 invalid_proof | 500 server_error
+//   403 origin_not_allowed | 404 not_found
+//   409 not_available/not_uploadable/proof_locked/proof_duplicate/
+//       proof_replace_limit/too_many_active_orders/idempotency_conflict/
+//       order_expired/promo_quota_exhausted; promo_invalid 400
+//   413 proof_too_large | 415 invalid_proof | 429 rate_limited
+//   500 server_error
+//
+// Keamanan pesanan (migrasi ide-bisnis-keamanan-pesanan-referral):
+// - create lewat RPC v3: idempotensi, dedup pesanan aktif identik,
+//   batas pesanan aktif, rate limit per akun, kedaluwarsa 48 jam
+//   (kode unik bebas + kuota promo kembali), skor alt -> fee ditahan.
+// - Rate limit per IP + per akun di sini (bucket hash di DB).
+// - Bukti: EXIF/GPS/XMP dibuang di server, sha256 dedup lintas
+//   pesanan, penggantian dibatasi, terkunci sesudah admin mulai
+//   verifikasi/terverifikasi, berkas lama dihapus.
+// - device_signal = ID perangkat first-party dari client (patch
+//   instruction); hanya hash HMAC ber-salt yang disimpan/dikirim DB.
+//   IP juga hanya hash. Tanpa OTP, mitigasi alt tidak tuntas.
 //
 // Keamanan:
 // - gid TIDAK pernah dipercaya dari body. JWT diverifikasi ke Supabase Auth,
@@ -37,8 +54,16 @@
 //
 // ENV otomatis runtime Supabase: SUPABASE_URL, SUPABASE_ANON_KEY,
 // SUPABASE_SERVICE_ROLE_KEY. Opsional IDE_BISNIS_CORS_ORIGIN (pisah koma)
-// MENAMBAH origin baseline.
+// MENAMBAH origin baseline. IDE_BISNIS_SIGNAL_SALT: salt HMAC sinyal
+// perangkat/IP (wajib di produksi; fallback service key hanya darurat,
+// rotasi salt memutus pencocokan sinyal lama).
 // ============================================================================
+
+import {
+  IDEMPOTENCY_KEY_RE,
+  proofKind,
+  stripProofMetadata,
+} from './security.ts';
 
 const SB_URL = (Deno.env.get('SUPABASE_URL') || '').replace(/\/$/, '');
 const SB_ANON = Deno.env.get('SUPABASE_ANON_KEY') || '';
@@ -61,7 +86,10 @@ const ALLOWED_ORIGINS = Array.from(new Set([
    harga paket terisi. Blueprint baru tayang tidak perlu allowlist
    kode baru. */
 const BLUEPRINT_KEY_RE = /^IB-[A-Z0-9][A-Z0-9-]{0,79}$/;
-const PACKAGE_KEYS = new Set(['blueprint', 'blueprint_app', 'blueprint_app_template']);
+/* Kontrak package key kanonis: blueprint_template = template
+   tanpa aplikasi (Donat/Nasi Box/Les), tidak ditolak, bundle null. */
+const PACKAGE_KEYS = new Set(['blueprint', 'blueprint_app', 'blueprint_template', 'blueprint_app_template']);
+const APP_PACKAGES = new Set(['blueprint_app', 'blueprint_app_template']);
 const BUNDLE_APPS = new Set(['kaki5', 'laundry', 'retail', 'rosok']);
 const PAYMENT_METHODS = new Set(['qris', 'transfer_bank']);
 const MAX_PROOF_BYTES = 5 * 1024 * 1024;
@@ -83,14 +111,24 @@ function corsHeaders(origin: string | null): HeadersInit {
   return h;
 }
 
-const json = (body: unknown, status = 200, origin: string | null = null) =>
+const json = (
+  body: unknown,
+  status = 200,
+  origin: string | null = null,
+  extraHeaders: Record<string, string> = {},
+) =>
   new Response(JSON.stringify(body), {
     status,
-    headers: { 'Content-Type': 'application/json', ...corsHeaders(origin) },
+    headers: {
+      'Content-Type': 'application/json',
+      ...corsHeaders(origin),
+      ...extraHeaders,
+    },
   });
 
 const fail = (code: string, status: number, origin: string | null) =>
-  json({ ok: false, code }, status, origin);
+  json({ ok: false, code }, status, origin,
+    status === 429 ? { 'Retry-After': '600' } : {});
 
 async function fetchJson(
   path: string,
@@ -144,12 +182,31 @@ const ORDER_COLUMNS =
   'id,created_at,updated_at,blueprint_key,blueprint_slug,package_key,' +
   'bundle_app,amount,amount_before_discount,unique_code,payable_amount,' +
   'unique_code_credited_at,promo_code,promo_discount,referral_discount,' +
-  'payment_method,referral_code,note,status,' +
+  'payment_method,referral_code,note,status,expires_at,cancelled_at,' +
+  'cancel_reason,proof_replace_count,' +
   'proof_path,proof_uploaded_at,verified_at';
 
+// Whitelist, bukan blacklist: RPC create mengembalikan baris penuh
+// (hash IP/perangkat, alasan fee ditahan, sidik idempotensi) dan
+// semuanya tidak boleh sampai ke browser pembeli.
+const PUBLIC_ORDER_FIELDS = [
+  'id', 'created_at', 'updated_at', 'blueprint_key', 'blueprint_slug',
+  'package_key', 'bundle_app', 'amount', 'amount_before_discount',
+  'unique_code', 'payable_amount', 'unique_code_credited_at',
+  'promo_code', 'promo_discount', 'referral_discount', 'payment_method',
+  'referral_code', 'note', 'status', 'expires_at', 'cancelled_at',
+  'cancel_reason', 'proof_replace_count', 'proof_uploaded_at',
+  'verified_at',
+];
+
 function publicOrder(row: JsonRecord): JsonRecord {
-  const { proof_path, ...rest } = row;
-  return { ...rest, has_proof: typeof proof_path === 'string' && proof_path.length > 0 };
+  const out: JsonRecord = {};
+  for (const field of PUBLIC_ORDER_FIELDS) {
+    if (field in row) out[field] = row[field];
+  }
+  out.has_proof = typeof row.proof_path === 'string' &&
+    row.proof_path.length > 0;
+  return out;
 }
 
 async function serviceRest(
@@ -163,6 +220,70 @@ async function serviceRest(
       ...((init.headers as Record<string, string>) || {}),
     }),
   });
+}
+
+const SIGNAL_SALT = Deno.env.get('IDE_BISNIS_SIGNAL_SALT') || SB_SERVICE;
+
+async function hmacHex(value: string): Promise<string> {
+  const key = await crypto.subtle.importKey(
+    'raw', new TextEncoder().encode(SIGNAL_SALT),
+    { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const sig = await crypto.subtle.sign(
+    'HMAC', key, new TextEncoder().encode(value));
+  return [...new Uint8Array(sig)]
+    .map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function sha256Hex(bytes: Uint8Array): Promise<string> {
+  const digest = await crypto.subtle.digest(
+    'SHA-256', bytes as BufferSource);
+  return [...new Uint8Array(digest)]
+    .map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function clientIp(req: Request): string {
+  const forwarded = req.headers.get('x-forwarded-for') || '';
+  return (req.headers.get('cf-connecting-ip') ||
+    forwarded.split(',')[0] ||
+    req.headers.get('x-real-ip') || '').trim();
+}
+
+type RequestSignals = { ipHash: string | null; deviceHash: string | null };
+
+async function requestSignals(
+  req: Request,
+  body: JsonRecord,
+): Promise<RequestSignals> {
+  const ip = clientIp(req);
+  const device = typeof body.device_signal === 'string'
+    ? body.device_signal.trim()
+    : '';
+  return {
+    ipHash: ip ? await hmacHex(`ip:${ip}`) : null,
+    deviceHash: device.length >= 8 && device.length <= 256
+      ? await hmacHex(`device:${device}`)
+      : null,
+  };
+}
+
+/** Rate limit bucket hash di DB. Gagal RPC = gagal tertutup (false
+ *  dibedakan dari limit lewat throw agar tidak mengunci semua orang
+ *  saat migrasi belum jalan — deploy wajib migrasi dulu). */
+async function rateLimitOk(
+  bucket: string,
+  limit: number,
+  windowSeconds: number,
+): Promise<boolean> {
+  const res = await serviceRest('/rest/v1/rpc/ide_bisnis_rate_limit_hit', {
+    method: 'POST',
+    body: JSON.stringify({
+      p_bucket: bucket, p_limit: limit, p_window_seconds: windowSeconds,
+    }),
+  });
+  if (res.status !== 200 || typeof res.data !== 'boolean') {
+    throw new Error('rate limit rpc failed');
+  }
+  return res.data;
 }
 
 type CatalogPick = { entry: JsonRecord; price: number; bundleApp: string | null };
@@ -186,7 +307,11 @@ async function catalogPick(
     ? (entry.packages as JsonRecord)[packageKey] as JsonRecord | undefined
     : undefined;
   const price = pkg?.price;
-  if (!entry || entry.status !== 'tampil' || entry.visible !== true ||
+  /* Tiga status + transisi data lama: visible/active belum ada
+     tidak menggugurkan; false tegas menggugurkan. */
+  if (!entry || entry.status !== 'tampil' || entry.visible === false ||
+      entry.active === false || entry.isActive === false ||
+      entry.is_active === false ||
       typeof price !== 'number' || !Number.isInteger(price) || price <= 0 ||
       typeof entry.slug !== 'string' || !entry.slug) {
     return null;
@@ -197,7 +322,7 @@ async function catalogPick(
   // Hanya paket +Aplikasi yang wajib punya aplikasi bundle. Paket
   // Blueprint + Template SOP sah tanpa aplikasi (harga paket di
   // katalog yang menentukan dijual/tidak, sudah dicek di atas).
-  if (packageKey === 'blueprint_app' && !bundleApp) return null;
+  if (APP_PACKAGES.has(packageKey) && !bundleApp) return null;
   return { entry, price, bundleApp };
 }
 
@@ -209,7 +334,16 @@ async function validatePromo(
   body: JsonRecord,
   gid: string,
   origin: string | null,
+  signals: RequestSignals,
+  skipRateLimit = false,
 ): Promise<Response> {
+  if (!skipRateLimit) {
+    const akunOk = await rateLimitOk(
+      `validate:akun:${await hmacHex(`gid:${gid}`)}`, 30, 600);
+    const ipOk = !signals.ipHash || await rateLimitOk(
+      `validate:ip:${signals.ipHash}`, 120, 600);
+    if (!akunOk || !ipOk) return fail('rate_limited', 429, origin);
+  }
   const blueprintKey = String(body.blueprint_key || '');
   const packageKey = String(body.package_key || '');
   const code = normalizePromoCode(body.promo_code);
@@ -281,12 +415,14 @@ const REFERRAL_ERRORS = new Set([
   'referral_not_first_purchase',
 ]);
 
-/** Preview diskon referral 5%: validator bersama referral_validate_code,
- *  pembelian pertama Ide Bisnis, basis sesudah promo bila promo ikut. */
+/** Preview diskon referral 5%: validator bersama referral_validate_code
+ *  (tanpa nama pemilik, rate limit di DB + di sini), pembelian pertama
+ *  Ide Bisnis, basis sesudah promo bila promo ikut (ditumpuk). */
 async function validateReferral(
   body: JsonRecord,
   gid: string,
   origin: string | null,
+  signals: RequestSignals,
 ): Promise<Response> {
   const blueprintKey = String(body.blueprint_key || '');
   const packageKey = String(body.package_key || '');
@@ -294,32 +430,18 @@ async function validateReferral(
   if (!BLUEPRINT_KEY_RE.test(blueprintKey) || !PACKAGE_KEYS.has(packageKey) || !code) {
     return fail('invalid_request', 400, origin);
   }
+  const ipOk = !signals.ipHash || await rateLimitOk(
+    `validate:ip:${signals.ipHash}`, 120, 600);
+  if (!ipOk) return fail('rate_limited', 429, origin);
   const pick = await catalogPick(blueprintKey, packageKey);
   if (!pick) return fail('not_available', 409, origin);
-
-  const prior = await serviceRest(
-    `/rest/v1/ide_bisnis_orders?select=id,status,referral_discount` +
-    `&global_identity_id=eq.${encodeURIComponent(gid)}&limit=100`,
-  );
-  if (prior.status !== 200 || !Array.isArray(prior.data)) {
-    return fail('server_error', 500, origin);
-  }
-  const notFirst = prior.data.some((r) => {
-    const row = r as JsonRecord;
-    return row.status === 'terverifikasi' ||
-      (Number(row.referral_discount || 0) > 0 &&
-        row.status !== 'ditolak' && row.status !== 'dibatalkan');
-  });
-  /* Pembelian berikutnya BUKAN penolakan (keputusan nobi
-     2026-12-14): diskon 5% hanya pembelian pertama, tetapi kode
-     undangan tetap tercatat supaya fee pengundang tetap jalan. */
 
   let promoDiscount = 0;
   const promoCode = normalizePromoCode(body.promo_code);
   if (promoCode) {
     const promoRes = await validatePromo(
       { blueprint_key: blueprintKey, package_key: packageKey, promo_code: promoCode },
-      gid, origin);
+      gid, origin, signals, true);
     if (promoRes.status !== 200) return promoRes;
     const promoBody = await promoRes.json() as JsonRecord;
     promoDiscount = Number((promoBody.promo as JsonRecord)?.discount_amount || 0);
@@ -329,36 +451,41 @@ async function validateReferral(
     method: 'POST',
     body: JSON.stringify({
       p_code: code,
-      p_buyer_gid: gid,
       p_amount: pick.price - promoDiscount,
+      p_app_type: 'idebisnis',
+      p_buyer_gid: gid,
     }),
   });
   const result = rpc.data as JsonRecord | null;
   if (rpc.status !== 200 || !result) return fail('server_error', 500, origin);
-  const notFirstReason =
-    result.reason === 'not_first_purchase' ||
-    result.code === 'referral_not_first_purchase';
-  if (result.ok !== true && !notFirstReason) {
-    const err = String(result.code || 'referral_invalid');
-    return fail(REFERRAL_ERRORS.has(err) ? err : 'referral_invalid', 400, origin);
+  if (result.code === 'rate_limited' || result.reason === 'rate_limited') {
+    return fail('rate_limited', 429, origin);
   }
+  /* Pembelian berikutnya BUKAN penolakan (keputusan nobi 2026-12-14):
+     diskon 5% hanya pembelian pertama, kode tetap tercatat supaya
+     fee pengundang tetap jalan. */
+  const notFirst = result.reason === 'not_first_purchase' ||
+    result.is_first_purchase === false;
+  if (result.ok !== true || result.kind !== 'referral') {
+    const err = result.reason === 'own_code' ? 'referral_own_code'
+      : result.reason === 'code_inactive' ? 'referral_invalid'
+      : 'referral_not_found';
+    return fail(err, 400, origin);
+  }
+  const referralDiscount = notFirst
+    ? 0
+    : Number(result.referral_discount || 0);
   return json({
     ok: true,
     referral: {
-      referral_code: result.code || code,
-      discount_pct: notFirst || notFirstReason ? 0 : 5,
-      is_first_purchase: !(notFirst || notFirstReason),
-      fee_eligible: true,
+      referral_code: result.referral_code || code,
+      discount_pct: notFirst ? 0 : 5,
+      is_first_purchase: !notFirst,
+      fee_eligible: result.fee_eligible !== false,
       original_amount: pick.price,
       promo_discount: promoDiscount,
-      referral_discount:
-        notFirst || notFirstReason ? 0 : Number(result.referral_discount || 0),
-      final_amount:
-        pick.price -
-        promoDiscount -
-        (notFirst || notFirstReason
-          ? 0
-          : Number(result.referral_discount || 0)),
+      referral_discount: referralDiscount,
+      final_amount: pick.price - promoDiscount - referralDiscount,
     },
   }, 200, origin);
 }
@@ -367,15 +494,28 @@ async function createOrder(
   body: JsonRecord,
   identity: { gid: string; nama: string; wa: string },
   origin: string | null,
+  signals: RequestSignals,
 ): Promise<Response> {
   const blueprintKey = String(body.blueprint_key || '');
   const packageKey = String(body.package_key || '');
   const paymentMethod = String(body.payment_method || '');
   const referral = String(body.referral_code || '').trim().slice(0, 64) || null;
   const note = String(body.note || '').trim().slice(0, 1000) || null;
+  const idempotencyKey = typeof body.idempotency_key === 'string'
+    ? body.idempotency_key.trim()
+    : '';
   if (!BLUEPRINT_KEY_RE.test(blueprintKey) || !PACKAGE_KEYS.has(packageKey) ||
-      !PAYMENT_METHODS.has(paymentMethod)) {
+      !PAYMENT_METHODS.has(paymentMethod) ||
+      (idempotencyKey !== '' && !IDEMPOTENCY_KEY_RE.test(idempotencyKey))) {
     return fail('invalid_request', 400, origin);
+  }
+
+  // Rate limit per IP (per akun ditegakkan RPC v3 dari pesanan nyata,
+  // replay idempoten tidak dihitung di sana).
+  if (signals.ipHash) {
+    const ipOk = await rateLimitOk(
+      `create:ip:${signals.ipHash}`, 60, 3600);
+    if (!ipOk) return fail('rate_limited', 429, origin);
   }
 
   const pick = await catalogPick(blueprintKey, packageKey);
@@ -383,9 +523,16 @@ async function createOrder(
   const { entry, price, bundleApp } = pick;
   const promoCode = normalizePromoCode(body.promo_code);
 
-  // Redeem atomik di DB (v2): promo + diskon referral 5% pembelian
-  // pertama dihitung ulang server, advisory lock per pembeli.
-  const rpc = await serviceRest('/rest/v1/rpc/ide_bisnis_create_order_v2', {
+  // Sidik isi checkout: kunci idempotensi sama dengan isi beda ditolak
+  // DB sebagai idempotency_conflict.
+  const fingerprint = await sha256Hex(new TextEncoder().encode([
+    blueprintKey, packageKey, paymentMethod, referral || '',
+    promoCode || '', String(price), note || '',
+  ].join('|')));
+
+  // Atomik di DB (v3): idempotensi/dedup, batas aktif, rate per akun,
+  // kedaluwarsa, promo + diskon referral tumpuk, skor alt -> fee tahan.
+  const rpc = await serviceRest('/rest/v1/rpc/ide_bisnis_create_order_v3', {
     method: 'POST',
     body: JSON.stringify({
       p_global_identity_id: identity.gid,
@@ -394,18 +541,29 @@ async function createOrder(
       p_blueprint_key: blueprintKey,
       p_blueprint_slug: entry.slug,
       p_package_key: packageKey,
-      p_bundle_app: packageKey === 'blueprint' ? null : bundleApp,
+      p_bundle_app: APP_PACKAGES.has(packageKey) ? bundleApp : null,
       p_amount: price,
       p_payment_method: paymentMethod,
       p_referral_code: referral,
       p_note: note,
       p_promo_code: promoCode || null,
+      // Client lama tanpa kunci: server mengarang kunci sekali pakai.
+      // Retry client lama tetap aman lewat dedup pesanan aktif identik,
+      // tetapi client baru wajib mengirim kunci stabil per checkout.
+      p_idempotency_key: idempotencyKey || crypto.randomUUID(),
+      p_idempotency_fingerprint: fingerprint,
+      p_ip_hash: signals.ipHash,
+      p_device_hash: signals.deviceHash,
     }),
   });
   if (rpc.status !== 200 || !rpc.data || typeof rpc.data !== 'object') {
     const msg = JSON.stringify(rpc.data || '');
-    if (msg.includes('unique_code_exhausted')) {
-      return fail('unique_code_exhausted', 409, origin);
+    if (msg.includes('rate_limited')) {
+      return fail('rate_limited', 429, origin);
+    }
+    for (const err of ['unique_code_exhausted', 'too_many_active_orders',
+                       'idempotency_conflict']) {
+      if (msg.includes(err)) return fail(err, 409, origin);
     }
     if (msg.includes('promo_invalid')) return fail('promo_invalid', 400, origin);
     for (const err of REFERRAL_ERRORS) {
@@ -418,6 +576,12 @@ async function createOrder(
 }
 
 async function listOrders(gid: string, origin: string | null): Promise<Response> {
+  // Kedaluwarsa oportunistik: status yang dilihat pembeli selalu segar
+  // walau pg_cron tidak jalan. Gagal di sini tidak menggagalkan list.
+  await serviceRest('/rest/v1/rpc/ide_bisnis_expire_stale_orders', {
+    method: 'POST',
+    body: JSON.stringify({ p_limit: 200 }),
+  }).catch(() => undefined);
   const q = new URLSearchParams({
     select: ORDER_COLUMNS,
     global_identity_id: `eq.${gid}`,
@@ -445,23 +609,6 @@ function decodeBase64(input: string): Uint8Array | null {
   }
 }
 
-function proofKind(bytes: Uint8Array): { ext: string; type: string } | null {
-  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
-    return { ext: 'jpg', type: 'image/jpeg' };
-  }
-  if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 &&
-      bytes[2] === 0x4e && bytes[3] === 0x47 && bytes[4] === 0x0d &&
-      bytes[5] === 0x0a && bytes[6] === 0x1a && bytes[7] === 0x0a) {
-    return { ext: 'png', type: 'image/png' };
-  }
-  if (bytes.length >= 12 &&
-      String.fromCharCode(...bytes.slice(0, 4)) === 'RIFF' &&
-      String.fromCharCode(...bytes.slice(8, 12)) === 'WEBP') {
-    return { ext: 'webp', type: 'image/webp' };
-  }
-  return null;
-}
-
 async function ownOrder(orderId: string, gid: string): Promise<JsonRecord | null> {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(orderId)) {
     return null;
@@ -481,64 +628,102 @@ async function uploadProof(
   body: JsonRecord,
   gid: string,
   origin: string | null,
+  signals: RequestSignals,
 ): Promise<Response> {
+  const akunOk = await rateLimitOk(
+    `proof:akun:${await hmacHex(`gid:${gid}`)}`, 20, 3600);
+  const ipOk = !signals.ipHash || await rateLimitOk(
+    `proof:ip:${signals.ipHash}`, 60, 3600);
+  if (!akunOk || !ipOk) return fail('rate_limited', 429, origin);
+
   const orderId = String(body.order_id || '');
   const order = await ownOrder(orderId, gid);
   if (!order) return fail('not_found', 404, origin);
-  if (!['menunggu_pembayaran', 'menunggu_verifikasi', 'ditolak'].includes(String(order.status))) {
+  if (!['menunggu_pembayaran', 'menunggu_verifikasi', 'ditolak']
+        .includes(String(order.status))) {
     return fail('not_uploadable', 409, origin);
   }
-  if (typeof body.proof_base64 !== 'string') return fail('invalid_proof', 415, origin);
-  const bytes = decodeBase64(body.proof_base64);
-  if (!bytes) return fail('invalid_proof', 415, origin);
-  if (bytes.length > MAX_PROOF_BYTES) return fail('proof_too_large', 413, origin);
-  const kind = proofKind(bytes);
+  if (typeof body.proof_base64 !== 'string') {
+    return fail('invalid_proof', 415, origin);
+  }
+  const rawBytes = decodeBase64(body.proof_base64);
+  if (!rawBytes) return fail('invalid_proof', 415, origin);
+  if (rawBytes.length > MAX_PROOF_BYTES) {
+    return fail('proof_too_large', 413, origin);
+  }
+  const kind = proofKind(rawBytes);
   if (!kind) return fail('invalid_proof', 415, origin);
+  // EXIF/GPS/XMP/teks dibuang di server; struktur tak dikenal ditolak.
+  const bytes = stripProofMetadata(rawBytes, kind);
+  if (!bytes) return fail('invalid_proof', 415, origin);
+  const proofSha256 = await sha256Hex(bytes);
 
   const random = crypto.randomUUID().replace(/-/g, '').slice(0, 16);
   const path = `ide-bisnis/${gid}/${orderId}/${Date.now()}-${random}.${kind.ext}`;
   const uploaded = await fetch(`${SB_URL}/storage/v1/object/bukti/${path}`, {
     method: 'POST',
     headers: serviceHeaders({ 'Content-Type': kind.type, 'x-upsert': 'false' }),
-    body: bytes,
+    body: bytes as BodyInit,
   });
   if (!uploaded.ok) {
     console.error(`ide-bisnis-orders upload gagal: HTTP ${uploaded.status}`);
     return fail('server_error', 500, origin);
   }
-
-  const q = new URLSearchParams({
-    id: `eq.${orderId}`,
-    global_identity_id: `eq.${gid}`,
-    select: ORDER_COLUMNS,
-  });
-  const updated = await serviceRest(`/rest/v1/ide_bisnis_orders?${q}`, {
-    method: 'PATCH',
-    headers: { Prefer: 'return=representation' },
-    body: JSON.stringify({
-      proof_path: path,
-      proof_uploaded_at: new Date().toISOString(),
-      status: 'menunggu_verifikasi',
-      updated_at: new Date().toISOString(),
-    }),
-  });
-  if (updated.status !== 200 || !Array.isArray(updated.data) || !updated.data[0]) {
-    // Jangan tinggalkan file yatim bila update baris gagal.
-    await fetch(`${SB_URL}/storage/v1/object/bukti/${path}`, {
+  const deleteObject = (objectPath: string) =>
+    fetch(`${SB_URL}/storage/v1/object/bukti/${objectPath}`, {
       method: 'DELETE',
       headers: serviceHeaders(),
     }).catch(() => undefined);
-    console.error(`ide-bisnis-orders update bukti gagal: HTTP ${updated.status}`);
+
+  // Keputusan final atomik di DB: kunci admin, batas ganti, dedup
+  // hash lintas pesanan, kedaluwarsa. Kalah balapan -> berkas baru
+  // dihapus, bukti lama tetap yang berlaku.
+  const attach = await serviceRest('/rest/v1/rpc/ide_bisnis_attach_proof', {
+    method: 'POST',
+    body: JSON.stringify({
+      p_order_id: orderId,
+      p_gid: gid,
+      p_proof_path: path,
+      p_proof_sha256: proofSha256,
+    }),
+  });
+  const result = attach.data as JsonRecord | null;
+  if (attach.status !== 200 || !result || result.ok !== true) {
+    await deleteObject(path);
+    const code = String(result?.code || 'server_error');
+    if (code === 'not_found') return fail('not_found', 404, origin);
+    if (['not_uploadable', 'proof_locked', 'proof_duplicate',
+         'proof_replace_limit', 'order_expired',
+         'promo_quota_exhausted'].includes(code)) {
+      return fail(code, 409, origin);
+    }
+    if (code === 'invalid_proof') return fail(code, 415, origin);
+    console.error(`ide-bisnis-orders attach bukti gagal: HTTP ${attach.status}`);
     return fail('server_error', 500, origin);
   }
-  return json({ ok: true, order: publicOrder(updated.data[0] as JsonRecord) }, 200, origin);
+
+  // Berkas lama dihapus sesudah baris menunjuk berkas baru.
+  const previous = result.previous_proof_path;
+  if (typeof previous === 'string' && previous && previous !== path) {
+    await deleteObject(previous);
+  }
+
+  const fresh = await ownOrder(orderId, gid);
+  if (!fresh) return fail('server_error', 500, origin);
+  return json({ ok: true, order: publicOrder(fresh) }, 200, origin);
 }
 
 async function proofUrl(
   body: JsonRecord,
   gid: string,
   origin: string | null,
+  signals: RequestSignals,
 ): Promise<Response> {
+  const akunOk = await rateLimitOk(
+    `proofurl:akun:${await hmacHex(`gid:${gid}`)}`, 120, 3600);
+  const ipOk = !signals.ipHash || await rateLimitOk(
+    `proofurl:ip:${signals.ipHash}`, 240, 3600);
+  if (!akunOk || !ipOk) return fail('rate_limited', 429, origin);
   const orderId = String(body.order_id || '');
   const order = await ownOrder(orderId, gid);
   const path = order?.proof_path;
@@ -593,13 +778,19 @@ Deno.serve(async (req) => {
   try {
     const identity = await sessionIdentity(userJwt);
     if (!identity) return fail('not_signed_in', 401, origin);
+    const signals = await requestSignals(req, body);
     switch (body.action) {
-      case 'validate_promo': return await validatePromo(body, identity.gid, origin);
-      case 'validate_referral': return await validateReferral(body, identity.gid, origin);
-      case 'create': return await createOrder(body, identity, origin);
+      case 'validate_promo':
+        return await validatePromo(body, identity.gid, origin, signals);
+      case 'validate_referral':
+        return await validateReferral(body, identity.gid, origin, signals);
+      case 'create':
+        return await createOrder(body, identity, origin, signals);
       case 'list': return await listOrders(identity.gid, origin);
-      case 'upload_proof': return await uploadProof(body, identity.gid, origin);
-      case 'proof_url': return await proofUrl(body, identity.gid, origin);
+      case 'upload_proof':
+        return await uploadProof(body, identity.gid, origin, signals);
+      case 'proof_url':
+        return await proofUrl(body, identity.gid, origin, signals);
       default: return fail('invalid_request', 400, origin);
     }
   } catch (e) {

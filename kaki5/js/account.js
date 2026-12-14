@@ -252,7 +252,7 @@ export async function masuk(wa, pin) {
  * backend SAMA dengan situs mitra (auth user + global_identities + auto-taut
  * lisensi lama + kode referral). Hanya anon key; service role tetap di server.
  * Setelah sukses, pemanggil (account.ui.js) menjalankan masuk() untuk sesi.
- * Kontrak respons: 201 {ok,gid,...} / 400 invalid_* / 409 already_registered /
+ * Kontrak respons: 201 {ok,gid,...} / 400 invalid_* / 409 registration_conflict/weak_pin /
  * 429 rate_limited / 500 server_error (docs/ACCOUNT-KASOL.md).
  */
 export async function daftarAkun({ wa, pin, nama }) {
@@ -275,10 +275,12 @@ export async function daftarAkun({ wa, pin, nama }) {
     if (!res.ok || !data.ok) {
       return {
         ok: false,
-        code: String(data.code || (res.status === 409 ? 'already_registered' : 'failed')),
-        reason: String(data.reason || (res.status === 409
-          ? 'Nomor ini sudah punya akun. Coba masuk ya.'
-          : 'Pendaftaran gagal. Coba lagi sebentar.')),
+        code: String(data.code || (res.status === 409 ? 'registration_conflict' : 'failed')),
+        reason: String(data.code === 'weak_pin'
+          ? 'PIN itu terlalu mudah ditebak. Pilih 6 digit lain yang tidak berurutan atau berulang ya.'
+          : data.code === 'registration_conflict' || res.status === 409
+            ? 'Pendaftaran dengan nomor ini tidak bisa dilanjutkan. Kalau kamu sudah punya Akun Kasol, coba masuk ya.'
+            : data.reason || 'Pendaftaran gagal. Coba lagi sebentar.'),
       };
     }
     return { ok: true, licensesAttached: Number(data.licenses_attached || 0), referralCode: data.referral_code ?? null };

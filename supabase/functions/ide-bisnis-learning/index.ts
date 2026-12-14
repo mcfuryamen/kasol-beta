@@ -1,17 +1,17 @@
 // ============================================================================
 // ide-bisnis-learning — Supabase Edge Function (Deno)
-// Progress belajar + worksheet + salinan edit Template SOP web Ide Bisnis
-// di Supabase Control/Akun Kasol (porting penuh dari SQLite artifact,
-// keputusan nobi 2026-12-11 tahap 1; salinan edit Template SOP mengikuti
-// akun disinkronkan 2026-12-12).
+// Progress belajar + worksheet + salinan edit Template SOP + ISI LENGKAP
+// blueprint web Ide Bisnis (keamanan isi berbayar, 2026-12-14).
 // ============================================================================
 // Kontrak:
 //   POST /functions/v1/ide-bisnis-learning
 //   headers: Authorization: Bearer <JWT sesi Akun Kasol>, apikey: <anon key>
 //   Blueprint diidentifikasi blueprint_key kanonik katalog, atau
-//   blueprint_slug (slug katalog ATAU slug website lama, dipetakan server).
+//   blueprint_slug (slug katalog, slug website lama, atau slug dinamis
+//   apa pun dari katalog/CMS — tidak ada allowlist 6 hardcoded lagi).
 //   body salah satu:
 //     { action: 'get_state', blueprint_key? | blueprint_slug? }
+//     { action: 'get_paid_content', blueprint_key | blueprint_slug }
 //     { action: 'save_worksheet', blueprint_key|blueprint_slug,
 //       entries: [{ field_key, value, data? }] }        // 1..80 entri
 //     { action: 'verify_checklist', blueprint_key|blueprint_slug,
@@ -22,210 +22,119 @@
 //       sections: [{ heading, items[] }] } }
 //     { action: 'reset_template_edit', blueprint_key|blueprint_slug,
 //       document_id }
-//   200 { ok: true, ... } (lihat control/docs/13-ide-bisnis-catalog.md)
-//   get_state ikut mengembalikan template_edits milik gid sesi.
+//     { action: 'toggle_favorite', blueprint_key|blueprint_slug,
+//       favorite: boolean }  // favorit server per akun
+//   get_state juga mengembalikan favorites: [website_slug] server.
+//   200 { ok: true, ... }
 //   400 invalid_body/invalid_request | 401 no_session/not_signed_in
-//   403 origin_not_allowed/not_owned/template_not_owned
-//   405 method_not_allowed
+//   403 origin_not_allowed/not_owned/template_not_owned/
+//       content_not_published
+//   404 content_not_available | 405 method_not_allowed
 //   409 checklist_locked/worksheet_incomplete/worksheet_not_available
 //   413 body_too_large | 500 server_error
 //
-// Gerbang (server, bukan cuma UI):
-// - gid TIDAK pernah dipercaya dari body: JWT diverifikasi ke Supabase Auth,
-//   gid diambil dari RPC account_my_profile memakai JWT sesi itu.
-// - Bab 1-2 (chapter_index 0-1) preview gratis: checklist-nya bisa
-//   diverifikasi dan worksheet-nya diisi tanpa membeli, tetap berurutan.
-// - Step checklist berurutan: verify bab N hanya sesudah SEMUA item bab
-//   sebelumnya terverifikasi penuh (done + kolom inti worksheet Snack Box
-//   terisi). save_worksheet bab N>1 dengan nilai terisi juga menunggu
-//   bab sebelumnya penuh; mengosongkan kolom selalu boleh.
-// - Bab berbayar (chapter_index >= 2): verify/save hanya bila ada pesanan
-//   ide_bisnis_orders berstatus 'terverifikasi' untuk gid + blueprint itu.
-// - Verifikasi checklist HANYA lewat aksi eksplisit verify_checklist
-//   (trigger tombol akhir modal). save_worksheet tidak pernah menandai
-//   selesai; mengosongkan kolom inti membatalkan verifikasi item pemiliknya.
-// - Worksheet interaktif saat ini hanya Snack Box (peta kolom di bawah,
-//   sinkron client/src/snack-box-worksheet.ts website); blueprint lain
-//   dijawab worksheet_not_available, progress-nya tetap jalan.
-// - Salinan edit Template SOP mengikuti akun (tabel
-//   ide_bisnis_template_edits): baca hanya salinan sendiri (get_state);
-//   save/reset hanya pemilik pesanan paket blueprint_app_template
-//   berstatus 'terverifikasi' untuk blueprint itu, dicek server dari
-//   ide_bisnis_orders — sama seperti requireTemplateEditorAccess di
-//   preview. Isi divalidasi server: judul/Tujuan/Kapan/judul bagian/
-//   setiap poin tidak kosong (poin kosong ditolak invalid_request),
-//   batas judul 200 / Tujuan-Kapan 1.000 / judul bagian 200 / poin
-//   2.000 huruf, maks 30 bagian x 60 poin. Dokumen master tidak pernah
-//   berubah; reset menghapus baris salinan pemiliknya.
-// - Tabel ide_bisnis_progress / ide_bisnis_worksheet_entries /
-//   ide_bisnis_template_edits RLS default deny. Service role hanya di
-//   function ini.
+// Gerbang isi lengkap (get_paid_content, server bukan UI):
+// - Anon/JWT tidak valid ditolak 401, termasuk blueprint gratis.
+// - Draft tidak pernah keluar: konten hanya dari CMS privat
+//   ide_bisnis_cms_documents status published, salinan server
+//   blueprint bawaan (bundled-content.ts), atau salinan publik
+//   lama yang masih lengkap berstatus tayang/tampil (masa
+//   transisi sebelum migrasi lockdown memangkasnya). Dokumen CMS
+//   draft tanpa katalog tampil = content_not_published.
+// - Materi Bab 3+ + checklist/worksheet penuh: pesanan
+//   ide_bisnis_orders 'terverifikasi' paket apa pun milik gid,
+//   ATAU blueprint gratis (harga Blueprint Saja kosong/0 +
+//   katalog tayang/tampil/aktif).
+// - Set Template SOP lengkap: paket blueprint_template atau
+//   blueprint_app_template terverifikasi. Selain itu SOP yang dikirim hanya 1 dokumen
+//   contoh + metadata, sama seperti publik.
+// - Struktur learning (jumlah checklist, kolom worksheet, kolom
+//   inti required) diturunkan dari konten CMS/bundled blueprint
+//   itu sendiri, jadi blueprint dinamis langsung jalan.
+// - gid TIDAK pernah dipercaya dari body: JWT diverifikasi ke
+//   Supabase Auth, gid dari RPC account_my_profile sesi itu.
+// - Bab 1-2 preview gratis: checklist/worksheet-nya bisa
+//   dikerjakan tanpa membeli, tetap berurutan. Verify/save bab
+//   >= 3 mengikuti entitlement materi di atas. save_worksheet
+//   tidak pernah menandai checklist selesai; mengosongkan kolom
+//   inti membatalkan verifikasi item pemiliknya.
+// - Salinan edit Template SOP mengikuti akun
+//   (ide_bisnis_template_edits); save/reset hanya pemilik paket
+//   +Template terverifikasi. Dokumen master tidak berubah.
+// - Tabel progress/worksheet/template_edits RLS default deny.
+//   Service role hanya di function ini.
 //
 // ENV otomatis runtime Supabase: SUPABASE_URL, SUPABASE_ANON_KEY,
-// SUPABASE_SERVICE_ROLE_KEY. Opsional IDE_BISNIS_CORS_ORIGIN (pisah koma)
-// MENAMBAH origin baseline (sama dengan ide-bisnis-orders).
+// SUPABASE_SERVICE_ROLE_KEY. Opsional IDE_BISNIS_CORS_ORIGIN.
 // ============================================================================
 
-const SB_URL = (Deno.env.get('SUPABASE_URL') || '').replace(/\/$/, '');
-const SB_ANON = Deno.env.get('SUPABASE_ANON_KEY') || '';
-const SB_SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
+import {
+  catalogIsPublic,
+  decideEntitlement,
+  isFreeBlueprint,
+  isFullContent,
+  KNOWN_BLUEPRINTS,
+  normalizeContent,
+  pruneSopToSample,
+  stripRevisionSlug,
+  structureFromContent,
+  type CatalogEntryLike,
+  type ContentStructure,
+  type JsonRecord,
+  type NormalizedContent,
+} from "./entitlement.ts";
+import { BUNDLED_CONTENT } from "./bundled-content.ts";
+
+const SB_URL = (Deno.env.get("SUPABASE_URL") || "").replace(/\/$/, "");
+const SB_ANON = Deno.env.get("SUPABASE_ANON_KEY") || "";
+const SB_SERVICE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
 
 const BASELINE_ORIGINS = [
-  'https://idebisnis.kasirsolo.com',
-  'http://localhost:8082',
-  'http://127.0.0.1:8082',
+  "https://idebisnis.kasirsolo.com",
+  "http://localhost:8082",
+  "http://127.0.0.1:8082",
 ];
 const ALLOWED_ORIGINS = Array.from(new Set([
   ...BASELINE_ORIGINS,
-  ...(Deno.env.get('IDE_BISNIS_CORS_ORIGIN') || '')
-    .split(',').map((s) => s.trim()).filter(Boolean),
+  ...(Deno.env.get("IDE_BISNIS_CORS_ORIGIN") || "")
+    .split(",").map((s) => s.trim()).filter(Boolean),
 ]));
 
 const FREE_CHAPTERS = 2; // bab 1-2 preview gratis
-// 2 MiB: salinan edit Template SOP terbesar yang sah (30 bagian x 60
-// poin) tidak boleh tertolak batas body; worksheet/checklist jauh di
-// bawah ini dan tetap dibatasi validasinya masing-masing.
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
 const MAX_ENTRIES = 80;
 const MAX_VALUE_CHARS = 2000;
-
-type JsonRecord = Record<string, unknown>;
-
-interface Blueprint {
-  key: string;
-  slug: string;        // slug katalog Control (disimpan di tabel)
-  websiteSlug: string; // slug website lama (alias diterima, dikembalikan)
-  checklistCounts: number[]; // item checklist per bab, urut bab 1..n
-}
-
-// Jumlah item per bab sinkron persis dengan checklist klien saat ini
-// (idebisnis/src/blueprint-chapters.ts + snack-box-content.ts, sama
-// dengan CHECKLIST_COUNTS server preview). Manajemen SDM masuk bab
-// materi 2026-12-11 menambah 1 item checklist di akhir bab
-// manajemen/operasional tiap blueprint (Snack Box bab 8, Dimsum bab 8,
-// Kopi bab 7, Laundry bab 9, Kelontong bab 8, Rosok bab 7) supaya
-// kunci progress item lama tidak bergeser dan progress lama yang
-// sudah tersimpan tetap sah apa adanya. Blueprint/item tak dikenal
-// ditolak; tidak ada template bab cadangan.
-const BLUEPRINTS: Blueprint[] = [
-  { key: 'IB-SNACK-BOX', slug: 'snack-box-rumahan', websiteSlug: 'snack-box-rumahan',
-    checklistCounts: [4, 4, 4, 4, 4, 4, 4, 5, 4, 4] },
-  { key: 'IB-DIMSUM-FROZEN', slug: 'dimsum-frozen', websiteSlug: 'dimsum-frozen',
-    checklistCounts: [3, 3, 3, 3, 4, 3, 3, 4, 3] },
-  { key: 'IB-KOPI-GEROBAKAN', slug: 'kopi-gerobakan', websiteSlug: 'kopi-gerobak',
-    checklistCounts: [4, 3, 3, 3, 4, 3, 4, 3] },
-  { key: 'IB-LAUNDRY-KILOAN', slug: 'laundry-kiloan', websiteSlug: 'laundry-kiloan',
-    checklistCounts: [3, 4, 3, 3, 4, 4, 3, 3, 4, 3, 3] },
-  { key: 'IB-TOKO-KELONTONG', slug: 'toko-kelontong-modern', websiteSlug: 'toko-kelontong',
-    checklistCounts: [3, 3, 3, 3, 3, 4, 3, 4, 3] },
-  { key: 'IB-AGEN-ROSOK', slug: 'agen-rosok', websiteSlug: 'rosok-lapak',
-    checklistCounts: [3, 3, 3, 4, 3, 3, 5, 3] },
-];
-const BY_KEY = new Map(BLUEPRINTS.map((b) => [b.key, b]));
-const BY_SLUG = new Map(BLUEPRINTS.flatMap((b) => [[b.slug, b], [b.websiteSlug, b]] as const));
-
-// Kolom worksheet Snack Box per bab (chapter_index 0-based), sinkron
-// SNACK_WORKSHEET + competitorFields() website.
-const SNACK_FIELDS_BY_CHAPTER: string[][] = [
-  [1, 2, 3, 4, 5].flatMap((i) =>
-    [`pesaing${i}_nama`, `pesaing${i}_isi`, `pesaing${i}_harga`,
-     `pesaing${i}_min_order`, `pesaing${i}_catatan`])
-    .concat(['calon_pembeli', 'celah_pasar', 'budget_pembeli',
-             'catatan_wawancara', 'hasil_tester']),
-  ['paket_hemat_isi', 'paket_hemat_harga', 'paket_standar_isi',
-   'paket_standar_harga', 'paket_premium_isi', 'paket_premium_harga',
-   'min_order', 'dp_persen', 'aturan_ongkir', 'alasan_repeat',
-   'keputusan_lanjut'],
-  ['modal_alat', 'modal_kemasan_awal', 'modal_bahan_uji', 'dana_cadangan',
-   'alat_menyusul', 'uji_kapasitas_menit', 'kapasitas_harian', 'hpp_bahan',
-   'hpp_kemasan', 'hpp_lain', 'biaya_tetap_bulan', 'target_penghasilan',
-   'hari_produksi'],
-  ['menu_inti', 'supplier_utama', 'stok_minimum', 'supplier_cadangan'],
-  ['resep_standar', 'garis_waktu', 'hasil_uji_batch', 'cek_kualitas'],
-  ['form_pesanan', 'status_kaki5', 'batas_kapasitas', 'rekap_kas'],
-  ['katalog_wa', 'kontak_pertama', 'penerima_tester', 'sumber_order'],
-  ['rekening_usaha', 'gaji_pemilik', 'menu_di_kaki5', 'stok_minimum_mgmt',
-   'kpi_mingguan'],
-  ['target_30', 'target_60', 'target_90', 'pencegahan_risiko',
-   'batas_modal_uji', 'tanggal_evaluasi'],
-  ['catatan_minggu1', 'catatan_minggu2', 'catatan_minggu34',
-   'target_bulan_berikut'],
-];
-const SNACK_FIELD_CHAPTER = new Map<string, number>(
-  SNACK_FIELDS_BY_CHAPTER.flatMap((fields, chapter) =>
-    fields.map((f) => [f, chapter] as const)),
-);
-
-// Kolom inti wajib penuh per item checklist Snack Box, kunci
-// `${chapterIdx}-${itemIdx}` — sinkron SNACK_REQUIRED_FIELDS server website.
-const SNACK_REQUIRED_FIELDS: Record<string, string[]> = {
-  '0-0': [1, 2, 3, 4, 5].flatMap((i) =>
-    [`pesaing${i}_nama`, `pesaing${i}_isi`, `pesaing${i}_harga`]),
-  '0-1': ['calon_pembeli', 'celah_pasar'],
-  '0-2': ['budget_pembeli', 'catatan_wawancara'],
-  '0-3': ['hasil_tester'],
-  '1-0': ['paket_hemat_isi', 'paket_hemat_harga', 'paket_standar_isi',
-          'paket_standar_harga', 'paket_premium_isi', 'paket_premium_harga'],
-  '1-1': ['min_order', 'dp_persen', 'aturan_ongkir'],
-  '1-2': ['alasan_repeat'],
-  '1-3': ['keputusan_lanjut'],
-  '2-0': ['modal_alat', 'modal_kemasan_awal', 'modal_bahan_uji', 'dana_cadangan'],
-  '2-1': ['uji_kapasitas_menit', 'kapasitas_harian'],
-  '2-2': ['hpp_bahan', 'hpp_kemasan', 'hpp_lain'],
-  '2-3': ['biaya_tetap_bulan', 'target_penghasilan', 'hari_produksi'],
-  '3-0': ['menu_inti'],
-  '3-1': ['supplier_utama'],
-  '3-2': ['stok_minimum'],
-  '3-3': ['supplier_cadangan'],
-  '4-0': ['resep_standar'],
-  '4-1': ['garis_waktu'],
-  '4-2': ['hasil_uji_batch'],
-  '4-3': ['cek_kualitas'],
-  '5-0': ['form_pesanan'],
-  '5-1': ['status_kaki5'],
-  '5-2': ['batas_kapasitas'],
-  '5-3': ['rekap_kas'],
-  '6-0': ['katalog_wa'],
-  '6-1': ['kontak_pertama'],
-  '6-2': ['penerima_tester'],
-  '6-3': ['sumber_order'],
-  '7-0': ['rekening_usaha'],
-  '7-1': ['menu_di_kaki5'],
-  '7-2': ['stok_minimum_mgmt'],
-  '7-3': ['kpi_mingguan'],
-  '8-0': ['target_30', 'target_60', 'target_90'],
-  '8-1': ['pencegahan_risiko'],
-  '8-2': ['batas_modal_uji'],
-  '8-3': ['tanggal_evaluasi'],
-};
-// Kolom inti -> item pemiliknya, untuk membatalkan verifikasi bila dikosongkan.
-const SNACK_REQUIRED_FIELD_ITEM = new Map<string, string>();
-for (const [item, fields] of Object.entries(SNACK_REQUIRED_FIELDS)) {
-  const [c, j] = item.split('-').map(Number);
-  for (const f of fields) SNACK_REQUIRED_FIELD_ITEM.set(f, `bab${c + 1}-${j + 1}`);
-}
+const CACHE_TTL_MS = 60_000;
+const BLUEPRINT_KEY_RE = /^IB-[A-Z0-9][A-Z0-9-]{0,79}$/;
+const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,79}$/;
 
 function corsHeaders(origin: string | null): HeadersInit {
-  const allow = origin && ALLOWED_ORIGINS.includes(origin) ? origin : '';
+  const allow = origin && ALLOWED_ORIGINS.includes(origin) ? origin : "";
   const h: Record<string, string> = {
-    'Access-Control-Allow-Methods': 'POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-    'Access-Control-Max-Age': '86400',
-    'Vary': 'Origin',
+    "Access-Control-Allow-Methods": "POST, OPTIONS",
+    "Access-Control-Allow-Headers":
+      "authorization, x-client-info, apikey, content-type",
+    "Access-Control-Max-Age": "86400",
+    "Vary": "Origin",
+    // Isi berbayar tidak boleh singgah di cache perantara/browser.
+    "Cache-Control": "private, no-store",
   };
-  if (allow) h['Access-Control-Allow-Origin'] = allow;
+  if (allow) h["Access-Control-Allow-Origin"] = allow;
   return h;
 }
 
 const json = (body: unknown, status = 200, origin: string | null = null) =>
   new Response(JSON.stringify(body), {
     status,
-    headers: { 'Content-Type': 'application/json', ...corsHeaders(origin) },
+    headers: { "Content-Type": "application/json", ...corsHeaders(origin) },
   });
 
-const fail = (code: string, status: number, origin: string | null,
-              extra: JsonRecord = {}) =>
-  json({ ok: false, code, ...extra }, status, origin);
+const fail = (
+  code: string,
+  status: number,
+  origin: string | null,
+  extra: JsonRecord = {},
+) => json({ ok: false, code, ...extra }, status, origin);
 
 async function fetchJson(
   path: string,
@@ -234,7 +143,11 @@ async function fetchJson(
   const res = await fetch(`${SB_URL}${path}`, init);
   const text = await res.text();
   let data: unknown = null;
-  try { data = text ? JSON.parse(text) : null; } catch { data = null; }
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    data = null;
+  }
   return { status: res.status, data };
 }
 
@@ -247,7 +160,7 @@ function serviceRest(
     headers: {
       apikey: SB_SERVICE,
       Authorization: `Bearer ${SB_SERVICE}`,
-      'Content-Type': 'application/json',
+      "Content-Type": "application/json",
       ...((init.headers as Record<string, string>) || {}),
     },
   });
@@ -255,79 +168,314 @@ function serviceRest(
 
 /** Verifikasi JWT ke Auth, lalu resolusi gid lewat RPC sesi (bukan body). */
 async function sessionGid(userJwt: string): Promise<string | null> {
-  const user = await fetchJson('/auth/v1/user', {
+  const user = await fetchJson("/auth/v1/user", {
     headers: { apikey: SB_ANON, Authorization: `Bearer ${userJwt}` },
   });
   if (user.status !== 200) return null;
-  const profile = await fetchJson('/rest/v1/rpc/account_my_profile', {
-    method: 'POST',
+  const profile = await fetchJson("/rest/v1/rpc/account_my_profile", {
+    method: "POST",
     headers: {
       apikey: SB_ANON,
       Authorization: `Bearer ${userJwt}`,
-      'Content-Type': 'application/json',
+      "Content-Type": "application/json",
     },
-    body: '{}',
+    body: "{}",
   });
   const p = profile.data as JsonRecord | null;
-  if (profile.status !== 200 || !p || p.ok !== true ||
-      typeof p.gid !== 'string' || !p.gid) return null;
+  if (
+    profile.status !== 200 || !p || p.ok !== true ||
+    typeof p.gid !== "string" || !p.gid
+  ) return null;
   return p.gid;
 }
 
-function resolveBlueprint(body: JsonRecord): Blueprint | null {
-  const byKey = typeof body.blueprint_key === 'string'
-    ? BY_KEY.get(body.blueprint_key) : undefined;
-  const bySlug = typeof body.blueprint_slug === 'string'
-    ? BY_SLUG.get(body.blueprint_slug) : undefined;
-  if (byKey && bySlug && byKey.key !== bySlug.key) return null;
-  return byKey ?? bySlug ?? null;
+/* --- Katalog + resolusi blueprint dinamis --- */
+
+interface CatalogEntry extends CatalogEntryLike {
+  key: string;
+  slug: string;
+  chapterCount?: unknown;
 }
 
-const itemKeyOf = (b: Blueprint, chapter: number, item: number) =>
-  `${b.key === 'IB-SNACK-BOX' ? '' : 'v2-'}bab${chapter + 1}-${item + 1}`;
+let catalogCache: { at: number; entries: CatalogEntry[] } | null = null;
 
-function parseItem(
-  b: Blueprint,
+async function fetchCatalog(): Promise<CatalogEntry[]> {
+  if (catalogCache && Date.now() - catalogCache.at < CACHE_TTL_MS) {
+    return catalogCache.entries;
+  }
+  const res = await serviceRest(
+    "/rest/v1/site_content?select=value&key=eq.ide_bisnis_catalog&limit=1",
+  );
+  if (res.status !== 200 || !Array.isArray(res.data)) {
+    throw new Error("catalog read failed");
+  }
+  let value: unknown = (res.data[0] as JsonRecord | undefined)?.value;
+  if (typeof value === "string") {
+    try {
+      value = JSON.parse(value);
+    } catch {
+      value = [];
+    }
+  }
+  const entries = (Array.isArray(value) ? value : [])
+    .filter((e): e is JsonRecord =>
+      Boolean(e) && typeof e === "object" && !Array.isArray(e)
+    )
+    .filter((e) =>
+      typeof e.key === "string" && typeof e.slug === "string" &&
+      BLUEPRINT_KEY_RE.test(e.key) && SLUG_RE.test(e.slug)
+    )
+    .map((e) => e as unknown as CatalogEntry);
+  catalogCache = { at: Date.now(), entries };
+  return entries;
+}
+
+interface ResolvedBlueprint {
+  key: string;
+  catalogSlug: string;
+  websiteSlug: string;
+  entry: CatalogEntry | null;
+  content: NormalizedContent | null;
+  contentSource: "cms_private" | "bundled" | "cms_public_legacy" | null;
+  /** Konten boleh dilayani ke yang berhak (bukan draft). */
+  contentPublished: boolean;
+  structure: ContentStructure | null;
+}
+
+const contentCache = new Map<string, { at: number; value: ResolvedBlueprint }>();
+
+const itemKeyOf = (key: string, chapter: number, item: number) =>
+  `${key === "IB-SNACK-BOX" ? "" : "v2-"}bab${chapter + 1}-${item + 1}`;
+
+function websiteSlugFor(key: string, catalogSlug: string): string {
+  return KNOWN_BLUEPRINTS.find((b) => b.key === key)?.websiteSlug ??
+    KNOWN_BLUEPRINTS.find((b) => b.catalogSlug === catalogSlug)
+      ?.websiteSlug ??
+    catalogSlug;
+}
+
+async function loadContent(
+  catalogSlug: string,
+  websiteSlug: string,
+): Promise<{
+  content: NormalizedContent | null;
+  source: ResolvedBlueprint["contentSource"];
+  draftPrivate: boolean;
+}> {
+  const slugs = [...new Set([catalogSlug, websiteSlug])];
+  // 1) CMS privat published (sumber kebenaran isi lengkap),
+  //    termasuk revisi optimasi terbaru.
+  const q = new URLSearchParams({
+    select: "slug,status,content,updated_at",
+    order: "updated_at.desc",
+    limit: "10",
+  });
+  q.set(
+    "or",
+    `(${slugs.map((s) => `slug.eq.${s}`).join(",")},${
+      slugs.map((s) => `slug.like.${s}-optimasi-*`).join(",")
+    })`,
+  );
+  const priv = await serviceRest(`/rest/v1/ide_bisnis_cms_documents?${q}`);
+  let draftPrivate = false;
+  if (priv.status === 200 && Array.isArray(priv.data)) {
+    for (const raw of priv.data as JsonRecord[]) {
+      if (raw.status === "draft") draftPrivate = true;
+      if (raw.status !== "published") continue;
+      const content = normalizeContent(raw.content);
+      if (content && isFullContent(content)) {
+        return { content, source: "cms_private", draftPrivate };
+      }
+    }
+  }
+  // 2) Salinan server blueprint bawaan.
+  const bundled = BUNDLED_CONTENT[websiteSlug] ??
+    BUNDLED_CONTENT[catalogSlug];
+  if (bundled) {
+    const content = normalizeContent(bundled);
+    if (content && isFullContent(content)) {
+      return { content, source: "bundled", draftPrivate };
+    }
+  }
+  // 3) Salinan publik lama yang masih lengkap (transisi sebelum
+  //    migrasi lockdown memangkasnya). Status draft di salinan
+  //    publik tidak pernah dipakai.
+  const keys = slugs.map((s) => `ide_bisnis_cms_${s.replaceAll("-", "_")}`);
+  const pq = new URLSearchParams({
+    select: "key,value",
+    limit: "10",
+  });
+  pq.set(
+    "or",
+    `(${keys.map((k) => `key.eq.${k}`).join(",")},${
+      keys.map((k) => `key.like.${k}_optimasi_*`).join(",")
+    })`,
+  );
+  const pub = await serviceRest(`/rest/v1/site_content?${pq}`);
+  if (pub.status === 200 && Array.isArray(pub.data)) {
+    let best: { at: string; content: NormalizedContent } | null = null;
+    for (const raw of pub.data as JsonRecord[]) {
+      let value: unknown = raw.value;
+      if (typeof value === "string") {
+        try {
+          value = JSON.parse(value);
+        } catch {
+          continue;
+        }
+      }
+      const doc = (value && typeof value === "object" && !Array.isArray(value))
+        ? value as JsonRecord
+        : {};
+      const status = typeof doc.status === "string"
+        ? doc.status.toLowerCase()
+        : "";
+      if (status !== "tayang" && status !== "tampil" &&
+          status !== "published") continue;
+      const content = normalizeContent(doc.content);
+      if (!content || !isFullContent(content)) continue;
+      const at = typeof doc.updatedAt === "string" ? doc.updatedAt : "";
+      if (!best || at >= best.at) best = { at, content };
+    }
+    if (best) {
+      return { content: best.content, source: "cms_public_legacy", draftPrivate };
+    }
+  }
+  return { content: null, source: null, draftPrivate };
+}
+
+async function resolveBlueprint(
   body: JsonRecord,
-): { chapter: number; item: number; itemKey: string } | null {
-  let chapter = -1;
-  let item = -1;
-  if (typeof body.item_key === 'string') {
-    const m = /^(v2-)?bab(\d+)-(\d+)$/.exec(body.item_key);
-    if (!m) return null;
-    chapter = Number(m[2]) - 1;
-    item = Number(m[3]) - 1;
-    if (body.item_key !== itemKeyOf(b, chapter, item)) return null;
-  } else if (Number.isInteger(body.chapter_index) &&
-             Number.isInteger(body.item_index)) {
-    chapter = body.chapter_index as number;
-    item = body.item_index as number;
-  } else {
+): Promise<ResolvedBlueprint | null> {
+  const requestedKey = typeof body.blueprint_key === "string"
+    ? body.blueprint_key
+    : null;
+  const requestedSlugRaw = typeof body.blueprint_slug === "string"
+    ? body.blueprint_slug
+    : null;
+  if (requestedKey !== null && !BLUEPRINT_KEY_RE.test(requestedKey)) {
     return null;
   }
-  if (chapter < 0 || chapter >= b.checklistCounts.length ||
-      item < 0 || item >= (b.checklistCounts[chapter] ?? 0)) return null;
-  return { chapter, item, itemKey: itemKeyOf(b, chapter, item) };
+  if (requestedSlugRaw !== null && !SLUG_RE.test(requestedSlugRaw)) {
+    return null;
+  }
+  if (!requestedKey && !requestedSlugRaw) return null;
+  const requestedSlug = requestedSlugRaw
+    ? stripRevisionSlug(requestedSlugRaw)
+    : null;
+
+  const catalog = await fetchCatalog();
+  const known = KNOWN_BLUEPRINTS.find((b) =>
+    (requestedKey && b.key === requestedKey) ||
+    (requestedSlug &&
+      (b.catalogSlug === requestedSlug || b.websiteSlug === requestedSlug))
+  );
+  const entry = catalog.find((e) =>
+    (requestedKey && e.key === requestedKey) ||
+    (requestedSlug && stripRevisionSlug(e.slug) === requestedSlug) ||
+    (known && e.key === known.key)
+  ) ?? null;
+  if (requestedKey && entry && entry.key !== requestedKey) return null;
+  if (
+    requestedKey && known && known.key !== requestedKey &&
+    requestedSlug
+  ) return null;
+
+  const key = entry?.key ?? known?.key ?? requestedKey;
+  const catalogSlug = entry ? stripRevisionSlug(entry.slug) : known?.catalogSlug ?? requestedSlug;
+  if (!key || !catalogSlug) return null;
+  const websiteSlug = websiteSlugFor(key, catalogSlug);
+
+  const cacheKey = `${key}|${catalogSlug}`;
+  const cached = contentCache.get(cacheKey);
+  if (cached && Date.now() - cached.at < CACHE_TTL_MS) {
+    // Entri katalog bisa berubah status/harga: pakai yang segar.
+    return { ...cached.value, entry };
+  }
+
+  const { content, source, draftPrivate } = await loadContent(
+    catalogSlug,
+    websiteSlug,
+  );
+  // Draft CMS privat + katalog belum tampil = belum terbit,
+  // isi lengkap tidak keluar untuk siapa pun. Katalog tampil
+  // adalah keputusan terbit yang sah (versi tayang terakhir
+  // tetap dilayani walau dokumen kembali draft di Control).
+  const contentPublished = Boolean(content) &&
+    !(draftPrivate && source !== "cms_private" && !catalogIsPublic(entry));
+  const resolved: ResolvedBlueprint = {
+    key,
+    catalogSlug,
+    websiteSlug,
+    entry,
+    content,
+    contentSource: source,
+    contentPublished,
+    structure: content
+      ? structureFromContent(content, (c, i) => itemKeyOf(key, c, i))
+      : null,
+  };
+  contentCache.set(cacheKey, { at: Date.now(), value: resolved });
+  return resolved;
 }
+
+/* --- Pesanan terverifikasi --- */
+
+interface VerifiedOrder {
+  blueprint_key: string;
+  blueprint_slug: string;
+  package_key: string;
+}
+
+async function verifiedOrders(gid: string): Promise<VerifiedOrder[]> {
+  const q = new URLSearchParams({
+    select: "blueprint_key,blueprint_slug,package_key",
+    global_identity_id: `eq.${gid}`,
+    status: "eq.terverifikasi",
+    limit: "200",
+  });
+  const res = await serviceRest(`/rest/v1/ide_bisnis_orders?${q}`);
+  if (res.status !== 200 || !Array.isArray(res.data)) {
+    throw new Error("orders read failed");
+  }
+  return res.data as VerifiedOrder[];
+}
+
+function verifiedPackagesFor(
+  orders: VerifiedOrder[],
+  b: ResolvedBlueprint,
+): string[] {
+  return orders
+    .filter((o) =>
+      o.blueprint_key === b.key ||
+      stripRevisionSlug(String(o.blueprint_slug ?? "")) === b.catalogSlug ||
+      stripRevisionSlug(String(o.blueprint_slug ?? "")) === b.websiteSlug
+    )
+    .map((o) => String(o.package_key));
+}
+
+async function entitlementFor(gid: string, b: ResolvedBlueprint) {
+  const orders = await verifiedOrders(gid);
+  return decideEntitlement({
+    authenticated: true,
+    contentPublished: b.contentPublished,
+    catalogEntry: b.entry,
+    verifiedPackages: verifiedPackagesFor(orders, b),
+  });
+}
+
+/* --- Baris milik pengguna --- */
 
 const PROGRESS_COLUMNS =
-  'blueprint_key,blueprint_slug,chapter_index,item_index,item_key,done,verified_at,updated_at';
+  "blueprint_key,blueprint_slug,chapter_index,item_index,item_key,done,verified_at,updated_at";
 const WORKSHEET_COLUMNS =
-  'blueprint_key,blueprint_slug,field_key,chapter_index,value,data,updated_at';
+  "blueprint_key,blueprint_slug,field_key,chapter_index,value,data,updated_at";
 const TEMPLATE_EDIT_COLUMNS =
-  'blueprint_key,blueprint_slug,document_id,content,updated_at';
+  "blueprint_key,blueprint_slug,document_id,content,updated_at";
 
-function publicProgress(row: JsonRecord): JsonRecord {
-  const b = BY_KEY.get(String(row.blueprint_key));
-  return { ...row, website_slug: b?.websiteSlug ?? row.blueprint_slug };
-}
-function publicWorksheet(row: JsonRecord): JsonRecord {
-  const b = BY_KEY.get(String(row.blueprint_key));
-  return { ...row, website_slug: b?.websiteSlug ?? row.blueprint_slug };
-}
-function publicTemplateEdit(row: JsonRecord): JsonRecord {
-  const b = BY_KEY.get(String(row.blueprint_key));
-  return { ...row, website_slug: b?.websiteSlug ?? row.blueprint_slug };
+function withWebsiteSlug(row: JsonRecord): JsonRecord {
+  const key = String(row.blueprint_key ?? "");
+  const slug = String(row.blueprint_slug ?? "");
+  return { ...row, website_slug: websiteSlugFor(key, slug) };
 }
 
 async function ownRows(
@@ -339,14 +487,14 @@ async function ownRows(
   const q = new URLSearchParams({
     select: columns,
     global_identity_id: `eq.${gid}`,
-    order: table === 'ide_bisnis_progress'
-      ? 'blueprint_key.asc,chapter_index.asc,item_index.asc'
-      : table === 'ide_bisnis_template_edits'
-        ? 'blueprint_key.asc,document_id.asc'
-        : 'blueprint_key.asc,chapter_index.asc,field_key.asc',
-    limit: '1000',
+    order: table === "ide_bisnis_progress"
+      ? "blueprint_key.asc,chapter_index.asc,item_index.asc"
+      : table === "ide_bisnis_template_edits"
+        ? "blueprint_key.asc,document_id.asc"
+        : "blueprint_key.asc,chapter_index.asc,field_key.asc",
+    limit: "1000",
   });
-  if (blueprintKey) q.set('blueprint_key', `eq.${blueprintKey}`);
+  if (blueprintKey) q.set("blueprint_key", `eq.${blueprintKey}`);
   const res = await serviceRest(`/rest/v1/${table}?${q}`);
   if (res.status !== 200 || !Array.isArray(res.data)) {
     throw new Error(`${table} read failed`);
@@ -354,128 +502,238 @@ async function ownRows(
   return res.data as JsonRecord[];
 }
 
-/** Blueprint yang akses belajarnya terbuka: pesanan terverifikasi milik gid. */
-async function ownedBlueprintKeys(gid: string): Promise<Set<string>> {
-  const q = new URLSearchParams({
-    select: 'blueprint_key',
-    global_identity_id: `eq.${gid}`,
-    status: 'eq.terverifikasi',
-    limit: '100',
-  });
-  const res = await serviceRest(`/rest/v1/ide_bisnis_orders?${q}`);
-  if (res.status !== 200 || !Array.isArray(res.data)) {
-    throw new Error('orders read failed');
-  }
-  return new Set((res.data as JsonRecord[]).map((r) => String(r.blueprint_key)));
-}
-
-/** Gerbang editor Template SOP: pesanan paket +Template terverifikasi. */
-async function templateEditorBlueprintKeys(gid: string): Promise<Set<string>> {
-  const q = new URLSearchParams({
-    select: 'blueprint_key',
-    global_identity_id: `eq.${gid}`,
-    status: 'eq.terverifikasi',
-    package_key: 'eq.blueprint_app_template',
-    limit: '100',
-  });
-  const res = await serviceRest(`/rest/v1/ide_bisnis_orders?${q}`);
-  if (res.status !== 200 || !Array.isArray(res.data)) {
-    throw new Error('orders read failed');
-  }
-  return new Set((res.data as JsonRecord[]).map((r) => String(r.blueprint_key)));
-}
-
-interface TemplateEditContent {
-  title: string;
-  purpose: string;
-  useWhen: string;
-  sections: { heading: string; items: string[] }[];
-}
-
-function trimmedText(value: unknown, max: number): string | null {
-  if (typeof value !== 'string') return null;
-  const trimmed = value.trim();
-  return trimmed && trimmed.length <= max ? trimmed : null;
-}
-
-/** Validasi isi salinan persis batas editor/preview; poin kosong ditolak. */
-function parseTemplateEditContent(value: unknown): TemplateEditContent | null {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
-  const row = value as JsonRecord;
-  const title = trimmedText(row.title, 200);
-  const purpose = trimmedText(row.purpose, 1000);
-  const useWhen = trimmedText(row.useWhen, 1000);
-  if (!title || !purpose || !useWhen) return null;
-  if (!Array.isArray(row.sections) || row.sections.length < 1 ||
-      row.sections.length > 30) return null;
-  const sections: TemplateEditContent['sections'] = [];
-  for (const rawSection of row.sections as unknown[]) {
-    if (!rawSection || typeof rawSection !== 'object' ||
-        Array.isArray(rawSection)) return null;
-    const section = rawSection as JsonRecord;
-    const heading = trimmedText(section.heading, 200);
-    if (!heading) return null;
-    if (!Array.isArray(section.items) || section.items.length < 1 ||
-        section.items.length > 60) return null;
-    const items: string[] = [];
-    for (const rawItem of section.items as unknown[]) {
-      const item = trimmedText(rawItem, 2000);
-      if (!item) return null;
-      items.push(item);
-    }
-    sections.push({ heading, items });
-  }
-  return { title, purpose, useWhen, sections };
-}
-
-function parseTemplateTarget(
+async function getState(
   body: JsonRecord,
-): { b: Blueprint; documentId: string } | null {
-  const b = resolveBlueprint(body);
-  const documentId = typeof body.document_id === 'string'
-    ? body.document_id : '';
-  if (!b || !/^[a-z0-9][a-z0-9-]{0,79}$/.test(documentId)) return null;
-  return { b, documentId };
+  gid: string,
+  origin: string | null,
+): Promise<Response> {
+  const hasFilter = body.blueprint_key !== undefined ||
+    body.blueprint_slug !== undefined;
+  const filter = hasFilter ? await resolveBlueprint(body) : undefined;
+  if (filter === null) return fail("invalid_request", 400, origin);
+  const [progress, worksheet, templateEdits, orders, catalog, favorites] =
+    await Promise.all([
+      ownRows("ide_bisnis_progress", PROGRESS_COLUMNS, gid, filter?.key),
+      ownRows("ide_bisnis_worksheet_entries", WORKSHEET_COLUMNS, gid, filter?.key),
+      ownRows("ide_bisnis_template_edits", TEMPLATE_EDIT_COLUMNS, gid, filter?.key),
+      verifiedOrders(gid),
+      fetchCatalog(),
+      favoriteSlugs(gid),
+    ]);
+  const ownedKeys = new Set(orders.map((o) => o.blueprint_key));
+  const entitlements: JsonRecord = {};
+  const addEntitlement = (
+    key: string,
+    catalogSlug: string,
+    entry: CatalogEntry | null,
+    structure: ContentStructure | null,
+  ) => {
+    const websiteSlug = websiteSlugFor(key, catalogSlug);
+    const packages = orders
+      .filter((o) => o.blueprint_key === key)
+      .map((o) => String(o.package_key));
+    entitlements[key] = {
+      blueprint_slug: catalogSlug,
+      website_slug: websiteSlug,
+      owned: ownedKeys.has(key),
+      owned_package: packages.includes("blueprint_app_template")
+        ? "blueprint_app_template"
+        : packages.includes("blueprint_template")
+          ? "blueprint_template"
+          : packages[0] ?? null,
+      free: isFreeBlueprint(entry),
+      free_chapters: FREE_CHAPTERS,
+      chapter_count: structure?.checklistCounts.length ??
+        (typeof entry?.chapterCount === "number" ? entry.chapterCount : null),
+      checklist_counts: structure?.checklistCounts ?? null,
+    };
+  };
+  for (const entry of catalog) {
+    if (catalogIsPublic(entry) || ownedKeys.has(entry.key)) {
+      addEntitlement(
+        entry.key,
+        stripRevisionSlug(entry.slug),
+        entry,
+        filter?.key === entry.key ? filter.structure : null,
+      );
+    }
+  }
+  for (const known of KNOWN_BLUEPRINTS) {
+    if (!entitlements[known.key]) {
+      addEntitlement(
+        known.key,
+        known.catalogSlug,
+        catalog.find((e) => e.key === known.key) ?? null,
+        filter?.key === known.key ? filter.structure : null,
+      );
+    }
+  }
+  if (filter && !entitlements[filter.key]) {
+    addEntitlement(filter.key, filter.catalogSlug, filter.entry, filter.structure);
+  }
+  return json({
+    ok: true,
+    progress: progress.map(withWebsiteSlug),
+    worksheet: worksheet.map(withWebsiteSlug),
+    template_edits: templateEdits.map(withWebsiteSlug),
+    owned_blueprint_keys: [...ownedKeys],
+    favorites,
+    entitlements,
+  }, 200, origin);
 }
+
+/* Favorit server per akun (ide_bisnis_favorites, migrasi audit
+   aliran DB). Tabel belum ada (deploy Edge mendahului migrasi)
+   -> daftar kosong, client memakai salinan lokalnya; toggle
+   gagal jujur 503 supaya client tahu belum tersimpan server. */
+async function favoriteSlugs(gid: string): Promise<string[]> {
+  const q = new URLSearchParams({
+    select: "blueprint_key,blueprint_slug",
+    global_identity_id: `eq.${gid}`,
+    order: "created_at.desc",
+    limit: "200",
+  });
+  const res = await serviceRest(`/rest/v1/ide_bisnis_favorites?${q}`);
+  if (res.status !== 200 || !Array.isArray(res.data)) return [];
+  return (res.data as JsonRecord[]).map((r) =>
+    websiteSlugFor(String(r.blueprint_key ?? ""), String(r.blueprint_slug ?? ""))
+  );
+}
+
+async function toggleFavorite(
+  body: JsonRecord,
+  gid: string,
+  origin: string | null,
+): Promise<Response> {
+  const b = await resolveBlueprint(body);
+  if (!b) return fail("invalid_request", 400, origin);
+  if (typeof body.favorite !== "boolean") {
+    return fail("invalid_request", 400, origin);
+  }
+  if (body.favorite) {
+    const res = await serviceRest(
+      "/rest/v1/ide_bisnis_favorites?on_conflict=global_identity_id,blueprint_key",
+      {
+        method: "POST",
+        headers: { Prefer: "resolution=merge-duplicates" },
+        body: JSON.stringify([{
+          global_identity_id: gid,
+          blueprint_key: b.key,
+          blueprint_slug: b.catalogSlug,
+        }]),
+      },
+    );
+    if (res.status !== 200 && res.status !== 201) {
+      return fail("favorites_unavailable", 503, origin);
+    }
+  } else {
+    const q = new URLSearchParams({
+      global_identity_id: `eq.${gid}`,
+      blueprint_key: `eq.${b.key}`,
+    });
+    const res = await serviceRest(`/rest/v1/ide_bisnis_favorites?${q}`, {
+      method: "DELETE",
+    });
+    if (res.status !== 200 && res.status !== 204) {
+      return fail("favorites_unavailable", 503, origin);
+    }
+  }
+  return json({
+    ok: true,
+    favorite: body.favorite,
+    favorites: await favoriteSlugs(gid),
+  }, 200, origin);
+}
+
+/* Isi lengkap hanya untuk yang berhak; penolakan tidak membawa
+   sepotong pun isi Bab 3+/SOP lengkap. */
+async function getPaidContent(
+  body: JsonRecord,
+  gid: string,
+  origin: string | null,
+): Promise<Response> {
+  const b = await resolveBlueprint(body);
+  if (!b) return fail("invalid_request", 400, origin);
+  if (!b.content) {
+    return fail("content_not_available", 404, origin, {
+      blueprint_key: b.key,
+      website_slug: b.websiteSlug,
+    });
+  }
+  const decision = await entitlementFor(gid, b);
+  const entitlement = {
+    materi: decision.materi,
+    sop_full: decision.sopFull,
+    free: decision.free,
+    owned_package: decision.ownedPackage,
+  };
+  if (!decision.materi) {
+    return fail(decision.reason, 403, origin, {
+      blueprint_key: b.key,
+      blueprint_slug: b.catalogSlug,
+      website_slug: b.websiteSlug,
+      entitlement,
+    });
+  }
+  return json({
+    ok: true,
+    blueprint_key: b.key,
+    blueprint_slug: b.catalogSlug,
+    website_slug: b.websiteSlug,
+    source: b.contentSource,
+    entitlement,
+    chapters: b.content.chapters,
+    worksheet: b.content.worksheet,
+    sop: decision.sopFull
+      ? b.content.sop
+      : pruneSopToSample(b.content.sop),
+  }, 200, origin);
+}
+
+/* --- Worksheet + checklist --- */
 
 interface LearningState {
   doneSet: Set<string>;
   values: Map<string, string>;
 }
 
-async function learningState(gid: string, b: Blueprint): Promise<LearningState> {
+async function learningState(
+  gid: string,
+  b: ResolvedBlueprint,
+): Promise<LearningState> {
   const [progress, worksheet] = await Promise.all([
-    ownRows('ide_bisnis_progress', PROGRESS_COLUMNS, gid, b.key),
-    ownRows('ide_bisnis_worksheet_entries', WORKSHEET_COLUMNS, gid, b.key),
+    ownRows("ide_bisnis_progress", PROGRESS_COLUMNS, gid, b.key),
+    ownRows("ide_bisnis_worksheet_entries", WORKSHEET_COLUMNS, gid, b.key),
   ]);
   return {
-    doneSet: new Set(progress.filter((r) => r.done === true)
-      .map((r) => String(r.item_key))),
-    values: new Map(worksheet.map((r) =>
-      [String(r.field_key), String(r.value ?? '')])),
+    doneSet: new Set(
+      progress.filter((r) => r.done === true).map((r) => String(r.item_key)),
+    ),
+    values: new Map(
+      worksheet.map((r) => [String(r.field_key), String(r.value ?? "")]),
+    ),
   };
 }
 
 function itemVerified(
-  b: Blueprint,
+  b: ResolvedBlueprint,
   state: LearningState,
   chapter: number,
   item: number,
 ): boolean {
-  if (!state.doneSet.has(itemKeyOf(b, chapter, item))) return false;
-  if (b.key !== 'IB-SNACK-BOX') return true;
-  const required = SNACK_REQUIRED_FIELDS[`${chapter}-${item}`] ?? [];
-  return required.every((f) => (state.values.get(f) ?? '').trim());
+  if (!state.doneSet.has(itemKeyOf(b.key, chapter, item))) return false;
+  const required = b.structure?.requiredByItem.get(`${chapter}-${item}`) ?? [];
+  return required.every((f) => (state.values.get(f) ?? "").trim());
 }
 
-/** Bab pertama sebelum `chapter` yang checklist-nya belum penuh, atau null. */
 function prerequisiteChapter(
-  b: Blueprint,
+  b: ResolvedBlueprint,
   state: LearningState,
   chapter: number,
 ): number | null {
+  const counts = b.structure?.checklistCounts ?? [];
   for (let p = 0; p < chapter; p++) {
-    const total = b.checklistCounts[p] ?? 0;
+    const total = counts[p] ?? 0;
     for (let j = 0; j < total; j++) {
       if (!itemVerified(b, state, p, j)) return p;
     }
@@ -483,95 +741,73 @@ function prerequisiteChapter(
   return null;
 }
 
-async function getState(
-  body: JsonRecord,
-  gid: string,
-  origin: string | null,
-): Promise<Response> {
-  const filter = (body.blueprint_key !== undefined ||
-                  body.blueprint_slug !== undefined)
-    ? resolveBlueprint(body) : undefined;
-  if (filter === null) return fail('invalid_request', 400, origin);
-  const [progress, worksheet, templateEdits, owned] = await Promise.all([
-    ownRows('ide_bisnis_progress', PROGRESS_COLUMNS, gid, filter?.key),
-    ownRows('ide_bisnis_worksheet_entries', WORKSHEET_COLUMNS, gid, filter?.key),
-    // Salinan edit Template SOP milik gid sesi saja; salinan lama tetap
-    // terbaca pemiliknya walau hak editnya sedang tidak aktif.
-    ownRows('ide_bisnis_template_edits', TEMPLATE_EDIT_COLUMNS, gid, filter?.key),
-    ownedBlueprintKeys(gid),
-  ]);
-  const entitlements: JsonRecord = {};
-  for (const b of BLUEPRINTS) {
-    entitlements[b.key] = {
-      blueprint_slug: b.slug,
-      website_slug: b.websiteSlug,
-      owned: owned.has(b.key),
-      free_chapters: FREE_CHAPTERS,
-      chapter_count: b.checklistCounts.length,
-      checklist_counts: b.checklistCounts,
-    };
-  }
-  return json({
-    ok: true,
-    progress: progress.map(publicProgress),
-    worksheet: worksheet.map(publicWorksheet),
-    template_edits: templateEdits.map(publicTemplateEdit),
-    owned_blueprint_keys: [...owned],
-    entitlements,
-  }, 200, origin);
-}
-
 async function saveWorksheet(
   body: JsonRecord,
   gid: string,
   origin: string | null,
 ): Promise<Response> {
-  const b = resolveBlueprint(body);
-  if (!b) return fail('invalid_request', 400, origin);
-  if (b.key !== 'IB-SNACK-BOX') {
-    return fail('worksheet_not_available', 409, origin);
+  const b = await resolveBlueprint(body);
+  if (!b) return fail("invalid_request", 400, origin);
+  if (!b.structure || b.structure.fieldChapter.size === 0) {
+    return fail("worksheet_not_available", 409, origin);
   }
-  if (!Array.isArray(body.entries) || body.entries.length < 1 ||
-      body.entries.length > MAX_ENTRIES) {
-    return fail('invalid_request', 400, origin);
+  if (
+    !Array.isArray(body.entries) || body.entries.length < 1 ||
+    body.entries.length > MAX_ENTRIES
+  ) {
+    return fail("invalid_request", 400, origin);
   }
-  const entries: { field: string; chapter: number; value: string;
-                   data: JsonRecord }[] = [];
+  const entries: {
+    field: string;
+    chapter: number;
+    value: string;
+    data: JsonRecord;
+  }[] = [];
   const seen = new Set<string>();
   for (const raw of body.entries as unknown[]) {
-    const e = raw as JsonRecord;
-    const field = typeof e?.field_key === 'string' ? e.field_key : '';
-    const chapter = SNACK_FIELD_CHAPTER.get(field);
-    if (chapter === undefined || seen.has(field) ||
-        typeof e.value !== 'string' || e.value.length > MAX_VALUE_CHARS) {
-      return fail('invalid_request', 400, origin);
+    const e = (raw && typeof raw === "object" && !Array.isArray(raw))
+      ? raw as JsonRecord
+      : {};
+    const field = typeof e.field_key === "string" ? e.field_key : "";
+    const chapter = b.structure.fieldChapter.get(field);
+    if (
+      chapter === undefined || seen.has(field) ||
+      typeof e.value !== "string" || e.value.length > MAX_VALUE_CHARS
+    ) {
+      return fail("invalid_request", 400, origin);
     }
     const data = e.data === undefined ? {} : e.data;
-    if (!data || typeof data !== 'object' || Array.isArray(data) ||
-        JSON.stringify(data).length > 4000) {
-      return fail('invalid_request', 400, origin);
+    if (
+      !data || typeof data !== "object" || Array.isArray(data) ||
+      JSON.stringify(data).length > 4000
+    ) {
+      return fail("invalid_request", 400, origin);
     }
     seen.add(field);
-    entries.push({ field, chapter, value: e.value.trim(), data: data as JsonRecord });
+    entries.push({
+      field,
+      chapter,
+      value: e.value.trim(),
+      data: data as JsonRecord,
+    });
   }
 
-  // Gerbang bab berbayar + berurutan untuk isian terisi; kosong = hapus,
-  // selalu boleh (termasuk membatalkan verifikasi item pemiliknya).
+  // Gerbang bab berbayar + berurutan untuk isian terisi; kosong =
+  // hapus, selalu boleh. Blueprint gratis yang masuk ikut terbuka.
   const filled = entries.filter((e) => e.value);
   if (filled.some((e) => e.chapter >= FREE_CHAPTERS)) {
-    const owned = await ownedBlueprintKeys(gid);
-    if (!owned.has(b.key)) return fail('not_owned', 403, origin);
+    const decision = await entitlementFor(gid, b);
+    if (!decision.materi) return fail("not_owned", 403, origin);
   }
   const maxFilledChapter = Math.max(-1, ...filled.map((e) => e.chapter));
   if (maxFilledChapter >= 1) {
     const state = await learningState(gid, b);
-    // Nilai yang sedang disimpan ikut dihitung untuk kolom inti bab
-    // sebelumnya bila satu request mengisi lintas bab berurutan.
     for (const e of filled) state.values.set(e.field, e.value);
     const prereq = prerequisiteChapter(b, state, maxFilledChapter);
     if (prereq !== null) {
-      return fail('checklist_locked', 409, origin,
-        { prerequisite_chapter: prereq + 1 });
+      return fail("checklist_locked", 409, origin, {
+        prerequisite_chapter: prereq + 1,
+      });
     }
   }
 
@@ -579,7 +815,7 @@ async function saveWorksheet(
   const upserts = filled.map((e) => ({
     global_identity_id: gid,
     blueprint_key: b.key,
-    blueprint_slug: b.slug,
+    blueprint_slug: b.catalogSlug,
     field_key: e.field,
     chapter_index: e.chapter,
     value: e.value,
@@ -589,17 +825,17 @@ async function saveWorksheet(
   let savedRows: JsonRecord[] = [];
   if (upserts.length > 0) {
     const res = await serviceRest(
-      '/rest/v1/ide_bisnis_worksheet_entries' +
-      `?on_conflict=global_identity_id,blueprint_key,field_key&select=${WORKSHEET_COLUMNS}`,
+      "/rest/v1/ide_bisnis_worksheet_entries" +
+        `?on_conflict=global_identity_id,blueprint_key,field_key&select=${WORKSHEET_COLUMNS}`,
       {
-        method: 'POST',
-        headers: { Prefer: 'resolution=merge-duplicates,return=representation' },
+        method: "POST",
+        headers: { Prefer: "resolution=merge-duplicates,return=representation" },
         body: JSON.stringify(upserts),
       },
     );
     if ((res.status !== 200 && res.status !== 201) || !Array.isArray(res.data)) {
       console.error(`ide-bisnis-learning save worksheet gagal: HTTP ${res.status}`);
-      return fail('server_error', 500, origin);
+      return fail("server_error", 500, origin);
     }
     savedRows = res.data as JsonRecord[];
   }
@@ -610,39 +846,39 @@ async function saveWorksheet(
     const q = new URLSearchParams({
       global_identity_id: `eq.${gid}`,
       blueprint_key: `eq.${b.key}`,
-      field_key: `in.(${cleared.map((e) => e.field).join(',')})`,
-      select: 'field_key',
+      field_key: `in.(${cleared.map((e) => e.field).join(",")})`,
+      select: "field_key",
     });
-    const res = await serviceRest(`/rest/v1/ide_bisnis_worksheet_entries?${q}`, {
-      method: 'DELETE',
-      headers: { Prefer: 'return=representation' },
-    });
+    const res = await serviceRest(
+      `/rest/v1/ide_bisnis_worksheet_entries?${q}`,
+      { method: "DELETE", headers: { Prefer: "return=representation" } },
+    );
     if (res.status !== 200 || !Array.isArray(res.data)) {
       console.error(`ide-bisnis-learning hapus worksheet gagal: HTTP ${res.status}`);
-      return fail('server_error', 500, origin);
+      return fail("server_error", 500, origin);
     }
     deleted = res.data.length;
   }
 
-  // Mengosongkan kolom inti membatalkan verifikasi item pemiliknya:
-  // checklist tidak boleh tetap selesai dengan data inti bolong.
-  const unverified = [...new Set(cleared
-    .map((e) => SNACK_REQUIRED_FIELD_ITEM.get(e.field))
-    .filter((k): k is string => !!k))];
+  const unverified = [...new Set(
+    cleared
+      .map((e) => b.structure?.requiredFieldItem.get(e.field))
+      .filter((k): k is string => Boolean(k)),
+  )];
   if (unverified.length > 0) {
     const q = new URLSearchParams({
       global_identity_id: `eq.${gid}`,
       blueprint_key: `eq.${b.key}`,
-      item_key: `in.(${unverified.join(',')})`,
-      done: 'eq.true',
+      item_key: `in.(${unverified.join(",")})`,
+      done: "eq.true",
     });
     const res = await serviceRest(`/rest/v1/ide_bisnis_progress?${q}`, {
-      method: 'PATCH',
+      method: "PATCH",
       body: JSON.stringify({ done: false, verified_at: null, updated_at: now }),
     });
     if (res.status !== 200 && res.status !== 204) {
       console.error(`ide-bisnis-learning unverify otomatis gagal: HTTP ${res.status}`);
-      return fail('server_error', 500, origin);
+      return fail("server_error", 500, origin);
     }
   }
 
@@ -651,13 +887,42 @@ async function saveWorksheet(
     saved: savedRows.length,
     deleted,
     unverified_item_keys: unverified,
-    worksheet: savedRows.map(publicWorksheet),
+    worksheet: savedRows.map(withWebsiteSlug),
   }, 200, origin);
+}
+
+function parseItem(
+  b: ResolvedBlueprint,
+  body: JsonRecord,
+): { chapter: number; item: number; itemKey: string } | null {
+  const counts = b.structure?.checklistCounts;
+  if (!counts) return null;
+  let chapter = -1;
+  let item = -1;
+  if (typeof body.item_key === "string") {
+    const m = /^(v2-)?bab(\d+)-(\d+)$/.exec(body.item_key);
+    if (!m) return null;
+    chapter = Number(m[2]) - 1;
+    item = Number(m[3]) - 1;
+    if (body.item_key !== itemKeyOf(b.key, chapter, item)) return null;
+  } else if (
+    Number.isInteger(body.chapter_index) && Number.isInteger(body.item_index)
+  ) {
+    chapter = body.chapter_index as number;
+    item = body.item_index as number;
+  } else {
+    return null;
+  }
+  if (
+    chapter < 0 || chapter >= counts.length ||
+    item < 0 || item >= (counts[chapter] ?? 0)
+  ) return null;
+  return { chapter, item, itemKey: itemKeyOf(b.key, chapter, item) };
 }
 
 async function upsertProgress(
   gid: string,
-  b: Blueprint,
+  b: ResolvedBlueprint,
   chapter: number,
   item: number,
   itemKey: string,
@@ -665,15 +930,15 @@ async function upsertProgress(
 ): Promise<JsonRecord> {
   const now = new Date().toISOString();
   const res = await serviceRest(
-    '/rest/v1/ide_bisnis_progress' +
-    `?on_conflict=global_identity_id,blueprint_key,item_key&select=${PROGRESS_COLUMNS}`,
+    "/rest/v1/ide_bisnis_progress" +
+      `?on_conflict=global_identity_id,blueprint_key,item_key&select=${PROGRESS_COLUMNS}`,
     {
-      method: 'POST',
-      headers: { Prefer: 'resolution=merge-duplicates,return=representation' },
+      method: "POST",
+      headers: { Prefer: "resolution=merge-duplicates,return=representation" },
       body: JSON.stringify({
         global_identity_id: gid,
         blueprint_key: b.key,
-        blueprint_slug: b.slug,
+        blueprint_slug: b.catalogSlug,
         chapter_index: chapter,
         item_index: item,
         item_key: itemKey,
@@ -683,11 +948,13 @@ async function upsertProgress(
       }),
     },
   );
-  if ((res.status !== 200 && res.status !== 201) ||
-      !Array.isArray(res.data) || !res.data[0]) {
+  if (
+    (res.status !== 200 && res.status !== 201) ||
+    !Array.isArray(res.data) || !res.data[0]
+  ) {
     throw new Error(`progress upsert failed HTTP ${res.status}`);
   }
-  return publicProgress(res.data[0] as JsonRecord);
+  return withWebsiteSlug(res.data[0] as JsonRecord);
 }
 
 async function verifyChecklist(
@@ -696,37 +963,100 @@ async function verifyChecklist(
   origin: string | null,
   done: boolean,
 ): Promise<Response> {
-  const b = resolveBlueprint(body);
-  if (!b) return fail('invalid_request', 400, origin);
+  const b = await resolveBlueprint(body);
+  if (!b) return fail("invalid_request", 400, origin);
   const parsed = parseItem(b, body);
-  if (!parsed) return fail('invalid_request', 400, origin);
+  if (!parsed) return fail("invalid_request", 400, origin);
   const { chapter, item, itemKey } = parsed;
 
   if (done) {
-    // Aksi eksplisit verify saja yang sampai sini. Bab berbayar wajib
-    // pesanan terverifikasi; bab gratis tetap berurutan + data inti penuh.
     if (chapter >= FREE_CHAPTERS) {
-      const owned = await ownedBlueprintKeys(gid);
-      if (!owned.has(b.key)) return fail('not_owned', 403, origin);
+      const decision = await entitlementFor(gid, b);
+      if (!decision.materi) return fail("not_owned", 403, origin);
     }
     const state = await learningState(gid, b);
     const prereq = prerequisiteChapter(b, state, chapter);
     if (prereq !== null) {
-      return fail('checklist_locked', 409, origin,
-        { prerequisite_chapter: prereq + 1 });
+      return fail("checklist_locked", 409, origin, {
+        prerequisite_chapter: prereq + 1,
+      });
     }
-    if (b.key === 'IB-SNACK-BOX') {
-      const required = SNACK_REQUIRED_FIELDS[`${chapter}-${item}`] ?? [];
-      const missing = required.filter((f) => !(state.values.get(f) ?? '').trim());
-      if (missing.length > 0) {
-        return fail('worksheet_incomplete', 409, origin,
-          { missing_fields: missing });
-      }
+    const required = b.structure?.requiredByItem.get(`${chapter}-${item}`) ?? [];
+    const missing = required.filter((f) => !(state.values.get(f) ?? "").trim());
+    if (missing.length > 0) {
+      return fail("worksheet_incomplete", 409, origin, {
+        missing_fields: missing,
+      });
     }
   }
-  // unverify tanpa gerbang: pemilik selalu bisa membatalkan tanda selesai.
   const progress = await upsertProgress(gid, b, chapter, item, itemKey, done);
   return json({ ok: true, progress }, 200, origin);
+}
+
+/* --- Salinan edit Template SOP --- */
+
+interface TemplateEditContent {
+  title: string;
+  purpose: string;
+  useWhen: string;
+  sections: { heading: string; items: string[] }[];
+}
+
+function trimmedText(value: unknown, max: number): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed && trimmed.length <= max ? trimmed : null;
+}
+
+function parseTemplateEditContent(value: unknown): TemplateEditContent | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const row = value as JsonRecord;
+  const title = trimmedText(row.title, 200);
+  const purpose = trimmedText(row.purpose, 1000);
+  const useWhen = trimmedText(row.useWhen, 1000);
+  if (!title || !purpose || !useWhen) return null;
+  if (
+    !Array.isArray(row.sections) || row.sections.length < 1 ||
+    row.sections.length > 30
+  ) return null;
+  /* Batas total huruf selaras kuota DB (256 KiB/baris): penolakan
+     terjadi sebelum DB, bukan sesudah upsert gagal. */
+  let totalChars = title.length + purpose.length + useWhen.length;
+  const sections: TemplateEditContent["sections"] = [];
+  for (const rawSection of row.sections as unknown[]) {
+    if (!rawSection || typeof rawSection !== "object" ||
+        Array.isArray(rawSection)) return null;
+    const section = rawSection as JsonRecord;
+    const heading = trimmedText(section.heading, 200);
+    if (!heading) return null;
+    if (
+      !Array.isArray(section.items) || section.items.length < 1 ||
+      section.items.length > 60
+    ) return null;
+    totalChars += heading.length;
+    if (totalChars > 200_000) return null;
+    const items: string[] = [];
+    for (const rawItem of section.items as unknown[]) {
+      const item = trimmedText(rawItem, 2000);
+      if (!item) return null;
+      totalChars += item.length;
+      if (totalChars > 200_000) return null;
+      items.push(item);
+    }
+    sections.push({ heading, items });
+  }
+  return { title, purpose, useWhen, sections };
+}
+
+async function parseTemplateTarget(
+  body: JsonRecord,
+): Promise<{ b: ResolvedBlueprint; documentId: string } | null> {
+  const b = await resolveBlueprint(body);
+  const documentId = typeof body.document_id === "string"
+    ? body.document_id
+    : "";
+  if (!b || !/^[a-z0-9][a-z0-9-]{0,79}$/.test(documentId)) return null;
+  return { b, documentId };
 }
 
 async function saveTemplateEdit(
@@ -734,40 +1064,54 @@ async function saveTemplateEdit(
   gid: string,
   origin: string | null,
 ): Promise<Response> {
-  const target = parseTemplateTarget(body);
-  if (!target) return fail('invalid_request', 400, origin);
+  const target = await parseTemplateTarget(body);
+  if (!target) return fail("invalid_request", 400, origin);
   const content = parseTemplateEditContent(body.content);
-  if (!content) return fail('invalid_request', 400, origin);
-  const entitled = await templateEditorBlueprintKeys(gid);
-  if (!entitled.has(target.b.key)) {
-    return fail('template_not_owned', 403, origin);
+  if (!content) return fail("invalid_request", 400, origin);
+  const decision = await entitlementFor(gid, target.b);
+  if (!decision.sopFull) return fail("template_not_owned", 403, origin);
+  /* document_id wajib dokumen SOP nyata blueprint itu (struktur
+     efektif server), bukan sekadar pola regex: id karangan
+     adalah celah kuota salinan. Konten tidak terbaca = tolak. */
+  const knownDocIds = new Set(
+    (target.b.content?.sop ?? [])
+      .map((doc) => (typeof doc.id === "string" ? doc.id : ""))
+      .filter(Boolean),
+  );
+  if (!knownDocIds.has(target.documentId)) {
+    return fail("invalid_request", 400, origin);
   }
   const now = new Date().toISOString();
   const res = await serviceRest(
-    '/rest/v1/ide_bisnis_template_edits' +
-    '?on_conflict=global_identity_id,blueprint_key,document_id' +
-    `&select=${TEMPLATE_EDIT_COLUMNS}`,
+    "/rest/v1/ide_bisnis_template_edits" +
+      "?on_conflict=global_identity_id,blueprint_key,document_id" +
+      `&select=${TEMPLATE_EDIT_COLUMNS}`,
     {
-      method: 'POST',
-      headers: { Prefer: 'resolution=merge-duplicates,return=representation' },
+      method: "POST",
+      headers: { Prefer: "resolution=merge-duplicates,return=representation" },
       body: JSON.stringify({
         global_identity_id: gid,
         blueprint_key: target.b.key,
-        blueprint_slug: target.b.slug,
+        blueprint_slug: target.b.catalogSlug,
         document_id: target.documentId,
         content,
         updated_at: now,
       }),
     },
   );
-  if ((res.status !== 200 && res.status !== 201) ||
-      !Array.isArray(res.data) || !res.data[0]) {
+  if (
+    (res.status !== 200 && res.status !== 201) ||
+    !Array.isArray(res.data) || !res.data[0]
+  ) {
+    if (JSON.stringify(res.data ?? "").includes("template_edit_quota_exceeded")) {
+      return fail("template_edit_quota_exceeded", 409, origin);
+    }
     console.error(`ide-bisnis-learning save template edit gagal: HTTP ${res.status}`);
-    return fail('server_error', 500, origin);
+    return fail("server_error", 500, origin);
   }
   return json({
     ok: true,
-    template_edit: publicTemplateEdit(res.data[0] as JsonRecord),
+    template_edit: withWebsiteSlug(res.data[0] as JsonRecord),
   }, 200, origin);
 }
 
@@ -776,71 +1120,84 @@ async function resetTemplateEdit(
   gid: string,
   origin: string | null,
 ): Promise<Response> {
-  const target = parseTemplateTarget(body);
-  if (!target) return fail('invalid_request', 400, origin);
-  const entitled = await templateEditorBlueprintKeys(gid);
-  if (!entitled.has(target.b.key)) {
-    return fail('template_not_owned', 403, origin);
-  }
+  const target = await parseTemplateTarget(body);
+  if (!target) return fail("invalid_request", 400, origin);
+  const decision = await entitlementFor(gid, target.b);
+  if (!decision.sopFull) return fail("template_not_owned", 403, origin);
   const q = new URLSearchParams({
     global_identity_id: `eq.${gid}`,
     blueprint_key: `eq.${target.b.key}`,
     document_id: `eq.${target.documentId}`,
-    select: 'document_id',
+    select: "document_id",
   });
-  const res = await serviceRest(`/rest/v1/ide_bisnis_template_edits?${q}`, {
-    method: 'DELETE',
-    headers: { Prefer: 'return=representation' },
-  });
+  const res = await serviceRest(
+    `/rest/v1/ide_bisnis_template_edits?${q}`,
+    { method: "DELETE", headers: { Prefer: "return=representation" } },
+  );
   if (res.status !== 200 || !Array.isArray(res.data)) {
     console.error(`ide-bisnis-learning reset template edit gagal: HTTP ${res.status}`);
-    return fail('server_error', 500, origin);
+    return fail("server_error", 500, origin);
   }
   return json({ ok: true, deleted: res.data.length }, 200, origin);
 }
 
 Deno.serve(async (req) => {
-  const origin = req.headers.get('origin');
-  if (req.method === 'OPTIONS') {
+  const origin = req.headers.get("origin");
+  if (req.method === "OPTIONS") {
     return new Response(null, { status: 204, headers: corsHeaders(origin) });
   }
-  if (req.method !== 'POST') return fail('method_not_allowed', 405, origin);
-  // Origin asing ditolak di server, bukan hanya disembunyikan CORS.
-  // Tanpa Origin = server-ke-server website, tetap wajib JWT sesi valid.
+  if (req.method !== "POST") return fail("method_not_allowed", 405, origin);
   if (origin && !ALLOWED_ORIGINS.includes(origin)) {
-    return fail('origin_not_allowed', 403, origin);
+    return fail("origin_not_allowed", 403, origin);
   }
-  if (!SB_URL || !SB_ANON || !SB_SERVICE) return fail('server_error', 500, origin);
+  if (!SB_URL || !SB_ANON || !SB_SERVICE) {
+    return fail("server_error", 500, origin);
+  }
 
-  const auth = req.headers.get('authorization') || '';
-  const userJwt = auth.toLowerCase().startsWith('bearer ') ? auth.slice(7).trim() : '';
-  if (!userJwt) return fail('no_session', 401, origin);
+  const auth = req.headers.get("authorization") || "";
+  const userJwt = auth.toLowerCase().startsWith("bearer ")
+    ? auth.slice(7).trim()
+    : "";
+  if (!userJwt) return fail("no_session", 401, origin);
 
-  const declared = Number(req.headers.get('content-length') || 0);
-  if (declared > MAX_BODY_BYTES) return fail('body_too_large', 413, origin);
+  const declared = Number(req.headers.get("content-length") || 0);
+  if (declared > MAX_BODY_BYTES) return fail("body_too_large", 413, origin);
   let body: JsonRecord;
   try {
     const text = await req.text();
-    if (text.length > MAX_BODY_BYTES) return fail('body_too_large', 413, origin);
+    if (text.length > MAX_BODY_BYTES) return fail("body_too_large", 413, origin);
     body = JSON.parse(text) as JsonRecord;
   } catch {
-    return fail('invalid_body', 400, origin);
+    return fail("invalid_body", 400, origin);
   }
 
   try {
     const gid = await sessionGid(userJwt);
-    if (!gid) return fail('not_signed_in', 401, origin);
+    if (!gid) return fail("not_signed_in", 401, origin);
     switch (body.action) {
-      case 'get_state': return await getState(body, gid, origin);
-      case 'save_worksheet': return await saveWorksheet(body, gid, origin);
-      case 'verify_checklist': return await verifyChecklist(body, gid, origin, true);
-      case 'unverify_checklist': return await verifyChecklist(body, gid, origin, false);
-      case 'save_template_edit': return await saveTemplateEdit(body, gid, origin);
-      case 'reset_template_edit': return await resetTemplateEdit(body, gid, origin);
-      default: return fail('invalid_request', 400, origin);
+      case "get_state":
+        return await getState(body, gid, origin);
+      case "get_paid_content":
+        return await getPaidContent(body, gid, origin);
+      case "save_worksheet":
+        return await saveWorksheet(body, gid, origin);
+      case "verify_checklist":
+        return await verifyChecklist(body, gid, origin, true);
+      case "unverify_checklist":
+        return await verifyChecklist(body, gid, origin, false);
+      case "save_template_edit":
+        return await saveTemplateEdit(body, gid, origin);
+      case "reset_template_edit":
+        return await resetTemplateEdit(body, gid, origin);
+      case "toggle_favorite":
+        return await toggleFavorite(body, gid, origin);
+      default:
+        return fail("invalid_request", 400, origin);
     }
   } catch (e) {
-    console.error(`ide-bisnis-learning: ${e instanceof Error ? e.message : 'error'}`);
-    return fail('server_error', 500, origin);
+    console.error(
+      `ide-bisnis-learning: ${e instanceof Error ? e.message : "error"}`,
+    );
+    return fail("server_error", 500, origin);
   }
 });
