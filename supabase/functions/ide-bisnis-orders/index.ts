@@ -24,6 +24,10 @@
 // - gid TIDAK pernah dipercaya dari body. JWT diverifikasi ke Supabase Auth,
 //   lalu gid/nama/WA diambil dari RPC account_my_profile memakai JWT sesi itu
 //   (current_global_identity_id: app_metadata.gid -> auth_user_id).
+// - Kode unik pembayaran 3 digit ditentukan trigger DB saat pesanan
+//   dibuat (unique_code 1..999, payable_amount = amount + kode,
+//   unik di antara pesanan aktif); sesudah admin memverifikasi,
+//   nilai kode unik dikreditkan trigger DB ke saldo akun pembeli.
 // - amount/slug/bundle dibaca server dari site_content.ide_bisnis_catalog;
 //   hanya blueprint status tampil + harga paket terisi yang bisa dipesan.
 // - ide_bisnis_orders tetap RLS default deny. Service role hanya di sini.
@@ -138,7 +142,8 @@ async function sessionIdentity(
 
 const ORDER_COLUMNS =
   'id,created_at,updated_at,blueprint_key,blueprint_slug,package_key,' +
-  'bundle_app,amount,amount_before_discount,promo_code,promo_discount,referral_discount,' +
+  'bundle_app,amount,amount_before_discount,unique_code,payable_amount,' +
+  'unique_code_credited_at,promo_code,promo_discount,referral_discount,' +
   'payment_method,referral_code,note,status,' +
   'proof_path,proof_uploaded_at,verified_at';
 
@@ -302,7 +307,9 @@ async function validateReferral(
       (Number(row.referral_discount || 0) > 0 &&
         row.status !== 'ditolak' && row.status !== 'dibatalkan');
   });
-  if (notFirst) return fail('referral_not_first_purchase', 400, origin);
+  /* Pembelian berikutnya BUKAN penolakan (keputusan nobi
+     2026-12-14): diskon 5% hanya pembelian pertama, tetapi kode
+     undangan tetap tercatat supaya fee pengundang tetap jalan. */
 
   let promoDiscount = 0;
   const promoCode = normalizePromoCode(body.promo_code);
@@ -325,19 +332,30 @@ async function validateReferral(
   });
   const result = rpc.data as JsonRecord | null;
   if (rpc.status !== 200 || !result) return fail('server_error', 500, origin);
-  if (result.ok !== true) {
+  const notFirstReason =
+    result.reason === 'not_first_purchase' ||
+    result.code === 'referral_not_first_purchase';
+  if (result.ok !== true && !notFirstReason) {
     const err = String(result.code || 'referral_invalid');
     return fail(REFERRAL_ERRORS.has(err) ? err : 'referral_invalid', 400, origin);
   }
   return json({
     ok: true,
     referral: {
-      referral_code: result.code,
-      discount_pct: 5,
+      referral_code: result.code || code,
+      discount_pct: notFirst || notFirstReason ? 0 : 5,
+      is_first_purchase: !(notFirst || notFirstReason),
+      fee_eligible: true,
       original_amount: pick.price,
       promo_discount: promoDiscount,
-      referral_discount: result.referral_discount,
-      final_amount: pick.price - promoDiscount - Number(result.referral_discount),
+      referral_discount:
+        notFirst || notFirstReason ? 0 : Number(result.referral_discount || 0),
+      final_amount:
+        pick.price -
+        promoDiscount -
+        (notFirst || notFirstReason
+          ? 0
+          : Number(result.referral_discount || 0)),
     },
   }, 200, origin);
 }
@@ -383,6 +401,9 @@ async function createOrder(
   });
   if (rpc.status !== 200 || !rpc.data || typeof rpc.data !== 'object') {
     const msg = JSON.stringify(rpc.data || '');
+    if (msg.includes('unique_code_exhausted')) {
+      return fail('unique_code_exhausted', 409, origin);
+    }
     if (msg.includes('promo_invalid')) return fail('promo_invalid', 400, origin);
     for (const err of REFERRAL_ERRORS) {
       if (msg.includes(err)) return fail(err, 400, origin);
