@@ -28,6 +28,7 @@ applyCmsContent,
 chapterCountFor,
 chapterRationaleFor,
 estimateFor,
+seoFor,
 chaptersFor,
 modalLabel,
 worksheetFor,
@@ -4490,6 +4491,299 @@ function TemplateEditedMark() {
   );
 }
 
+/* SEO halaman detail blueprint: meta.seo CMS Supabase adalah
+   sumber utama, seo entri katalog mengisi field yang kosong, lalu
+   fallback dari data blueprint nyata (judul, tagline, estimasi,
+   jumlah bab/dokumen, poster, harga paket katalog). Head diganti
+   selama detail dibuka dan dipulihkan persis saat pindah halaman,
+   jadi title/description/canonical/OG/Twitter/JSON-LD tidak bocor
+   ke beranda/katalog/FAQ. URL kanonis memakai domain publik +
+   rute hash detail yang sama dengan tautan Bagikan (rute bersih
+   Astro belum cutover, tidak menunjuk URL yang belum hidup). */
+function absoluteSeoUrl(value: string | null | undefined, fallback: string): string {
+  if (!value) return fallback;
+  if (/^https:\/\//i.test(value)) return value;
+  if (/^\/(?!\/)/.test(value)) return `${PUBLIC_SITE_URL}${value}`;
+  return fallback;
+}
+
+function truncateSeoText(value: string, max: number): string {
+  const clean = value.replace(/\s+/g, " ").trim();
+  if (clean.length <= max) return clean;
+  const cut = clean.slice(0, max - 1);
+  const lastSpace = cut.lastIndexOf(" ");
+  return `${(lastSpace > 80 ? cut.slice(0, lastSpace) : cut).trim()}…`;
+}
+
+function useDetailSeo(b: Blueprint, entry: CatalogEntry | null) {
+  const cmsSeo = seoFor(b);
+  const catalogSeo = entry?.seo ?? null;
+  const canonical = absoluteSeoUrl(
+    cmsSeo?.canonicalUrl ?? catalogSeo?.canonicalUrl,
+    shareUrlFor(b.slug, null),
+  );
+  const rawTitle =
+    cmsSeo?.title ??
+    catalogSeo?.title ??
+    `Blueprint ${b.title} | Ide Bisnis by KasirSolo`;
+  const title = /kasirsolo|ide bisnis/i.test(rawTitle)
+    ? rawTitle
+    : `${rawTitle} | Ide Bisnis by KasirSolo`;
+  const estimate = estimateFor(b);
+  const modal = modalLabel(b);
+  const chapterCount = chaptersFor(b).length;
+  const templateCount = templateCountFor(b.slug);
+  const fallbackDescription = [
+    b.tagline || b.desc,
+    `Blueprint ${b.title} berisi ${chapterCount} bab materi, checklist, worksheet, dan ${templateCount} dokumen Template SOP.`,
+    modal !== "—"
+      ? `Estimasi modal ${modal}, margin ${estimate.margin}, BEP ${estimate.bep}.`
+      : `Estimasi margin ${estimate.margin}, BEP ${estimate.bep}.`,
+  ].join(" ");
+  const description = truncateSeoText(
+    cmsSeo?.description ?? catalogSeo?.description ?? fallbackDescription,
+    170,
+  );
+  const keywords = [
+    ...(cmsSeo?.keywords ?? []),
+    ...(catalogSeo?.keywords ?? []),
+    b.title,
+    `blueprint ${b.title}`,
+    `ide usaha ${b.category}`,
+    "blueprint bisnis",
+    "modal usaha",
+    "SOP usaha",
+    "checklist bisnis",
+  ].filter(
+    (keyword, index, all) =>
+      all.findIndex((item) => item.toLowerCase() === keyword.toLowerCase()) === index,
+  );
+  const fallbackImage = `${PUBLIC_SITE_URL}/icon-512.svg`;
+  const image = absoluteSeoUrl(
+    cmsSeo?.imageUrl ?? catalogSeo?.imageUrl ?? entry?.imageUrl ?? blueprintImg(b),
+    fallbackImage,
+  );
+  const isFallbackImage = image === fallbackImage;
+  const unavailable = entry !== null && entry.status !== "tampil";
+  const robots = unavailable
+    ? "noindex, nofollow"
+    : (cmsSeo?.robots ??
+      catalogSeo?.robots ??
+      "index, follow, max-image-preview:large, max-snippet:-1");
+  const offers =
+    entry && entry.status === "tampil"
+      ? availablePackages(entry).flatMap((pkg) => {
+          const price = entry.packages[pkg.id].price;
+          const effectivePrice =
+            pkg.id === "blueprint" && isFreeBlueprint(entry)
+              ? 0
+              : price !== null && price > 0
+                ? price
+                : null;
+          return effectivePrice === null
+            ? []
+            : [
+                {
+                  "@type": "Offer",
+                  name: packageNameFor(entry, pkg.id),
+                  price: effectivePrice,
+                  priceCurrency: "IDR",
+                  availability: "https://schema.org/InStock",
+                  url: canonical,
+                },
+              ];
+        })
+      : [];
+  const cheapestOffer = offers.length
+    ? Math.min(...offers.map((offer) => offer.price))
+    : null;
+  const payload = {
+    title,
+    description,
+    keywords: keywords.join(", "),
+    canonical,
+    image,
+    imageAlt: b.imgAlt || b.title,
+    isFallbackImage,
+    robots,
+    type: cmsSeo?.type ?? catalogSeo?.type ?? "product",
+    cheapestOffer,
+    jsonLd: {
+      "@context": "https://schema.org",
+      "@graph": [
+        {
+          "@type": "Product",
+          "@id": `${canonical}#product`,
+          name: b.title,
+          description,
+          category: b.category,
+          image,
+          url: canonical,
+          ...(entry ? { sku: entry.key } : {}),
+          brand: { "@type": "Organization", name: "KasirSolo" },
+          ...(offers.length === 1
+            ? { offers: offers[0] }
+            : offers.length > 1
+              ? {
+                  offers: {
+                    "@type": "AggregateOffer",
+                    priceCurrency: "IDR",
+                    lowPrice: Math.min(...offers.map((offer) => offer.price)),
+                    highPrice: Math.max(...offers.map((offer) => offer.price)),
+                    offerCount: offers.length,
+                    offers,
+                  },
+                }
+              : {}),
+        },
+        {
+          "@type": "BreadcrumbList",
+          itemListElement: [
+            {
+              "@type": "ListItem",
+              position: 1,
+              name: "Beranda",
+              item: `${PUBLIC_SITE_URL}/#beranda`,
+            },
+            {
+              "@type": "ListItem",
+              position: 2,
+              name: "Katalog Ide",
+              item: `${PUBLIC_SITE_URL}/#katalog`,
+            },
+            {
+              "@type": "ListItem",
+              position: 3,
+              name: b.title,
+              item: canonical,
+            },
+          ],
+        },
+      ],
+    },
+  };
+  const serialized = JSON.stringify(payload);
+
+  useEffect(() => {
+    const seo = JSON.parse(serialized) as typeof payload;
+    const previousTitle = document.title;
+    document.title = seo.title;
+    const touched: {
+      element: Element;
+      attribute: string;
+      previous: string | null;
+      created: boolean;
+    }[] = [];
+    const setHeadAttribute = (
+      selector: string,
+      create: () => Element,
+      attribute: string,
+      value: string | null,
+    ) => {
+      let element = document.head.querySelector(selector);
+      const created = !element;
+      if (!element) {
+        if (value === null) return;
+        element = create();
+        document.head.appendChild(element);
+      }
+      touched.push({
+        element,
+        attribute,
+        previous: element.getAttribute(attribute),
+        created,
+      });
+      if (value === null) element.removeAttribute(attribute);
+      else element.setAttribute(attribute, value);
+    };
+    const setMeta = (
+      attributeName: "name" | "property",
+      attributeValue: string,
+      content: string | null,
+    ) =>
+      setHeadAttribute(
+        `meta[${attributeName}="${attributeValue}"]`,
+        () => {
+          const meta = document.createElement("meta");
+          meta.setAttribute(attributeName, attributeValue);
+          return meta;
+        },
+        "content",
+        content,
+      );
+
+    setMeta("name", "description", seo.description);
+    setMeta("name", "keywords", seo.keywords);
+    setMeta("name", "robots", seo.robots);
+    setHeadAttribute(
+      'link[rel="canonical"]',
+      () => {
+        const link = document.createElement("link");
+        link.setAttribute("rel", "canonical");
+        return link;
+      },
+      "href",
+      seo.canonical,
+    );
+    setMeta("property", "og:type", seo.type);
+    setMeta("property", "og:title", seo.title);
+    setMeta("property", "og:description", seo.description);
+    setMeta("property", "og:url", seo.canonical);
+    setMeta("property", "og:image", seo.image);
+    setMeta("property", "og:image:alt", seo.imageAlt);
+    setMeta(
+      "property",
+      "og:image:type",
+      seo.isFallbackImage ? "image/svg+xml" : null,
+    );
+    setMeta("property", "og:image:width", seo.isFallbackImage ? "512" : null);
+    setMeta("property", "og:image:height", seo.isFallbackImage ? "512" : null);
+    setMeta(
+      "property",
+      "product:price:amount",
+      seo.cheapestOffer === null ? null : String(seo.cheapestOffer),
+    );
+    setMeta(
+      "property",
+      "product:price:currency",
+      seo.cheapestOffer === null ? null : "IDR",
+    );
+    setMeta(
+      "name",
+      "twitter:card",
+      seo.isFallbackImage ? "summary" : "summary_large_image",
+    );
+    setMeta("name", "twitter:title", seo.title);
+    setMeta("name", "twitter:description", seo.description);
+    setMeta("name", "twitter:image", seo.image);
+    setMeta("name", "twitter:image:alt", seo.imageAlt);
+
+    let script = document.head.querySelector<HTMLScriptElement>(
+      'script[data-idebisnis-detail-json-ld="true"]',
+    );
+    const createdScript = !script;
+    const previousScript = script?.textContent ?? null;
+    if (!script) {
+      script = document.createElement("script");
+      script.type = "application/ld+json";
+      script.dataset.idebisnisDetailJsonLd = "true";
+      document.head.appendChild(script);
+    }
+    script.textContent = JSON.stringify(seo.jsonLd).replace(/</g, "\\u003c");
+
+    return () => {
+      document.title = previousTitle;
+      for (const item of [...touched].reverse()) {
+        if (item.created) item.element.remove();
+        else if (item.previous === null) item.element.removeAttribute(item.attribute);
+        else item.element.setAttribute(item.attribute, item.previous);
+      }
+      if (createdScript) script.remove();
+      else script.textContent = previousScript;
+    };
+  }, [serialized]);
+}
+
 function Detail({
   b,
   initialTab,
@@ -4592,6 +4886,7 @@ function Detail({
   const selectedPrice = priceFor(pkg);
   const canCheckout = selectedPrice !== null;
   const freeBlueprint = isFreeBlueprint(entry);
+  useDetailSeo(b, entry);
   return (
     <div className="detail-layout">
         <div className="detail-intro">

@@ -194,6 +194,19 @@ export interface BlueprintEstimate {
   modalMax: number | null;
 }
 
+/* SEO detail blueprint dari Supabase (meta.seo dokumen CMS /
+   seo entri katalog Control). Semua field opsional: web mengisi
+   sisanya dari data blueprint nyata, bukan mengarang. */
+export interface BlueprintSeo {
+  title: string | null;
+  description: string | null;
+  keywords: string[];
+  imageUrl: string | null;
+  canonicalUrl: string | null;
+  type: string | null;
+  robots: string | null;
+}
+
 export interface CatalogEntry {
   key: string;
   slug: string;
@@ -208,6 +221,7 @@ export interface CatalogEntry {
   orderIndex: number | null;
   bundleApp: string;
   chapterCount: number | null;
+  seo: BlueprintSeo | null;
   status: string;
   packages: Record<PackageKey, CatalogPackage>;
 }
@@ -465,6 +479,102 @@ function parseBlueprintEstimate(...sources: unknown[]): BlueprintEstimate | null
   return Object.values(estimate).some((v) => v !== null) ? estimate : null;
 }
 
+/* Parser meta.seo yang toleran alias: produsen konten menulis
+   meta.seo di dokumen CMS, editor katalog bisa menulis seo di
+   entri katalog; field datar seoTitle/metaDescription juga
+   diterima. Hanya teks terbatas + URL https/relatif root yang
+   diteruskan ke <head>; sisanya jatuh ke fallback blueprint. */
+function parseBlueprintSeo(...sources: unknown[]): BlueprintSeo | null {
+  const candidates: { row: Record<string, unknown>; generic: boolean }[] = [];
+  for (const source of sources) {
+    const row = asRecord(source);
+    const meta = asRecord(row.meta);
+    const content = asRecord(row.content);
+    const blueprint = asRecord(content.blueprint);
+    for (const candidate of [
+      asRecord(row.seo),
+      asRecord(meta.seo),
+      asRecord(content.seo),
+      asRecord(blueprint.seo),
+      asRecord(asRecord(row.blueprint).seo),
+    ]) {
+      if (Object.keys(candidate).length > 0) {
+        candidates.push({ row: candidate, generic: true });
+      }
+    }
+    /* Di luar objek seo hanya alias eksplisit (seoTitle,
+       metaDescription, ogImage, canonicalUrl) yang dibaca;
+       title/description/image/url generik milik katalog/CMS
+       tidak menyamar jadi SEO dan mengalahkan fallback kaya
+       dari data blueprint. */
+    candidates.push({ row, generic: false });
+  }
+  const genericKeys = new Set(["title", "description", "image", "url", "type"]);
+  const pick = (keys: string[], max: number): string | null => {
+    for (const candidate of candidates) {
+      for (const key of keys) {
+        if (genericKeys.has(key) && !candidate.generic) continue;
+        const text = nullText(candidate.row[key]);
+        if (text) return text.slice(0, max);
+      }
+    }
+    return null;
+  };
+  const pickUrl = (keys: string[]): string | null => {
+    const raw = pick(keys, 1000);
+    if (!raw) return null;
+    return /^https:\/\//i.test(raw) || /^\/(?!\/)/.test(raw) ? raw : null;
+  };
+  const keywords: string[] = [];
+  for (const candidate of candidates) {
+    for (const key of ["keywords", "keyword", "metaKeywords", "meta_keywords", "tags"]) {
+      if (key === "tags" && !candidate.generic) continue;
+      const raw = candidate.row[key];
+      const values = Array.isArray(raw)
+        ? raw
+        : typeof raw === "string"
+          ? raw.split(",")
+          : [];
+      for (const value of values) {
+        const text = nullText(value)?.slice(0, 80);
+        if (text && !keywords.some((k) => k.toLowerCase() === text.toLowerCase())) {
+          keywords.push(text);
+        }
+        if (keywords.length >= 20) break;
+      }
+      if (keywords.length >= 20) break;
+    }
+    if (keywords.length >= 20) break;
+  }
+  let robots = pick(["robots", "metaRobots", "meta_robots"], 120);
+  if (!robots) {
+    for (const candidate of candidates) {
+      if (candidate.row.noindex === true || candidate.row.index === false) {
+        robots = "noindex, nofollow";
+        break;
+      }
+    }
+  }
+  const typeRaw = pick(["type", "ogType", "og_type"], 40)?.toLowerCase() ?? null;
+  const seo: BlueprintSeo = {
+    title: pick(["seoTitle", "seo_title", "metaTitle", "meta_title", "ogTitle", "og_title", "title"], 180),
+    description: pick(
+      ["seoDescription", "seo_description", "metaDescription", "meta_description", "ogDescription", "og_description", "description"],
+      320,
+    ),
+    keywords,
+    imageUrl: pickUrl(["imageUrl", "image_url", "ogImage", "og_image", "posterUrl", "poster_url", "poster", "image"]),
+    canonicalUrl: pickUrl(["canonicalUrl", "canonical_url", "canonical", "url"]),
+    type: typeRaw && /^[a-z]+(?:\.[a-z]+)?$/.test(typeRaw) ? typeRaw : null,
+    robots,
+  };
+  return Object.values(seo).some((value) =>
+    Array.isArray(value) ? value.length > 0 : value !== null,
+  )
+    ? seo
+    : null;
+}
+
 function parseCatalogEntry(value: unknown): CatalogEntry | null {
   const row = asRecord(value);
   const key = nullText(row.key);
@@ -505,6 +615,7 @@ function parseCatalogEntry(value: unknown): CatalogEntry | null {
       typeof row.chapterCount === "number" && row.chapterCount > 0
         ? Math.round(row.chapterCount)
         : null,
+    seo: parseBlueprintSeo(row),
     status: nullText(row.status) ?? "draft",
     packages,
   };
@@ -1506,6 +1617,7 @@ export interface CmsContentEntry {
      meta.image_url, bucket publik ide-bisnis/posters/). */
   imageUrl: string | null;
   estimate: BlueprintEstimate | null;
+  seo: BlueprintSeo | null;
   chapters: CmsChapter[] | null;
   worksheet: CmsWorksheetGroup[][] | null;
   sop: CmsSopDocument[] | null;
@@ -1810,6 +1922,7 @@ async function fetchCmsContent(): Promise<CmsContent> {
       imageUrl:
         imageRaw && /^https:\/\//i.test(imageRaw) ? imageRaw : null,
       estimate: parseBlueprintEstimate(doc, meta, content),
+      seo: parseBlueprintSeo(doc, meta, content),
       chapters: parseCmsChapters(content.chapters),
       worksheet: parseCmsWorksheet(content.worksheet),
       sop: parseCmsSop(content.sop),
@@ -3026,6 +3139,7 @@ export const api = {
         orderIndex: null,
         bundleApp: "kaki5",
         chapterCount: 9,
+        seo: null,
         status: "tampil",
         packages,
       });
