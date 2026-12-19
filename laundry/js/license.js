@@ -24,6 +24,11 @@ export {
   getLegacyV3DeviceCode, cloudProfileMatchesLocal, // V3-grace & guard tabrakan identitas (2026-09-04)
   hmacSignature, validateSerial,
   startTrial, activateSerial, getLicenseStatus,
+  // Audit 2026-12-19: satu sumber kebenaran server, tanggal rusak !=
+  // seumur hidup, serial klien bukan bukti, kuota anti-reset.
+  parseWaktuLisensi, nilaiLisensiServer, lisensiLokalSah,
+  serialKlienBukanBukti, penghitungKuotaBulan, tambahPenghitungKuota,
+  turunKeGratis, persistCloudLicense,
   getUnitId, ensureUnitId,
   isLicensed, getLicense, saveLicense,
   markLicenseRevoked, clearLocalLicense,
@@ -54,6 +59,7 @@ export {
   getReanchorBlock,          // NEW v169: status blokir re-anchor (diagnostik)
   clearReanchorBlock,        // NEW v169: paksa konvergensi dicoba lagi
   syncAkunLicense,           // NEW Item 1 (2026-12-06): lisensi milik AKUN (Fase B1)
+  adaSesiAkun,
   lepasLisensiAkun           // NEW Item 1 (2026-12-06): lepas lisensi akun saat logout
 } from './license.sync.js';
 

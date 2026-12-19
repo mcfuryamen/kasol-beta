@@ -1,5 +1,5 @@
 // ==================== CONFIRM DIALOG (ESM) — Item 5(d) ====================
-// Dialog konfirmasi in-app pengganti confirm() browser (pola kaki5
+// Dialog konfirmasi in-app pengganti dialog bawaan browser (pola kaki5
 // js/confirm.js). Dipakai sebelum aksi destruktif — pertama: hapus layanan /
 // produk (menu.js). Callback disimpan di app-state.js (pola kaki5: baca
 // callback SEBELUM menutup, karena closeConfirm() me-null-kannya).

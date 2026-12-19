@@ -19,6 +19,18 @@ export const CLOUD_KEEP = 10; // simpan maksimal 10 versi terakhir per unit
 export const BACKUP_MAX_FILE_BYTES = 5 * 1024 * 1024; // 5 MB/file (limit bucket)
 export const BACKUP_MAX_ROWS = 20000; // maks baris per tabel dalam 1 file cadangan
 
+// Kunci localStorage bersama (satu sumber — db.js/backup.js/account.js
+// tidak boleh menebak nama kunci masing-masing; tab lain & restore
+// membersihkan kunci yang SAMA persis dengan yang ditulis POS/akun).
+export const BUSINESS_DB_KEY = 'ksldry_db_v2';
+export const CART_STORAGE_KEY = 'ksldry-cart';
+export const HELD_STORAGE_KEY = 'ksldry_held_orders';
+export const NOMOR_COUNTER_KEY = 'ksldry_nomor_counter_v1';
+export const LICENSE_SETTINGS_KEY = 'ksldry_license_settings_v1';
+export const ACCOUNT_SESSION_KEY = 'ksr_laundry_session';
+export const ACCOUNT_CACHE_KEY = 'akunKasolLaundryV1';
+export const ACCOUNT_OUTLET_KEY = 'akunOutletAktifLaundryV1';
+
 export const STORAGE_POLICY = Object.freeze({
   transaksiTetapLokal: true, // order/kas/stok tidak pernah ke server (kecuali file cadangan)
   cloudHanya: ['lisensi', 'profil-usaha', 'backup'],

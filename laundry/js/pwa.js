@@ -148,7 +148,7 @@ export function showInstallBanner() {
   const banner = document.createElement('div');
   banner.id = 'installBanner';
   banner.style.cssText = 'position:fixed;top:calc(8px + env(safe-area-inset-top, 0px));left:8px;right:8px;max-width:480px;margin:0 auto;background:linear-gradient(135deg,#FDBA5C,#F5821F,#D6501C);color:#fff;border-radius:16px;padding:14px 16px;z-index:150;box-shadow:0 4px 16px rgba(0,0,0,.3);display:flex;align-items:center;gap:12px;animation:slideDown .3s ease';
-  banner.innerHTML = '<div style="font-size:32px;line-height:1">📲</div><div style="flex:1;min-width:0"><div style="font-weight:700;font-size:14px">Pasang di HP</div><div style="font-size:12px;opacity:.85">Biar gampang dibuka kayak app biasa</div></div><button type="button" id="installBannerBtn" style="background:#fff;color:#D6501C;border:none;border-radius:12px;padding:9px 14px;font-weight:700;font-size:13px;cursor:pointer;white-space:nowrap">Pasang</button><button type="button" id="installBannerClose" aria-label="Tutup banner" style="background:none;border:none;color:#fff;font-size:16px;cursor:pointer;padding:4px 6px;line-height:1">✕</button>';
+  banner.innerHTML = '<div style="font-size:32px;line-height:1">📲</div><div style="flex:1;min-width:0"><div style="font-weight:700;font-size:14px">Pasang di HP</div><div style="font-size:12px;opacity:1">Biar gampang dibuka kayak app biasa</div></div><button type="button" id="installBannerBtn" style="background:#fff;color:#C2410C;border:none;border-radius:12px;padding:9px 14px;font-weight:700;font-size:13px;cursor:pointer;white-space:nowrap">Pasang</button><button type="button" id="installBannerClose" aria-label="Tutup banner" style="background:none;border:none;color:#fff;font-size:16px;cursor:pointer;padding:4px 6px;line-height:1">✕</button>';
   document.body.appendChild(banner);
 
   const style = document.createElement('style');
@@ -177,9 +177,9 @@ function setInstallState(state) {
   ensureInstallSpinnerCss();
   const CFG = {
     idle: { title: 'Pasang Aplikasi', desc: 'Buka kayak app native di HP', disabled: false, opacity: '1', icon: '📲', btn: 'Pasang' },
-    installing: { title: '📲 Memasang…', desc: 'Konfirmasi dialog pemasangan di browser', disabled: true, opacity: '0.85', icon: 'spin', btn: 'Memasang…' },
-    'installing-app': { title: '📥 Menginstal…', desc: 'Menyelesaikan pemasangan di perangkat', disabled: true, opacity: '0.85', icon: 'spin', btn: 'Memasang…' },
-    installed: { title: '✅ Sudah Terpasang', desc: 'Aplikasi sudah berjalan di layar utama', disabled: true, opacity: '0.45', icon: '📲', btn: '✓ Terpasang' }
+    installing: { title: '📲 Memasang…', desc: 'Konfirmasi dialog pemasangan di browser', disabled: true, opacity: '1', icon: 'spin', btn: 'Memasang…' },
+    'installing-app': { title: '📥 Menginstal…', desc: 'Menyelesaikan pemasangan di perangkat', disabled: true, opacity: '1', icon: 'spin', btn: 'Memasang…' },
+    installed: { title: '✅ Sudah Terpasang', desc: 'Aplikasi sudah berjalan di layar utama', disabled: true, opacity: '1', icon: '📲', btn: '✓ Terpasang' }
   }[state] || { title: 'Pasang Aplikasi', desc: 'Buka kayak app native di HP', disabled: false, opacity: '1', icon: '📲', btn: 'Pasang' };
 
   const titleEl = document.getElementById('pwaInstallTitle');
@@ -198,7 +198,7 @@ function setInstallState(state) {
   const bannerBtn = document.getElementById('installBannerBtn');
   if (bannerBtn) {
     bannerBtn.textContent = CFG.btn;
-    if (CFG.disabled) { bannerBtn.setAttribute('disabled', ''); bannerBtn.style.opacity = '.65'; }
+    if (CFG.disabled) { bannerBtn.setAttribute('disabled', ''); bannerBtn.style.opacity = '1'; bannerBtn.style.background = '#EFE6DA'; bannerBtn.style.color = '#6E5F52'; }
     else { bannerBtn.removeAttribute('disabled'); bannerBtn.style.opacity = '1'; }
   }
 }

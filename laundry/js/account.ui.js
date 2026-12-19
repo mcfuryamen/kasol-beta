@@ -12,7 +12,7 @@
 import {
   masuk, keluar, muatCache, muatAkses, sesi, peran, boleh, sudahLogin, infoAkun,
   aksesMemori, daftarAkun, daftarPegawai, tambahPegawai, ubahRolePegawai, hapusPegawai,
-  pilihOutlet, outletTerpilih, sesiKedaluwarsa,
+  pilihOutlet, outletTerpilih, sesiKedaluwarsa, muatFotoAkun,
   ROLE_LABEL, ROLE_RANK, akunSiap, normWa, EVT_SESI_MATI,
 } from './account.js';
 import { openModal, closeModal, HARD_GATE_OVERLAYS } from './modal.js';
@@ -42,6 +42,10 @@ const _staffRows = new Map();
 /** Sembunyikan/tampilkan elemen `[data-role]` sesuai peran efektif. */
 function filterRoleEls(root) {
   root.querySelectorAll('[data-role]').forEach((el) => {
+    // body membawa data-role sebagai penanda peran efektif (applyRoleUI),
+    // BUKAN elemen yang digerbangi peran: menyapunya menyembunyikan
+    // seluruh aplikasi saat belum login (body display:none).
+    if (el === document.body || el === document.documentElement) return;
     const ok = boleh(el.dataset.role);
     el.style.display = ok ? '' : 'none';
     el.setAttribute('aria-hidden', ok ? 'false' : 'true');
@@ -52,6 +56,9 @@ function filterRoleEls(root) {
 export function applyRoleUI() {
   const p = peran();
   document.body.dataset.role = p || '';
+  // Pulihkan bila sapuan lama sempat menyembunyikan body.
+  document.body.style.display = '';
+  document.body.removeAttribute('aria-hidden');
   // Render kartu DULU (ia membuat elemen data-role baru), baru disapu peran —
   // urutan terbalik membuat tombol owner-only di dalam kartu tetap tampil ke
   // kasir (temuan uji gerbang kaki5 2026-11-04; aksi tetap diblokir server,
@@ -97,41 +104,328 @@ function _renderAkunCardInner(host) {
 
   const wa = formatWaDisplay(info.wa) || info.wa || '—';
   const aksesNote = info.has_access === false ? ' · belum punya akses app ini' : '';
+  // Nama toko: outlet aktif dari server; bila kosong (akun pemilik tunggal
+  // tanpa baris outlet terpilih), profil usaha tersinkron yang jadi nama
+  // toko — jangan tampilkan "Toko belum dipilih" padahal profil sudah ada.
+  const outlets = Array.isArray(info.outlets) ? info.outlets : [];
+  const outletNama = info.outlet_nama
+    || outlets.find((o) => o && o.outlet_id === info.outlet_id)?.nama
+    || (outlets.length === 1 ? outlets[0]?.nama : '')
+    || '';
+  const namaAkun = String(info.nama || 'Akun Kasol').trim();
+  const inisial = namaAkun.split(/\s+/).filter(Boolean).slice(0, 2)
+    .map((k) => k[0].toUpperCase()).join('') || 'AK';
   host.innerHTML = `
-    <div class="setting-item">
-      <div class="setting-icon kbg-green">✅</div>
-      <div class="setting-info">
-        <div class="s-title">${escapeHtml(info.nama || 'Akun Kasol')} ${badge}</div>
-        <div class="s-desc">${escapeHtml(wa)}${aksesNote}</div>
-        <div class="s-desc">🏪 ${escapeHtml(info.outlet_nama || 'Toko belum dipilih')}</div>
-        <div class="s-desc" id="akunLicNote">Lisensi mengikuti akun ini.</div>
+    <div class="akun-license-row" data-action="open-license-modal" role="button" tabindex="0" aria-label="Lihat lisensi akun" title="Lihat lisensi">
+      <div class="akun-head">
+        <div class="akun-avatar" id="akunAvatar" aria-hidden="true"><span class="akun-avatar-inisial">${escapeHtml(inisial)}</span><span class="akun-avatar-dot"></span></div>
+        <div class="akun-ident">
+          <div class="akun-name-row"><span class="akun-name">${escapeHtml(namaAkun)}</span>${badge}</div>
+          <div class="akun-meta"><span>📱 ${escapeHtml(wa)}${aksesNote}</span><span id="akunOutletNama">· 🏪 ${escapeHtml(outletNama || 'Toko belum dipilih')}</span></div>
+        </div>
+      </div>
+      <div class="akun-lic-strip">
+        <span class="akun-lic-icon" aria-hidden="true">🎁</span>
+        <span class="akun-lic-note" id="akunLicNote">Lisensi mengikuti akun ini.</span>
+        <span class="akun-license-hint">Lisensi<span class="setting-arrow">›</span></span>
       </div>
     </div>
-    <div class="setting-item" data-role="owner" data-action="open-staff-modal">
+    <div class="setting-item akun-staff-row" data-role="owner" data-action="open-staff-modal">
       <div class="setting-icon kbg-orange">👥</div>
       <div class="setting-info"><div class="s-title">Kelola Pegawai</div><div class="s-desc">Tambah / ubah peran kasir &amp; manajer</div></div>
       <div class="setting-arrow">›</div>
     </div>
-    <div style="margin-top:10px;">
+    <div class="akun-logout-wrap">
       <button class="btn btn-primary" type="button" data-action="akun-logout">↩ Keluar Akun</button>
     </div>`;
   // Fase B1: sumber lisensi = akun. Sejak aturan 2026-12-05 jumlah PERANGKAT
   // tidak dibatasi lagi — angka perangkat hanya informasi; yang dibatasi
   // jumlah pengguna (lihat panel Kelola Pegawai).
-  getLicense().then((l) => {
-    const el = $('akunLicNote');
-    if (!el) return;
-    if (l?.source === 'account') {
-      el.textContent = `Lisensi akun aktif · ${l.akunActiveDevices || 0} perangkat`;
-    } else if (info && info.has_access === false) {
-      // Akun ini belum punya lisensi/membership di aplikasi ini (mis. daftar
-      // baru). Jangan pakai kalimat "belum tersinkron" — itu menyuruh cek
-      // koneksi padahal masalahnya memang belum ada lisensinya.
-      el.textContent = 'Belum ada lisensi akun di aplikasi ini — paket gratis perangkat masih aktif.';
-    } else {
-      el.textContent = 'Lisensi akun belum tersinkron — cek koneksi.';
+  if (!outletNama) {
+    // Fallback nama toko dari profil usaha lokal/cloud yang sudah tersinkron
+    // (mis. Laundry Suci): outlet server kosong bukan berarti toko belum ada.
+    getSetting('namaUsaha', '').then(async (nama) => {
+      let usaha = String(nama || '').trim();
+      if (!usaha) usaha = String(await getSetting('namaWarung', '') || '').trim();
+      const el = $('akunOutletNama');
+      if (el && usaha && usaha.toLowerCase() !== 'laundry saya') el.textContent = '· 🏪 ' + usaha;
+    }).catch(() => {});
+  }
+  // Foto profil tersinkron (global_identities.avatar_url via RPC
+  // account_my_avatar): tampilkan di avatar; inisial hanya fallback
+  // bila foto kosong/gagal muat.
+  pasangFotoAkun(info.avatar_url);
+  muatFotoAkun().then((url) => { if (url) pasangFotoAkun(url); }).catch(() => {});
+  refreshAkunLicNote(info);
+}
+
+/** Pasang foto profil ke avatar kartu akun (gagal muat → inisial tetap).
+ *  Img ditempel ke DOM SEGERA dan dimuat eager: img detached +
+ *  loading=lazy di webview bisa ditunda selamanya (tidak pernah masuk
+ *  viewport), onload tidak pernah datang, avatar selamanya inisial —
+ *  itu akar foto tidak sinkron di layar pemilik. Inisial tetap di
+ *  belakang sampai foto benar-benar termuat. */
+function pasangFotoAkun(url) {
+  const host = $('akunAvatar');
+  if (!host || !url || !/^https:\/\//.test(String(url))) return;
+  if (host.querySelector('img.akun-avatar-img')?.src === url) return;
+  host.querySelector('img.akun-avatar-img')?.remove();
+  const img = document.createElement('img');
+  img.className = 'akun-avatar-img';
+  img.alt = '';
+  img.loading = 'eager';
+  img.decoding = 'async';
+  img.referrerPolicy = 'no-referrer';
+  img.onerror = () => {
+    console.warn('[AKUN] foto profil gagal dimuat dari server foto — avatar inisial dipakai.');
+    img.remove();
+  };
+  img.onload = () => {
+    // Kartu bisa ter-render ulang selama foto dimuat: pasang ke host
+    // yang hidup sekarang, bukan host lama yang sudah lepas dari DOM.
+    const hidup = $('akunAvatar');
+    if (hidup && img.parentElement !== hidup) {
+      hidup.querySelector('img.akun-avatar-img')?.remove();
+      hidup.prepend(img);
     }
-  }).catch(() => { /* storage gagal → biarkan teks default */ });
+    (hidup || host).querySelector('.akun-avatar-inisial')?.remove();
+  };
+  host.prepend(img);
+  img.src = url;
+}
+
+// ── Catatan lisensi di baris akun + modal lisensi ───────────────────────────
+// Teks harus JUJUR: lisensi berbayar yang memang belum ada (server menjawab
+// no_license/no_access) BUKAN "belum tersinkron — cek koneksi". Kalimat cek
+// koneksi hanya bila pengecekan ke server benar-benar gagal jaringan/RPC.
+let _licNoteSyncAt = 0;
+let _licNoteSyncPromise = null;
+async function refreshAkunLicNote(info) {
+  const el = $('akunLicNote');
+  if (!el) return;
+  try {
+    const l = await getLicense();
+    if (l?.source === 'account' && l?.status === 'active') {
+      el.textContent = `Lisensi akun aktif · ${l.akunActiveDevices || 0} perangkat — ketuk untuk detail.`;
+      return;
+    }
+    if (info && info.has_access === false) {
+      el.textContent = 'Belum ada lisensi akun di aplikasi ini — kuota gratis aktif. Ketuk untuk detail.';
+      return;
+    }
+    if (!navigator.onLine) {
+      el.textContent = 'Status lisensi belum bisa dicek (offline) — kuota gratis perangkat aktif.';
+      return;
+    }
+    // Online tapi lisensi lokal bukan lisensi akun: tanya server sekali
+    // (dijaga jeda 60 detik supaya render kartu tidak memicu RPC berulang),
+    // lalu nilai dari kode jawabannya, bukan menebak "belum tersinkron".
+    if (!_licNoteSyncPromise && Date.now() - _licNoteSyncAt > 60000) {
+      _licNoteSyncAt = Date.now();
+      _licNoteSyncPromise = syncAkunLicense().catch(() => null)
+        .finally(() => { _licNoteSyncPromise = null; });
+    }
+    const res = _licNoteSyncPromise ? await _licNoteSyncPromise : null;
+    const el2 = $('akunLicNote');
+    if (!el2) return;
+    if (res?.ok) {
+      const l2 = await getLicense();
+      el2.textContent = `Lisensi akun aktif · ${l2?.akunActiveDevices || 0} perangkat — ketuk untuk detail.`;
+      window._ksr_renderLicenseInfoCard?.();
+    } else if (res && ['no_license', 'no_access'].includes(res.code)) {
+      el2.textContent = 'Belum ada lisensi berbayar — kuota gratis aktif. Ketuk untuk detail.';
+    } else if (res && ['license_expired'].includes(res.code)) {
+      el2.textContent = 'Lisensi berbayar kedaluwarsa — kuota gratis aktif. Ketuk untuk detail.';
+    } else if (res && ['outlet_required', 'invalid_outlet'].includes(res.code)) {
+      el2.textContent = 'Pilih toko dulu untuk membaca lisensi akun.';
+    } else if (res && res.handled) {
+      el2.textContent = 'Status lisensi belum bisa dicek — cek koneksi. Kuota gratis perangkat aktif.';
+    } else {
+      el2.textContent = 'Belum ada lisensi berbayar — kuota gratis aktif. Ketuk untuk detail.';
+    }
+  } catch (_) { /* storage gagal → biarkan teks default */ }
+}
+
+/** Klik baris Akun Kasol → modal lisensi (isi sama persis kartu lama). */
+/**
+ * PEMANGGIL BERSAMA modal lisensi — bisa dipakai tombol mana pun:
+ *   • markup:  <button data-action="open-license-modal">Lisensi</button>
+ *   • JS:      window.openLicenseModal()
+ * Tutup: data-action="close-license-modal" / window.closeLicenseModal().
+ */
+export async function openLicenseModal() {
+  await openModal('licenseAccountModal');
+  try {
+    if (typeof window._ksr_renderLicenseInfoCard === 'function') {
+      await window._ksr_renderLicenseInfoCard();
+    } else {
+      const { renderLicenseInfoCard } = await import('./license.ui.js');
+      await renderLicenseInfoCard();
+    }
+  } catch (e) { console.warn('[AKUN] render modal lisensi:', e?.message || e); }
+  // Segarkan status dari server di latar; modal + catatan ikut diperbarui.
+  refreshAkunLicNote(infoAkun()).catch(() => {});
+}
+
+export function closeLicenseModal() { closeModal('licenseAccountModal'); }
+// Alias nama lama (kompatibilitas pemanggil sebelumnya).
+export const openLicenseAccountModal = openLicenseModal;
+export const closeLicenseAccountModal = closeLicenseModal;
+
+// ── Kotak PIN per digit (permintaan pemilik 2026-12-19) ─────────────
+// Komponen custom di atas input tersembunyi existing (#akunPin dst):
+// nilai gabungan kotak ditulis ke input itu, jadi logika masuk/daftar
+// Keputusan ekosistem 19 Des 2026 20:11 WIB: PIN tepat 6 digit semua —
+// login maupun daftar tepat 6 kotak, tidak menambah kotak di atas 6.
+// Digit ke-7 dst yang diketik/ditempel tidak tampil sebagai kotak,
+// tapi dicatat (g.lebih) supaya login menolaknya dengan pesan spesifik
+// mengarahkan reset PIN, bukan diam-diam memotong PIN lama.
+const PIN_MIN_KOTAK = 6;
+const PIN_MAKS = 6;
+const _pinGroups = new Map(); // id input tersembunyi → {wrap, hidden}
+
+function pinKotak(wrap) { return [...wrap.querySelectorAll('.pin-box')]; }
+function pinSinkron(g) {
+  g.hidden.value = pinKotak(g.wrap).map((b) => b.value).join('') + (g.lebih || '');
+  pinKotak(g.wrap).forEach((b) => b.classList.toggle('terisi', !!b.value));
+}
+function pinBuatKotak(g, idx) {
+  const b = document.createElement('input');
+  b.type = 'password';
+  b.className = 'pin-box';
+  b.id = `${g.hidden.id}-${idx + 1}`;
+  b.inputMode = 'numeric';
+  b.autocomplete = idx === 0
+    ? (g.hidden.id === 'akunPin' ? 'current-password' : 'new-password')
+    : 'off';
+  b.placeholder = '•';
+  b.setAttribute('aria-label', `Digit PIN ke-${idx + 1}`);
+  b.dataset.pinFor = g.hidden.id;
+  g.wrap.appendChild(b);
+  return b;
+}
+function pinAturJumlah(g, jumlah) {
+  const target = PIN_MIN_KOTAK;
+  let kotak = pinKotak(g.wrap);
+  while (kotak.length < target) { pinBuatKotak(g, kotak.length); kotak = pinKotak(g.wrap); }
+  while (kotak.length > target) { kotak[kotak.length - 1].remove(); kotak = pinKotak(g.wrap); }
+  return kotak;
+}
+/** Isi digit mulai kotak ke-`mulai` (ketik/paste/autofill), lalu fokus lanjut. */
+function pinIsi(g, mulai, digit) {
+  const semua = String(digit || '').replace(/[^0-9]/g, '');
+  const bersih = semua.slice(0, PIN_MAKS - mulai);
+  if (semua.length > bersih.length) g.lebih = ((g.lebih || '') + semua.slice(bersih.length)).slice(0, 6);
+  if (!bersih) { pinSinkron(g); return; }
+  const perlu = mulai + bersih.length;
+  const kotak = pinAturJumlah(g, Math.max(PIN_MIN_KOTAK, perlu));
+  bersih.split('').forEach((d, i) => { kotak[mulai + i].value = d; });
+  pinSinkron(g);
+  const lanjut = Math.min(mulai + bersih.length, kotak.length - 1);
+  kotak[lanjut].focus();
+  // Kotak tujuan sudah terisi (ujung PIN): kursor di akhir supaya digit
+  // berikutnya menempel (lalu terdistribusi menambah kotak), bukan
+  // mengganti digit terakhir.
+  try { kotak[lanjut].setSelectionRange(kotak[lanjut].value.length, kotak[lanjut].value.length); } catch { /* noop */ }
+}
+function initPinBoxes() {
+  document.querySelectorAll('.pin-boxes[data-pin-for]').forEach((wrap) => {
+    const hidden = $(wrap.dataset.pinFor);
+    if (!hidden || _pinGroups.has(hidden.id)) return;
+    const g = { wrap, hidden, lebih: '' };
+    _pinGroups.set(hidden.id, g);
+    pinAturJumlah(g, PIN_MIN_KOTAK);
+    wrap.addEventListener('input', (e) => {
+      const kotak = pinKotak(wrap);
+      const idx = kotak.indexOf(e.target);
+      if (idx < 0) return;
+      const v = e.target.value.replace(/[^0-9]/g, '');
+      if (v.length > 1) { e.target.value = ''; pinIsi(g, idx, v); return; }
+      e.target.value = v;
+      pinSinkron(g);
+      if (v && idx < kotak.length - 1) { kotak[idx + 1].focus(); kotak[idx + 1].select?.(); }
+      else if (v && idx === kotak.length - 1) {
+        // Ujung PIN: kursor di akhir; digit berikutnya menempel jadi
+        // 2 karakter dan terdistribusi menambah kotak (PIN > 6 digit).
+        try { e.target.setSelectionRange(1, 1); } catch { /* noop */ }
+      }
+    });
+    wrap.addEventListener('keydown', (e) => {
+      const kotak = pinKotak(wrap);
+      const idx = kotak.indexOf(e.target);
+      if (idx < 0) return;
+      if (/^[0-9]$/.test(e.key) && e.target.value && idx === kotak.length - 1) {
+        // Digit ke-7 dst: kotak tetap tepat 6; digit dicatat supaya
+        // login menolak PIN lama >6 digit dengan pesan reset PIN.
+        e.preventDefault();
+        g.lebih = ((g.lebih || '') + e.key).slice(0, 6);
+        pinSinkron(g);
+        return;
+      }
+      if (e.key === 'Backspace') {
+        e.preventDefault();
+        if (g.lebih) { g.lebih = g.lebih.slice(0, -1); pinSinkron(g); return; }
+        if (e.target.value) {
+          e.target.value = '';
+          pinSinkron(g);
+          if (idx >= PIN_MIN_KOTAK) { const k = pinAturJumlah(g, idx); k[idx - 1]?.focus(); }
+        } else if (idx > 0) {
+          kotak[idx - 1].value = '';
+          pinSinkron(g);
+          const k = pinAturJumlah(g, Math.max(PIN_MIN_KOTAK, idx));
+          k[idx - 1]?.focus();
+        }
+      } else if (e.key === 'Delete') {
+        e.preventDefault();
+        e.target.value = '';
+        pinSinkron(g);
+      } else if (e.key === 'ArrowLeft' && idx > 0) {
+        e.preventDefault(); kotak[idx - 1].focus(); kotak[idx - 1].select?.();
+      } else if (e.key === 'ArrowRight' && idx < kotak.length - 1) {
+        e.preventDefault(); kotak[idx + 1].focus(); kotak[idx + 1].select?.();
+      }
+    });
+    wrap.addEventListener('paste', (e) => {
+      const kotak = pinKotak(wrap);
+      const idx = kotak.indexOf(e.target);
+      if (idx < 0) return;
+      e.preventDefault();
+      pinIsi(g, idx, e.clipboardData?.getData('text') || '');
+    });
+    wrap.addEventListener('focusin', (e) => { e.target.select?.(); });
+  });
+}
+/** Kosongkan semua kotak PIN (dipanggil saat modal akun dibuka). */
+function resetPinBoxes() {
+  _pinGroups.forEach((g) => {
+    g.lebih = '';
+    pinAturJumlah(g, PIN_MIN_KOTAK).forEach((b) => { b.value = ''; });
+    pinSinkron(g);
+  });
+}
+
+// Klik latar modal lisensi menutupnya (klik isi kartu tidak).
+if (typeof document !== 'undefined') {
+  initPinBoxes();
+  document.addEventListener('click', (e) => {
+    if (e.target && e.target.id === 'licenseAccountModal') closeLicenseModal();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeLicenseModal();
+  });
+  // Enter di kolom login = tombol Masuk; Enter di kolom daftar = Buat Akun.
+  // Handler yang sama persis (validasi + pesan error existing), guard di
+  // akunLogin/akunDaftar mencegah dobel-submit saat proses jalan.
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || e.isComposing) return;
+    const id = e.target && e.target.id;
+    const pinUntuk = e.target?.dataset?.pinFor;
+    if (id === 'akunWa' || id === 'akunPin' || pinUntuk === 'akunPin') { e.preventDefault(); akunLogin(); }
+    else if (['akunDaftarNama', 'akunDaftarWa', 'akunDaftarPin', 'akunDaftarPin2'].includes(id)
+      || pinUntuk === 'akunDaftarPin' || pinUntuk === 'akunDaftarPin2') {
+      e.preventDefault(); akunDaftar();
+    }
+  });
 }
 
 // ── Modal login ─────────────────────────────────────────────────────────────
@@ -142,6 +436,7 @@ export async function openAkunModal() {
   ['akunDaftarNama', 'akunDaftarWa', 'akunDaftarPin', 'akunDaftarPin2'].forEach((id) => {
     const el = $(id); if (el) el.value = '';
   });
+  resetPinBoxes();
   akunTabUI('masuk');
   const fPilih = $('akunFormPilihOutlet'); if (fPilih) fPilih.hidden = true;
   const tabbar = document.querySelector('.akun-tabs');
@@ -224,6 +519,10 @@ export async function akunPilihOutlet(outletId) {
   hideAkunLock();
   applyRoleUI();
   try {
+    const { pullCloudProfileIfOnline } = await import('./sync.js');
+    await pullCloudProfileIfOnline();
+  } catch (e) { console.warn('[AKUN] tarik profil cloud:', e?.message || e); }
+  try {
     const lic = await syncAkunLicense();
     if (lic?.handled && !lic.ok && lic.message) showToast('⚠️ ' + lic.message, 'error', 6000);
     window._ksr_checkLicenseGate?.();
@@ -264,8 +563,14 @@ export function akunTab(mode) {
   setTimeout(() => { try { $(target)?.focus(); } catch { /* noop */ } }, 80);
 }
 
+let _akunDaftarJalan = false;
 /** Daftar akun baru → sukses = langsung masuk. */
 export async function akunDaftar() {
+  if (_akunDaftarJalan) return;
+  _akunDaftarJalan = true;
+  try { await _akunDaftarIsi(); } finally { _akunDaftarJalan = false; }
+}
+async function _akunDaftarIsi() {
   const nama = $('akunDaftarNama')?.value || '';
   const wa = $('akunDaftarWa')?.value || '';
   const pin = $('akunDaftarPin')?.value || '';
@@ -306,8 +611,11 @@ export async function akunDaftar() {
     // Profil ikut akun: prefill nama pemilik + nomor telepon dari akun,
     // lalu push supaya baris app terikat ke akun (paritas akunLogin).
     try {
+      // Tarik profil cloud milik akun DULU (lokal reset/kosong pulih dari
+      // cloud, bukan diminta isi lagi), baru prefill + push ikat akun.
+      const { pullCloudProfileIfOnline, ensureSynced } = await import('./sync.js');
+      await pullCloudProfileIfOnline();
       await prefillProfilDariAkun();
-      const { ensureSynced } = await import('./sync.js');
       ensureSynced({ force: true, silent: true }).catch(() => {});
     } catch (e) { console.warn('[AKUN] prefill/ikat profil:', e?.message || e); }
     // Fase B1: lisensi milik akun — tarik segera.
@@ -325,7 +633,13 @@ export async function akunDaftar() {
   }
 }
 
+let _akunLoginJalan = false;
 export async function akunLogin() {
+  if (_akunLoginJalan) return;
+  _akunLoginJalan = true;
+  try { await _akunLoginIsi(); } finally { _akunLoginJalan = false; }
+}
+async function _akunLoginIsi() {
   const wa = $('akunWa')?.value || '';
   const pin = $('akunPin')?.value || '';
   const btn = $('akunLoginBtn');
@@ -343,8 +657,11 @@ export async function akunLogin() {
     // (hanya yang masih kosong), lalu push supaya baris app langsung terikat
     // ke akun lewat RPC app_bind_client (sesi, bukan nomor WA).
     try {
+      // Tarik profil cloud milik akun DULU (lokal reset/kosong pulih dari
+      // cloud, bukan diminta isi lagi), baru prefill + push ikat akun.
+      const { pullCloudProfileIfOnline, ensureSynced } = await import('./sync.js');
+      await pullCloudProfileIfOnline();
       await prefillProfilDariAkun();
-      const { ensureSynced } = await import('./sync.js');
       ensureSynced({ force: true, silent: true }).catch(() => {});
     } catch (e) { console.warn('[AKUN] prefill/ikat profil:', e?.message || e); }
     // Fase B1: lisensi sekarang MILIK AKUN — ambil SEGERA setelah login,
@@ -622,6 +939,14 @@ if (typeof window !== 'undefined') {
   window._ksr_akunDaftar = akunDaftar;
   window._ksr_akunLogout = akunLogout;
   window._ksr_akunPilihOutlet = akunPilihOutlet;
+  // Pemanggil bersama modal lisensi untuk tombol mana pun (lihat
+  // openLicenseModal di atas); alias _ksr_* dipertahankan.
+  window.openLicenseModal = openLicenseModal;
+  window.closeLicenseModal = closeLicenseModal;
+  window._ksr_openLicenseModal = openLicenseModal;
+  window._ksr_closeLicenseModal = closeLicenseModal;
+  window._ksr_openLicenseAccountModal = openLicenseModal;
+  window._ksr_closeLicenseAccountModal = closeLicenseModal;
   window._ksr_openStaffModal = openStaffModal;
   window._ksr_closeStaffModal = closeStaffModal;
   window._ksr_staffTab = staffTab;

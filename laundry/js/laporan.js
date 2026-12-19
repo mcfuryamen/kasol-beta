@@ -9,19 +9,39 @@
 //      dibedakan dari omzet (accrual). Omzet = Σ total order dalam rentang
 //      (termasuk yang belum bayar); Diterima = Σ total order berstatusBayar
 //      'lunas' dalam rentang, dirinci per metode (Tunai/Transfer/QRIS).
-//      DP tidak dirinci nominalnya: order DP di laundry tidak menyimpan
-//      jumlah DP (hanya status), jadi DP dihitung sebagai PIUTANG penuh
-//      sampai dilunasi — dicatat jujur di UI, bukan ditebak.
+//      Nominal DP/dibayar + diskon dicatat di order (subtotal/diskon/
+//      dibayar/sisaBayar): piutang = sisa bayar nyata, kas masuk =
+//      nominal dibayar nyata. Order DP lama tanpa nominal tetap
+//      piutang penuh dan kas masuknya tidak ditebak.
 //   2. Piutang aging sederhana (0–7, 8–30, >30 hari) dari tanggalMasuk
 //      order yang statusBayar-nya bukan 'lunas' & status bukan 'batal'.
 // Tanggal: epoch ms + helper waktu lokal (todayLocal inline / todayStr di
 // sini) — JANGAN toISOString UTC. "Minggu" = kalender Senin–Minggu
 // (getWeekRange helpers.pure.js — sama dengan lapWeekRange inline).
-import { escapeHtml, formatRp, todayStr, getWeekRange } from './helpers.pure.js';
+import { escapeHtml, formatRp, getWeekRange } from './helpers.pure.js';
+
+// ---- Tanggal WIB (satu acuan dengan Beranda & laporan inline) ----
+// Perangkat boleh di zona mana pun; hari usaha selalu Asia/Jakarta.
+const _wibFmt = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit', day: '2-digit' });
+export function todayWibStr(nowMs) {
+  return _wibFmt.format(new Date(Number(nowMs) || Date.now()));
+}
+/** Normalisasi tanggal apa pun (epoch ms, ISO lama, 'YYYY-MM-DD') ke tanggal WIB. */
+export function tanggalWibStr(v) {
+  if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v.trim())) return v.trim();
+  const t = typeof v === 'number' ? v : new Date(v).getTime();
+  if (!t || isNaN(t)) return '';
+  return _wibFmt.format(new Date(t));
+}
+export function msDariTanggal(v) {
+  if (typeof v === 'number') return v;
+  const t = new Date(v).getTime();
+  return isNaN(t) ? 0 : t;
+}
 
 // ---- Rentang periode (cermin lapRangeSekarang inline) ----
 export function rangeUntukPeriode(periode, tanggalAcuan, customStart, customEnd) {
-  const ds = tanggalAcuan || todayStr();
+  const ds = tanggalAcuan || todayWibStr();
   if (periode === 'harian') return { start: ds, end: ds };
   if (periode === 'mingguan') return getWeekRange(ds);
   if (periode === 'bulanan') {
@@ -33,11 +53,19 @@ export function rangeUntukPeriode(periode, tanggalAcuan, customStart, customEnd)
   return s <= e ? { start: s, end: e } : { start: e, end: s };
 }
 
-const _dstr = ms => {
-  const d = new Date(Number(ms) || 0);
-  if (isNaN(d.getTime())) return '';
-  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
-};
+const _dstr = v => tanggalWibStr(v);
+
+// Sisa piutang + nominal dibayar nyata satu order (order lama aman).
+export function infoBayar(o) {
+  const total = Math.max(0, Number(o && o.total) || 0);
+  if (o && o.dibayar != null && o.dibayar !== '') {
+    const dibayar = Math.max(0, Number(o.dibayar) || 0);
+    return { dibayar, sisa: Math.max(0, total - dibayar) };
+  }
+  if (o && o.statusBayar === 'lunas') return { dibayar: total, sisa: 0 };
+  if (o && o.statusBayar === 'dp') return { dibayar: 0, sisa: total }; // DP lama: nominal tak diketahui
+  return { dibayar: 0, sisa: total };
+}
 
 /**
  * Hitung KPI laporan dari daftar order DALAM rentang + pembelian.
@@ -53,13 +81,13 @@ export function hitungLaporan(ordersInRange, purchasesInRange, allOrders) {
   const kg = orders.reduce((a, o) => a + (Number(o.totalKg) || 0), 0);
   const itemCt = orders.reduce((a, o) => a + ((o.items || []).length), 0);
   const beliTotal = purchases.reduce((a, b) => a + (Number(b.total || b.jumlah) || 0), 0);
-  const piutang = (Array.isArray(allOrders) ? allOrders : []).filter(o => o.statusBayar !== 'lunas' && o.status !== 'batal')
-    .reduce((a, o) => a + (Number(o.total) || 0), 0);
+  const piutang = (Array.isArray(allOrders) ? allOrders : []).filter(o => o.status !== 'batal')
+    .reduce((a, o) => a + infoBayar(o).sisa, 0);
   const kasMasukPerMetode = { Tunai: 0, Transfer: 0, QRIS: 0, Lainnya: 0 };
   let kasMasuk = 0;
   for (const o of orders) {
-    if (o.statusBayar !== 'lunas') continue;
-    const t = Number(o.total) || 0;
+    const t = infoBayar(o).dibayar;
+    if (t <= 0) continue;
     kasMasuk += t;
     const m = String(o.metode || 'Tunai');
     if (kasMasukPerMetode[m] === undefined) kasMasukPerMetode.Lainnya += t;
@@ -80,11 +108,14 @@ export function piutangAging(allOrders, nowMs) {
   const now = Number(nowMs) || Date.now();
   const out = { b07: { n: 0, total: 0 }, b830: { n: 0, total: 0 }, b30: { n: 0, total: 0 }, total: { n: 0, total: 0 } };
   for (const o of Array.isArray(allOrders) ? allOrders : []) {
-    if (!o || o.statusBayar === 'lunas' || o.status === 'batal') continue;
-    const masuk = Number(o.tanggalMasuk) || 0;
-    if (!masuk) continue;
-    const umurHari = Math.max(0, Math.floor((now - masuk) / 86400000));
-    const t = Number(o.total) || 0;
+    if (!o || o.status === 'batal' || infoBayar(o).sisa <= 0) continue;
+    // tanggalMasuk lama bisa string ISO — normalisasi dulu, umur
+    // dihitung per hari kalender WIB (bukan selisih 24 jam mentah).
+    const masukStr = tanggalWibStr(o.tanggalMasuk);
+    if (!masukStr) continue;
+    const umurHari = Math.max(0, Math.round(
+      (new Date(todayWibStr(now) + 'T00:00:00') - new Date(masukStr + 'T00:00:00')) / 86400000));
+    const t = infoBayar(o).sisa;
     const bucket = umurHari <= 7 ? out.b07 : umurHari <= 30 ? out.b830 : out.b30;
     bucket.n += 1; bucket.total += t;
     out.total.n += 1; out.total.total += t;
@@ -122,7 +153,7 @@ export function renderKasMasuk(ordersInRange) {
   const det = document.getElementById('lapKasMasukDet');
   if (det) {
     const parts = Object.entries(k.kasMasukPerMetode).filter(([, v]) => v > 0).map(([m, v]) => m + ' ' + formatRp(v));
-    det.textContent = parts.length ? parts.join(' · ') : 'Belum ada pembayaran lunas';
+    det.textContent = parts.length ? parts.join(' · ') : 'Belum ada pembayaran tercatat';
   }
 }
 
@@ -134,5 +165,5 @@ export function renderAging(allOrders) {
   const row = (label, b) => '<div class="total-row"><span>' + escapeHtml(label) + ' <span class="muted">(' + b.n + ' order)</span></span><span style="font-weight:800;">' + formatRp(b.total) + '</span></div>';
   el.innerHTML = row('0–7 hari', a.b07) + row('8–30 hari', a.b830) + row('> 30 hari', a.b30) +
     '<div class="total-row big"><span>Total Piutang</span><span>' + formatRp(a.total.total) + '</span></div>' +
-    '<p class="muted" style="font-size:11px;margin:8px 0 0;">Umur dihitung dari tanggal order masuk. Order DP dihitung penuh sebagai piutang sampai dilunasi (jumlah DP tidak dicatat terpisah).</p>';
+    '<p class="muted" style="font-size:11px;margin:8px 0 0;">Umur dihitung dari tanggal order masuk. Piutang = sisa bayar sesudah DP/diskon. Order DP lama yang nominalnya belum dicatat dihitung penuh sampai nominalnya diisi di detail order.</p>';
 }

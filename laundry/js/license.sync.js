@@ -7,7 +7,10 @@
 import { ensureSynced, pullCloudProfileTo, ensureAuthSession } from './sync.js';
 import { getUnitId, getDeviceCode, getInstallId, getDeviceIdentity, getLicense, saveLicense, markLicenseRevoked, bumpClockAnchor, currentTxMonth, cloudProfileMatchesLocal, hmacSignature } from './license.logic.js';
 import { akunKlien, clearOutletPilihan, outletTerpilih } from './account.js';
-import { quotaMarkOnline } from './quota.offline.js';
+import {
+  quotaMarkOnline, nilaiLisensiServer, statusLisensiCloud,
+  penghitungKuotaBulan, turunKeGratis,
+} from './quota.offline.js';
 import { setSetting, getSetting } from './db.js';
 import { rateLimiters } from './helpers.pure.js';
 
@@ -25,6 +28,24 @@ async function _toastOnce(key, msg, type, duration) {
 }
 
 const LICENSE_SYNC_KEY = 'licenseSync';
+
+/**
+ * Ada sesi Akun Kasol? 'ya' | 'tidak' | 'error'.
+ * Bila ya, app_my_license adalah satu-satunya sumber kebenaran lisensi:
+ * jalur perangkat lama (clients/unit_id/serial) tidak boleh menghidupkan
+ * lisensi akun yang dicabut maupun mengunci lisensi akun yang sah.
+ * Error cek sesi = jangan jalankan jalur legacy (fail-closed).
+ */
+export async function adaSesiAkun() {
+  try {
+    const sb = akunKlien();
+    if (!sb) return 'tidak';
+    const { data, error } = await sb.auth.getSession();
+    if (error) return 'error';
+    const user = data && data.session && data.session.user;
+    return (user && !user.is_anonymous) ? 'ya' : 'tidak';
+  } catch (_) { return 'error'; }
+}
 const APP_TYPE = 'laundry';
 const PRODUCT_PREFIX = 'KSL';
 
@@ -46,7 +67,7 @@ async function readLicenseRow(sb, unitId) {
   try {
     const { data, error } = await sb
       .from('clients')
-      .select('license_status, license_serial, license_expires_at, first_seen, tx_month, tx_used, tx_adjust, tx_updated_at, nama_usaha, nama_pemilik, no_whatsapp, provinsi_id, provinsi, kabkota_id, kabkota, kecamatan_id, kecamatan, desa_id, desa, alamat_detail')
+      .select('license_status, status, bukti_url, license_serial, license_expires_at, first_seen, tx_month, tx_used, tx_adjust, tx_updated_at, nama_usaha, nama_pemilik, no_whatsapp, provinsi_id, provinsi, kabkota_id, kabkota, kecamatan_id, kecamatan, desa_id, desa, alamat_detail')
       .eq('unit_id', unitId)
       .eq('app_type', APP_TYPE)
       .maybeSingle();
@@ -282,7 +303,9 @@ export async function reanchorUnitId({ force = false } = {}) {
       return { ok: false, reason: blk.reason || 'profile-mismatch', blocked: true, memo: blk };
     }
   }
-  await ensureAuthSession(sb); // sesi anon dengan claim unit lama
+  const _auth = await ensureAuthSession(sb, unitId); // sesi akun (utama) / anon fallback
+  const sbc = (_auth && _auth.sb) || sb;
+  const viaAkun = !!(_auth && _auth.via === 'akun');
   // (1) Baca dulu — claim dipindah sebentar ke kanonik supaya RLS mengizinkan.
   // (Audit identitas 2026-10-01: updateUser TIDAK me-refresh access token —
   // klaim di JWT tetap lama sampai refreshSession, sehingga SELECT di bawah
@@ -290,9 +313,9 @@ export async function reanchorUnitId({ force = false } = {}) {
   // → adopsi gagal & salah tercatat 'collision-race'.)
   let existing = null;
   try {
-    await sb.auth.updateUser({ data: { unit_id: canonical } });
-    try { await sb.auth.refreshSession(); } catch (_) { /* refresh gagal → lanjut dgn klaim lama */ }
-    const { data } = await sb.from('clients')
+    if (!viaAkun) await sbc.auth.updateUser({ data: { unit_id: canonical } });
+    try { if (!viaAkun) await sbc.auth.refreshSession(); } catch (_) { /* refresh gagal → lanjut dgn klaim lama */ }
+    const { data } = await sbc.from('clients')
       .select('unit_id, nama_usaha, no_whatsapp')
       .eq('unit_id', canonical).eq('app_type', APP_TYPE).maybeSingle();
     existing = data || null;
@@ -317,7 +340,7 @@ export async function reanchorUnitId({ force = false } = {}) {
       console.log('[REANCHOR] baris kanonik cocok — unit_id diadopsi:', canonical);
       return { ok: true, reason: 'adopted' };
     }
-    try { await sb.auth.updateUser({ data: { unit_id: unitId } }); } catch (_) {}
+    try { if (!viaAkun) await sbc.auth.updateUser({ data: { unit_id: unitId } }); } catch (_) {}
     const diff = profileDiff(existing, local);
     const memo = { from: unitId, to: canonical, at: new Date().toISOString(), sig: local.sig, reason: 'profile-mismatch', diff };
     await setSetting(REANCHOR_BLOCK_KEY, memo);
@@ -327,15 +350,21 @@ export async function reanchorUnitId({ force = false } = {}) {
   }
   // Bacaan di atas mengubah claim → kembalikan ke unit lama sebelum PATCH,
   // supaya RLS tetap mengizinkan tulis baris milik sesi ini.
-  try { await sb.auth.updateUser({ data: { unit_id: unitId } }); } catch (_) {}
+  try { if (!viaAkun) await sbc.auth.updateUser({ data: { unit_id: unitId } }); } catch (_) {}
   // (2) Kanonik kosong → migrasi baris sendiri.
-  const { error: migErr } = await sb.from('clients')
+  const { data: migRows, error: migErr } = await sbc.from('clients')
     .update({ unit_id: canonical, device_code: identity.deviceCode })
-    .eq('unit_id', unitId).eq('app_type', APP_TYPE);
+    .eq('unit_id', unitId).eq('app_type', APP_TYPE)
+    .select('unit_id');
+  if (!migErr && (!Array.isArray(migRows) || migRows.length === 0)) {
+    // Update 0 baris = gagal (RLS/baris tidak ada), bukan sukses diam-diam.
+    console.warn('[REANCHOR] update 0 baris — unit lama DIPERTAHANKAN.');
+    return { ok: false, reason: 'write-0-rows' };
+  }
   if (!migErr) {
     await setSetting('unitId', canonical);
     await setSetting('unitReanchor', { from: unitId, to: canonical, at: new Date().toISOString() });
-    try { await sb.auth.updateUser({ data: { unit_id: canonical } }); } catch (_) {}
+    try { if (!viaAkun) await sbc.auth.updateUser({ data: { unit_id: canonical } }); } catch (_) {}
     await setSetting(REANCHOR_BLOCK_KEY, null);
     console.log('[REANCHOR] unit_id V3→kanonik:', canonical);
     return { ok: true, reason: 'migrated' };
@@ -343,7 +372,7 @@ export async function reanchorUnitId({ force = false } = {}) {
   if (String(migErr.code || '') === '23505' || /duplicate key/i.test(String(migErr.message || ''))) {
     // Balapan dengan browser lain antara baca & tulis. Sama-sama blokir, tapi
     // alasannya berbeda — jangan ditulis sebagai "profil tidak cocok".
-    try { await sb.auth.updateUser({ data: { unit_id: unitId } }); } catch (_) {}
+    try { if (!viaAkun) await sbc.auth.updateUser({ data: { unit_id: unitId } }); } catch (_) {}
     const memo = { from: unitId, to: canonical, at: new Date().toISOString(), sig: local.sig, reason: 'collision-race', diff: [] };
     await setSetting(REANCHOR_BLOCK_KEY, memo);
     console.warn('[REANCHOR] ' + canonical + ' baru saja diklaim browser lain — unit lama DIPERTAHANKAN; coba lagi dari Pengaturan → Diagnosa.');
@@ -366,10 +395,9 @@ export async function syncLicenseStatus() {
   // dan markLicenseRevoked('not-found') MENCABUT lisensi akun yang sah.
   // runLicenseSync() sudah memilih jalur akun lebih dulu — pagar ini menjaga
   // pemanggil lain yang memanggil syncLicenseStatus() langsung.
-  try {
-    const awal = await getLicense();
-    if (awal?.source === 'account') return { ok: true, reason: 'account-managed' };
-  } catch (_) { /* storage gagal → lanjut jalur legacy seperti biasa */ }
+  const sesiAkun = await adaSesiAkun();
+  if (sesiAkun === 'ya') return { ok: true, reason: 'account-managed' };
+  if (sesiAkun === 'error') return { ok: false, reason: 'session-error' };
 
   const sb = getSupabaseClient();
   if (!sb || !navigator.onLine) return { ok: false, reason: 'network' };
@@ -415,7 +443,7 @@ export async function syncLicenseStatus() {
   await fetchTxQuotaConfig();
   try {
     const local = await getLicense();
-    if (local.status === 'trial') {
+    if (local.status) { // semua status: penghitung tidak reset oleh siklus lisensi
       const month = currentTxMonth();
       const cloudMonth = cloud.tx_month || null;
       const cloudUsed = Number(cloud.tx_used) || 0;
@@ -444,21 +472,29 @@ export async function syncLicenseStatus() {
       // Push lokal → cloud: rollover bulan, atau pemakaian offline bulan
       // berjalan yang belum terkirim (tidak pernah menimpa tulisan admin).
       if ((cloudMonth === month && cloudUsed < effUsed) || (cloudMonth !== month && (effUsed > 0 || !adminReset))) {
-        const { error: txErr } = await sb.from('clients')
+        const { data: txRows, error: txErr } = await sb.from('clients')
           .update({ tx_month: month, tx_used: effUsed, tx_updated_at: new Date().toISOString() })
-          .eq('unit_id', unitId);
-        if (!txErr) await setSetting('txLastPushAt', Date.now());
-        else console.warn('sync tx_used:', txErr.message || txErr);
+          .eq('unit_id', unitId)
+          .select('unit_id');
+        if (!txErr && Array.isArray(txRows) && txRows.length > 0) await setSetting('txLastPushAt', Date.now());
+        else console.warn('sync tx_used gagal:', txErr ? (txErr.message || txErr) : 'update 0 baris');
       }
     }
   } catch (e) {
     console.warn('reconcile kuota gagal:', e?.message || e);
   }
 
-  const status = String(cloud.license_status || '').toLowerCase();
+  const status = statusLisensiCloud(cloud); // penulis pending: `status`, pembaca lama: `license_status`
   if (status === 'batal' || status === 'nonaktif' || status === 'revoked') {
-    await markLicenseRevoked('admin');
+    await markLicenseRevoked('admin'); // turun ke kuota gratis, bukan kunci penuh
+    _toastOnce('dicabut', 'ℹ️ Lisensi dicabut server — kamu kembali ke kuota gratis. Data lama tetap bisa dibuka.', 'warning', 6000);
     return { ok: false, reason: 'revoked', revoked: true };
+  }
+  if (status === 'menunggu_verifikasi') {
+    // Pending verifikasi tidak mengaktifkan dan tidak menurunkan lisensi
+    // yang sudah sah; cukup laporkan ke pemanggil/UI.
+    await setSetting(LICENSE_SYNC_KEY, { lastSuccessfulSync: new Date().toISOString() });
+    return { ok: true, reason: 'menunggu_verifikasi', cloud };
   }
   // 'belum' (atau kosong) = cloud TIDAK mencatat lisensi terjual untuk unit
   // ini. Cloud adalah sumber kebenaran: lokal yang masih 'active' adalah cache
@@ -469,24 +505,14 @@ export async function syncLicenseStatus() {
   if (status === 'belum' || status === '') {
     const local = await getLicense();
     if (local.status === 'active') {
-      const month = currentTxMonth();
-      await saveLicense({
-        status: 'trial',
-        txMonth: month,
-        txUsed: local.txMonth === month ? (Number(local.txUsed) || 0) : 0,
-        txAdjust: Number(cloud.tx_adjust) || 0,
+      await saveLicense(turunKeGratis(local, {
+        month: currentTxMonth(), reason: 'cloud-belum',
         deviceCode: local.deviceCode || (await getDeviceCode()),
-        downgradedFrom: 'active',
-        downgradedAt: new Date().toISOString(),
-        downgradedReason: 'cloud-belum'
-      });
+        txAdjust: Number(cloud.tx_adjust) || 0
+      }));
       await refreshSettingsUI();
-      // Audit toast 2026-09-07: lisensi AKTIF diturunkan paksa ke tier gratis —
-      // chip tiba-tiba "GRATIS" tanpa penjelasan.
       _toastOnce('downgrade', 'ℹ️ Lisensi kembali ke tier gratis oleh server — hubungi admin bila keliru 💬', 'warning', 6000);
     }
-    // trial/none/revoked lokal + cloud 'belum' → tier gratis; penghitung &
-    // adjust sudah ditangani blok "Reconcile kuota" di atas.
   }
   // Pemulihan revoke palsu (H3): revoke bertanda 'not-found' yang ternyata
   // barisnya ADA dan tidak dicabut admin → hapus state revoked lokal supaya
@@ -499,25 +525,18 @@ export async function syncLicenseStatus() {
       await clearLocalLicense();
     }
   }
-  if (status === 'aktif' && cloud.license_serial) {
-    const local = await getLicense();
-    // Guard tabrakan identitas (port rosok 2026-09-04): sesama model HP bisa
-    // menghasilkan unit_id identik — jangan adopsi lisensi baris milik orang
-    // lain. Baris kosong profil → boleh (perangkat baru); terisi → harus cocok.
-    if (!(await cloudProfileMatchesLocal(cloud))) {
-      console.warn('[LICENSE] adopsi cloud (blok A) DITOLAK — profil tidak cocok (indikasi tabrakan identitas)');
-      // Audit toast 2026-09-07: user berbayar stuck "GRATIS" tanpa satu petunjuk.
-      _toastOnce('adopsi-ditolak', '⚠️ Lisensi cloud belum bisa diaktifkan di perangkat ini — profil beda. Hubungi admin 💬', 'warning', 6000);
+  if (status === 'aktif') {
+    // Baris clients DARI SERVER adalah konfirmasi server (bukan serial
+    // ketikan klien). persistCloudLicense memvalidasi tanggal/paket:
+    // kosong/rusak tanpa 'seumur_hidup' eksplisit = turun ke kuota gratis.
+    const { persistCloudLicense } = await import('./license.logic.js');
+    const persisted = await persistCloudLicense(cloud);
+    if (!persisted.valid) {
+      console.warn('[LICENSE] lisensi cloud tidak diaktifkan:', persisted.message || persisted.reason);
+      _toastOnce('lisensi-cloud-tidak-sah', '⚠️ ' + (persisted.message || 'Lisensi cloud belum bisa diaktifkan — kamu tetap di kuota gratis.'), 'warning', 7000);
     } else {
-    if (local.status !== 'active' || local.serial !== cloud.license_serial) {
-      const { activateSerial } = await import('./license.logic.js');
-      await activateSerial(cloud.license_serial);
-    }
-    // C2: saat lisensi aktif, pull profil cloud → lokal (menutup gap device baru
-    // / install ulang yang kehilangan nama usaha, pemilik, dll).
-    await pullCloudProfileTo(cloud);
-    // Refresh UI agar profil yang baru di-pull langsung tampil (tanpa perlu navigasi ke Pengaturan)
-    await refreshSettingsUI();
+      await pullCloudProfileTo(cloud);
+      await refreshSettingsUI();
     }
   }
   // Normalisasi deviceCode record lisensi (2026-09-06): kode tercemat saat
@@ -551,21 +570,18 @@ export async function syncLicenseStatus() {
 async function recheckRowWithSession(sb) {
   try {
     const unitId = await getUnitId();
-    const { data: sessData } = await sb.auth.getSession();
-    if (!sessData?.session?.user?.id) {
-      const { error: auErr } = await sb.auth
-        .signInAnonymously({ options: { data: { unit_id: unitId } } });
-      if (auErr) return 'error';
-    } else {
-      const metaUnit = sessData.session.user.user_metadata?.unit_id;
-      if (!metaUnit || metaUnit !== unitId) {
-        try {
-          await sb.auth.updateUser({ data: { unit_id: unitId } });
-          try { await sb.auth.refreshSession(); } catch (_) { /* klaim basi → cabang uid policy masih jalan */ }
-        } catch (_) { /* metadata opsional — cabang user_id policy masih jalan */ }
-      }
+    const auth = await ensureAuthSession(sb, unitId);
+    if (!auth || !auth.ok || !auth.sb) return 'error';
+    const sbc = auth.sb;
+    if (auth.via === 'akun') {
+      // Baris lama milik sesi lain tidak terlihat policy uid: klaim
+      // perangkat dulu (men-SET user_id = akun ini), baru baca ulang.
+      try {
+        const deviceCode = await getDeviceCode();
+        await sbc.rpc('device_known', { p_unit_id: unitId, p_device_code: deviceCode, p_app_type: APP_TYPE });
+      } catch (_) { /* klaim gagal → bacaan di bawah yang menentukan */ }
     }
-    const re = await readLicenseRow(sb, unitId);
+    const re = await readLicenseRow(sbc, unitId);
     if (re.kind === 'ok') return 'found';
     if (re.kind === 'not-found') return 'missing';
     return 'error';
@@ -607,6 +623,9 @@ async function readLocalProfile() {
  * @returns {Promise<{ok:boolean, reason?:string, message?:string}>}
  */
 export async function verifyAndAssignSerial(serial, unitId) {
+  // Ada sesi akun → lisensi akun yang menang; serial perangkat lama tidak
+  // boleh menghidupkan/mengunci apa pun.
+  if ((await adaSesiAkun()) !== 'tidak') return { ok: false, reason: 'account-managed' };
   const sb = getSupabaseClient();
   if (!sb) return { ok: false, reason: 'network' };
   try {
@@ -664,15 +683,11 @@ export async function isDeviceKnownOnCloud() {
   const sb = getSupabaseClient();
   if (!sb) return null;
   try {
-    // Pastikan ada session anon supaya auth.uid() terisi saat RPC transfer owner.
-    const { data: sessData } = await sb.auth.getSession();
-    if (!sessData?.session?.user?.id) {
-      const { error: auErr } = await sb.auth.signInAnonymously();
-      if (auErr) throw auErr;
-    }
     const unit_id = await getUnitId();
+    const auth = await ensureAuthSession(sb, unit_id);
+    if (!auth || !auth.ok || !auth.sb) return null;
     const device_code = await getDeviceCode();
-    const { data, error } = await sb.rpc('device_known', {
+    const { data, error } = await auth.sb.rpc('device_known', {
       p_unit_id: unit_id,
       p_device_code: device_code,
       p_app_type: APP_TYPE
@@ -719,6 +734,9 @@ export async function fetchSetting(key) {
  * tidak ada. Field tx_* dipakai reconcile kuota transaksi oleh syncLicenseStatus.
  */
 export async function fetchLicenseStatusFromCloud() {
+  // Jalur perangkat lama hanya tanpa sesi akun — dengan sesi akun,
+  // app_my_license satu-satunya sumber kebenaran.
+  if ((await adaSesiAkun()) !== 'tidak') return null;
   const sb = getSupabaseClient();
   if (!sb) return null;
   const unitId = await getUnitId();
@@ -744,43 +762,38 @@ export async function fetchLicenseStatusFromCloud() {
 // label perangkat 'Laundry'. Kode `device_limit` SENGAJA tidak ada di daftar
 // penolakan otoritatif — server tidak pernah lagi mengembalikannya.
 
-/** Salinan helper: expCode dihitung dari sisa hari lisensi absolut. */
-function expCodeFromExpiresAt(ts) {
-  if (!ts) return '99';
-  const end = new Date(ts);
-  if (isNaN(end.getTime())) return '99';
-  const days = Math.ceil((end.getTime() - Date.now()) / 86400000);
-  if (days <= 0) return '0D';
-  if (days <= 365) return days + 'D';
-  return String(Math.ceil(days / 30));
-}
-
 async function simpanLisensiAkun(d, deviceCode) {
+  const nilai = nilaiLisensiServer({
+    packageKey: d.package_key || null,
+    expiresAt: d.license_expires_at || null
+  });
+  if (!nilai.valid) return { ok: false, reason: nilai.reason };
   const local = await getLicense();
   const serial = String(d.license_serial || local.serial || '').trim().toUpperCase();
-  const expCode = expCodeFromExpiresAt(d.license_expires_at || null);
-  let expiryLabel = expCode === '99' ? 'Seumur Hidup' : 'Berlaku';
-  if (d.license_expires_at) {
-    const dt = new Date(d.license_expires_at);
-    if (!isNaN(dt.getTime())) expiryLabel = dt.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
-  }
+  const expiryLabel = nilai.lifetime
+    ? 'Seumur Hidup'
+    : new Date(nilai.expiresAt).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
+  const c = penghitungKuotaBulan(local, currentTxMonth());
   await saveLicense({
     status: 'active',
-    // getLicenseStatus() menghitung kedaluwarsa mundur dari startedAt ⇒ segarkan
-    // tiap sync sukses supaya tanggal absolut dari server tidak basi.
-    startedAt: new Date().toISOString(),
+    startedAt: local.startedAt || new Date().toISOString(),
     serial,
     deviceCode: local.deviceCode || deviceCode,
-    expCode,
+    packageKey: String(d.package_key || (nilai.lifetime ? 'seumur_hidup' : 'tahunan')).toLowerCase(),
+    lifetime: nilai.lifetime,
+    expiresAt: nilai.expiresAt,
     expiryLabel,
-    source: 'account',          // ⬅ penanda: jalur legacy TIDAK boleh menimpa
+    source: 'account',
+    serverConfirmedAt: new Date().toISOString(),
     akunLicenseId: d.license_id,
-    akunMaxDevices: d.max_devices,   // null = tanpa batas (informasi saja)
+    akunMaxDevices: d.max_devices,
     akunActiveDevices: d.active_devices,
     akunRole: d.role,
     akunGid: d.gid,
-    akunDeviceReason: d.code
+    akunDeviceReason: d.code,
+    ...c
   });
+  return { ok: true };
 }
 
 /**
@@ -790,19 +803,20 @@ async function simpanLisensiAkun(d, deviceCode) {
  * (pola yang sama dengan cabang 'cloud-belum' di syncLicenseStatus).
  */
 export async function lepasLisensiAkun(reason = 'akun-logout') {
+  // Lisensi akun dari server MENANG atas state perangkat/serial lama:
+  // penolakan otoritatif akun menurunkan state aktif APA PUN sumbernya
+  // (termasuk serial lama) ke kuota gratis, penghitung bulan dipertahankan.
   const local = await getLicense();
-  if (!local || local.source !== 'account') return false;
-  const month = currentTxMonth();
-  await saveLicense({
-    status: 'trial',
-    txMonth: month,
-    txUsed: local.txMonth === month ? (Number(local.txUsed) || 0) : 0,
-    txAdjust: Number(local.txAdjust) || 0,
-    deviceCode: local.deviceCode || (await getDeviceCode()),
-    downgradedFrom: 'active',
-    downgradedAt: new Date().toISOString(),
-    downgradedReason: reason
-  });
+  if (!local || !local.status) return false;
+  if (local.status === 'trial') {
+    if (local.downgradedReason === reason) return false;
+    await saveLicense({ ...local, downgradedReason: reason, downgradedAt: new Date().toISOString() });
+    return true;
+  }
+  await saveLicense(turunKeGratis(local, {
+    month: currentTxMonth(), reason,
+    deviceCode: local.deviceCode || (await getDeviceCode())
+  }));
   return true;
 }
 
@@ -894,8 +908,19 @@ export async function syncAkunLicense() {
     };
   }
 
-  try { await simpanLisensiAkun(data, deviceCode); }
-  catch (e) {
+  try {
+    const simpan = await simpanLisensiAkun(data, deviceCode);
+    if (!simpan.ok) {
+      // Server bilang aktif tapi tanggal kosong/rusak & paket bukan
+      // 'seumur_hidup' eksplisit = BUKAN seumur hidup; turun ke gratis.
+      try { await lepasLisensiAkun('akun-tanggal-lisensi-' + simpan.reason); } catch (_) { /* abaikan */ }
+      return {
+        handled: true, ok: false, code: 'license_date_invalid',
+        message: 'Tanggal lisensi dari server kosong/rusak, jadi lisensi belum bisa diaktifkan — kamu tetap di kuota gratis. Hubungi admin untuk memperbaiki tanggal/paket lisensi.',
+        data
+      };
+    }
+  } catch (e) {
     return { handled: true, ok: false, code: 'storage', message: 'Lisensi akun gagal disimpan di perangkat.', error: e };
   }
   return { handled: true, ok: true, code: data.code || 'active', data };

@@ -16,7 +16,7 @@
 import { escapeHtml } from './helpers.js';
 
 export const TUTORIALS = [
-  { icon: '🚀', title: 'Memulai Pakai Aplikasi', body: 'Isi <b>Profil</b> dulu di Pengaturan (nama usaha, pemilik, WhatsApp, alamat) supaya data cloud perangkatmu rapi. Layanan contoh sudah tersedia — ubah atau tambah sendiri di <b>Layanan &amp; Stok</b>.' },
+  { icon: '🚀', title: 'Memulai Pakai Aplikasi', body: 'Isi <b>Profil Usaha</b> dulu di Pengaturan (nama usaha dan alamat; nama pemilik &amp; nomor WhatsApp mengikuti Akun Kasol yang sedang masuk) supaya data cloud perangkatmu rapi. Layanan contoh sudah tersedia — ubah atau tambah sendiri di <b>Layanan &amp; Stok</b>.' },
   { icon: '🧺', title: 'Membuat Order Baru', body: 'Tekan tombol <b>＋ Order</b> di tengah bawah → pilih layanan (kiloan isi berat kg, satuan isi jumlah) → atur pelanggan, estimasi selesai, status bayar → <b>Simpan Order</b>.' },
   { icon: '📋', title: 'Antrian & Status Cucian', body: 'Pantau cucian di halaman <b>Antrian</b>: diterima → dicuci → disetrika → siap → diambil. Ubah status lewat kartu order. Cucian "siap" menunggu diambil pelanggan.' },
   { icon: '💵', title: 'Pembayaran: Lunas / DP / Belum', body: 'Saat order, pilih status bayar. DP/Belum Bayar otomatis jadi <b>piutang</b> — lunasi dari kartu order kapan saja. Metode bayar (Tunai/Transfer/QRIS) bisa diaktifkan di Pengaturan → Aktifkan Fitur.' },
@@ -26,7 +26,7 @@ export const TUTORIALS = [
   { icon: '💰', title: 'Kas Harian (Buka / Tutup)', body: 'Buka kas di Beranda tiap mulai kerja (isi modal awal). Selama kas terbuka, order tunai lunas otomatis masuk <b>kas sistem</b>; catat uang keluar/masuk manual lewat 💸 Catat Kas. Tutup kas saat selesai — rekap tersimpan. Matikan gerbang ini di Pengaturan → Aktifkan Fitur.' },
   { icon: '🖨️', title: 'Printer Nota Bluetooth', body: 'Hubungkan printer thermal di Pengaturan → Perangkat → <b>Hubungkan Printer</b> (Chrome Android). Setelah tersambung, tombol <b>🖨️ Cetak Nota</b> muncul di detail order dan ditawarkan otomatis setiap order tersimpan.' },
   { icon: '💾', title: 'Backup & Pulihkan', body: 'Pengaturan → Data &amp; Cadangan: simpan ke file HP, atau <b>Cadangan Cloud</b> (khusus lisensi aktif) agar aman walau HP hilang. Pulihkan Cloud mengambil cadangan terakhir dari server.' },
-  { icon: '🎟️', title: 'Lisensi & Kuota Gratis', body: 'Gratis dapat <b>100 transaksi/bulan</b>, segar tiap awal bulan. Butuh tanpa batas? Beli lisensi di aplikasi (QRIS/transfer → upload bukti → admin verifikasi → aktif otomatis).' },
+  { icon: '🎟️', title: 'Lisensi & Kuota Gratis', body: 'Gratis dapat <b>kuota transaksi tiap bulan</b> (jumlahnya tampil di status lisensi), segar tiap awal bulan. Butuh tanpa batas? Beli lisensi di aplikasi (QRIS/transfer → upload bukti → admin verifikasi → aktif otomatis).' },
   { icon: '🏷️', title: 'Kode Referral & Promo', body: 'Punya <b>kode referral</b>? Isi di form pada sheet <b>Beli Lisensi</b> sebelum bayar — diskon <b>5%</b> untuk <b>pembelian pertama</b> berlaku sesudah kode terverifikasi. <b>Kode promo/diskon</b> berlaku sesuai ketentuan kode itu. Harga tidak dipotong sebelum kode terverifikasi, jadi transfer sesuai nominal yang tampil.' },
   { icon: '📲', title: 'Pasang Aplikasi di HP', body: 'Pengaturan → Perangkat → <b>Pasang Aplikasi</b> (atau menu browser ⋮ → Install app) supaya terbuka seperti aplikasi asli dan bisa dipakai luring.' },
 ];
@@ -137,7 +137,7 @@ export function renderChangelogHtml() {
   if (!logs.length) return '<p class="muted">Belum ada riwayat versi.</p>';
   return logs.map((c, i) =>
     '<div style="padding:' + (i ? 12 : 2) + 'px 0 ' + (i === logs.length - 1 ? 4 : 12) + 'px;' + (i ? 'border-top:1px solid var(--border);' : '') + '">' +
-    '<div style="font-size:14px;font-weight:800;color:var(--ink);">Versi ' + escapeHtml(c.version) + (i === 0 ? ' <span style="font-size:10px;background:var(--success-bg);color:var(--success);padding:2px 8px;border-radius:99px;font-weight:700;">TERBARU</span>' : '') + '</div>' +
+    '<div style="font-size:14px;font-weight:800;color:var(--ink);">Versi ' + escapeHtml(c.version) + (i === 0 ? ' <span style="font-size:11px;background:var(--success-bg);color:var(--success);padding:2px 8px;border-radius:99px;font-weight:700;">TERBARU</span>' : '') + '</div>' +
     '<ul style="margin:8px 0 0;padding-left:18px;color:var(--ink-soft);font-size:12.5px;line-height:1.7;">' +
     (Array.isArray(c.notes) ? c.notes : []).map(n => '<li>' + escapeHtml(n) + '</li>').join('') +
     '</ul></div>').join('');

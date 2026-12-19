@@ -50,6 +50,19 @@ export function setResumedHeldId(value) {
 }
 export function getResumedHeldId() { return resumedHeldId; }
 
+// --- Sinkronisasi antar-tab (db.js) ---
+// tabId membedakan tulisan tab ini dari tab lain pada event `storage`;
+// dbRev = revisi DB terakhir yang tab ini tulis/terima (merge 3-arah di
+// db.js memakai snapshot dasarnya sendiri). pendingNomorCollision =
+// klaim nomor order yang ternyata sudah diklaim tab lain — order yang
+// muncul sesudahnya dinomori ulang sebelum tersimpan (anti nomor dobel).
+export const tabId = 'tab-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+export let dbRev = 0;
+export function setDbRev(value) { dbRev = Number(value) || 0; }
+export let pendingNomorCollision = null;
+export function setPendingNomorCollision(value) { pendingNomorCollision = value || null; }
+export function getPendingNomorCollision() { return pendingNomorCollision; }
+
 // --- Dialog konfirmasi (confirm.js) ---
 export let confirmCallback = null;
 export let confirmState = { open: false, title: '', text: '', okLabel: '' };

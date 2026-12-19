@@ -2,7 +2,7 @@
 // Modul lisensi kaki5 memanggil openModal(id)/closeModal(id) untuk overlay
 // lisensi. Elemen yang dipakai modul (id wajib ada di index.html):
 //   • #lockOverlay  — overlay kunci lisensi (kartu + halaman revoked)
-//   • #sheetLicense — sheet "Status Lisensi"  (#licenseSheetBody)
+//   • #licenseAccountModal — modal lisensi bersama (#licenseInfoCard)
 //   • #sheetPurchase — sheet "Beli Lisensi"   (#purchaseSheetBody)
 // Tampilan dikendalikan class 'open' + CSS di index.html (kontrak z-index:
 // lockOverlay 600 < sheet 640 < akun-lock-overlay 645 < toast 650 < updateOverlay 800

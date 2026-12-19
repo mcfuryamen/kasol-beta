@@ -5,13 +5,14 @@
 //   • wiring UI (chip/banner/kartu/sheet) + delegasi data-action modul
 //   • boot sequence standar ekosistem: ensureUnitId → reanchor → sync →
 //     verify serial-bound → push profil → gate → realtime + interval 60 dtk
-import { setLicenseRefs, checkLicenseGate, enforceRevoked, renderLicenseInfoCard, updateTrialChip, hideQuotaBanner, openLicenseSheet as openLicenseSheetFromUI } from './license.ui.js';
-import { syncLicenseStatus, syncAkunLicense, reanchorUnitId, verifyAndAssignSerial, fetchLicenseStatusFromCloud } from './license.sync.js';
-import { startTrial, incrementTxCount, isLicensed, getLicenseStatus, getUnitId, ensureUnitId, getDeviceCode, getLicense, getLicense as getLicenseState, persistCloudLicense } from './license.logic.js';
+import { setLicenseRefs, checkLicenseGate, enforceRevoked, renderLicenseInfoCard, updateTrialChip, hideQuotaBanner } from './license.ui.js';
+import { syncLicenseStatus, syncAkunLicense, reanchorUnitId, verifyAndAssignSerial, fetchLicenseStatusFromCloud, adaSesiAkun } from './license.sync.js';
+import { statusLisensiCloud, PENDING_PEMBELIAN_KEY } from './quota.offline.js';
+import { startTrial, incrementTxCount, decrementTxCount, isLicensed, getLicenseStatus, getUnitId, ensureUnitId, getDeviceCode, getLicense, getLicense as getLicenseState, persistCloudLicense } from './license.logic.js';
 import { openPurchaseSheet as modOpenPurchaseSheet, pollLicenseStatus, subscribeToLicenseUpdates } from './purchase.js';
 import { migrateLegacyLicenseState, setSetting, getSetting, initDexie } from './db.js';
 import { showToast } from './helpers.js';
-import { pullCloudProfileIfOnline } from './sync.js';
+import { pullCloudProfileIfOnline, resolveSessionClient } from './sync.js';
 import {
   BACKUP_FORMAT_VERSION, buildBackupPayload, sanitizeProfileSettings,
   validateBackupData, generateBackupSignature, verifyBackupSignature,
@@ -23,11 +24,28 @@ import { runSyncDiagnostics, openSyncDiag, copySyncDiag, sendDiagWA, closeSyncDi
 import { setupPWA } from './pwa.js';
 
 /* ---- wrappers untuk POS laundry (index.html) ---- */
-async function canCreateTx(){
+async function canCreateTxDetail(){
   try {
     const st = await getLicenseStatus();
-    return st.status === 'active' || st.status === 'trial';
-  } catch (_){ return true; }
+    if (st.status === 'active' || st.status === 'trial') return { ok: true, status: st.status };
+    return {
+      ok: false, status: st.status,
+      message: st.message || (st.status === 'quota-error'
+        ? 'Kuota gratis belum bisa diperiksa di perangkat ini, jadi order baru ditahan dulu. Data lama tetap bisa dibuka.'
+        : 'Kuota transaksi gratis bulan ini habis. Kuota segar lagi di awal bulan, atau beli lisensi untuk order tanpa batas kuota.')
+    };
+  } catch (_) {
+    // Fail-closed untuk order baru (bukan fail-open); data lama tidak dikunci.
+    return {
+      ok: false, status: 'quota-error',
+      message: 'Kuota gratis belum bisa diperiksa di perangkat ini, jadi order baru ditahan dulu. Data lama tetap bisa dibuka — tutup lalu buka lagi aplikasi, atau hubungi admin bila tetap muncul.'
+    };
+  }
+}
+async function canCreateTx(){
+  const hasil = await canCreateTxDetail();
+  if (!hasil.ok && hasil.status === 'quota-error') showToast('⚠️ ' + hasil.message, 'warning', 7000);
+  return hasil.ok;
 }
 async function bumpTx(){
   try { await incrementTxCount(); } catch (_){ /* non-kritikel */ }
@@ -36,8 +54,12 @@ async function bumpTx(){
 
 /* ---- UI helpers laundry ---- */
 async function openLicenseSheet(){
+  // Alias lama: satu modal lisensi bersama untuk chip header, baris Akun
+  // Kasol, dan tombol mana pun (window.openLicenseModal).
   try { hideQuotaBanner(); } catch (_){ }
-  await openLicenseSheetFromUI();
+  if (typeof window.openLicenseModal === 'function') { await window.openLicenseModal(); return; }
+  const m = await import('./account.ui.js');
+  await m.openLicenseModal();
 }
 async function openPurchaseSheet(){
   try { await modOpenPurchaseSheet(); } catch (e){
@@ -56,7 +78,11 @@ function bindDataActions(){
     const el = e.target && e.target.closest ? e.target.closest('[data-action]') : null;
     if (!el) return;
     const a = el.getAttribute('data-action');
-    if (a === 'open-purchase-sheet'){ e.preventDefault(); openPurchaseSheet(); }
+    if (a === 'open-purchase-sheet'){ e.preventDefault();
+      // Sheet pembelian (z 640) di bawah modal lisensi akun (z 642):
+      // tutup modalnya dulu supaya sheet pembelian tampil di depan.
+      import('./modal.js').then(m => m.closeModal('licenseAccountModal')).catch(() => {});
+      openPurchaseSheet(); }
     else if (a === 'check-license-status'){ e.preventDefault(); (async () => {
       // Item 1: cek manual juga lewat runLicenseSync — syncLicenseStatus()
       // langsung akan mentok di pagar 'account-managed' dan tidak me-refresh
@@ -66,7 +92,7 @@ function bindDataActions(){
     })(); }
     else if (a === 'buy-gate'){ e.preventDefault(); openPurchaseSheet(); }
     else if (a === 'close-sheet-purchase'){
-      // Tombol ✕ di baris aksi sheet pembelian (2026-10-27) — closeModal agar
+      // Tombol ✕ header sticky sheet pembelian — closeModal agar
       // focus-trap modal ikut dibersihkan (pola kaki5 app.js:412).
       e.preventDefault();
       import('./modal.js').then(m => m.closeModal('sheetPurchase')).catch(() => {});
@@ -99,6 +125,18 @@ function bindDataActions(){
       if (holder) import('./modal.js').then(m => m.closeModal(holder.id)).catch(() => {});
     }
   });
+  // Escape menutup sheet Beli Lisensi (jalur Escape generik app.js hanya
+  // menutup modalBackdrop + sheet syarat). Sheet syarat di atasnya (z 646)
+  // didahulukan: selama syarat terbuka, Escape tidak menutup pembelian.
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    const syarat = document.getElementById('sheetSyarat');
+    if (syarat && syarat.classList.contains('open')) return;
+    const sheet = document.getElementById('sheetPurchase');
+    if (sheet && sheet.classList.contains('open')){
+      import('./modal.js').then(m => m.closeModal('sheetPurchase')).catch(() => {});
+    }
+  });
 }
 
 /* ---- Fase B1: lisensi mengikuti AKUN, bukan perangkat (Item 1) ---- */
@@ -114,6 +152,15 @@ async function runLicenseSync(){
     const akun = await syncAkunLicense().catch(() => ({ handled: false, reason: 'error' }));
     if (akun && akun.handled) {
       return { ok: !!akun.ok, reason: akun.code || 'account', message: akun.message, data: akun.data };
+    }
+    // Pasti tidak ada sesi akun (logout/ganti akun) → kode referral &
+    // pending akun lama dibersihkan, tidak menempel ke akun berikutnya.
+    if ((await adaSesiAkun().catch(() => 'error')) === 'tidak') {
+      try {
+        localStorage.removeItem('kasol-kode-referral');
+        localStorage.removeItem('kasol-kode-referral-hasil');
+        localStorage.removeItem(PENDING_PEMBELIAN_KEY);
+      } catch (_){ /* abaikan */ }
     }
     const result = await syncLicenseStatus().catch(() => ({ ok: false, reason: 'network' }));
     if (result && result.revoked && window._ksr_enforceRevoked) await window._ksr_enforceRevoked();
@@ -163,6 +210,9 @@ async function boot(){
   window._ksr_pollLicenseStatus = (unitId) => { try { pollLicenseStatus(unitId); } catch (_){ } };
   window._ksr_runLicenseSync = runLicenseSync;
   window._ksr_pullProfile = (silent = true) => { try { return pullCloudProfileIfOnline(silent); } catch (_){ return Promise.resolve(); } };
+  // Jembatan sesi profil untuk index.html inline: sesi Akun Kasol yang
+  // sudah login sebagai jalur utama push/pull profil + laporan error.
+  window._ksr_profileSession = (unitId) => resolveSessionClient(unitId);
   // BACKUP v5 + DIAGNOSA (Item 3, 2026-12-06): jembatan untuk wrapper inline
   // di index.html (backupData/restoreData/cloudSaveBackup/cloudRestoreLatest/
   // confirmClearAll/runDiagnosa/copyDiagResult/sendDiagWA). Modul gagal
@@ -180,7 +230,7 @@ async function boot(){
   window.openLicenseSheet = openLicenseSheet;
   window.openPurchaseSheet = openPurchaseSheet;
   window.LicenseAPI = {
-    getLicenseStatus, isLicensed, startTrial, incrementTxCount, canCreateTx, bumpTx,
+    getLicenseStatus, isLicensed, startTrial, incrementTxCount, decrementTxCount, canCreateTx, canCreateTxDetail, bumpTx,
     getUnitId, getDeviceCode, getLicense: getLicenseState, syncLicenseStatus, runLicenseSync, checkLicenseGate,
     updateTrialChip, openLicenseSheet, openPurchaseSheet, enforceRevoked,
   };
@@ -199,7 +249,7 @@ async function boot(){
     // RPC app_my_license, jadi lewati jalur lama ini.
     if (lic && lic.source === 'account') {
       /* lewati — lisensi akun */
-    } else if (lic && lic.status === 'active' && lic.serial){
+    } else if (lic && lic.status === 'active' && lic.serial && lic.source === 'cloud-clients'){
       const unitId = await getUnitId();
       await verifyAndAssignSerial(lic.serial, unitId).catch(() => { /* self-healing opsional */ });
     }
@@ -213,7 +263,7 @@ async function boot(){
     if (st.status === 'none') {
       try {
         const cloud = await fetchLicenseStatusFromCloud();
-        if (cloud && cloud.license_status === 'aktif') await persistCloudLicense(cloud);
+        if (cloud && statusLisensiCloud(cloud) === 'aktif') await persistCloudLicense(cloud);
       } catch (_){ /* offline — startTrial tetap */ }
       await startTrial();
       st = await getLicenseStatus();

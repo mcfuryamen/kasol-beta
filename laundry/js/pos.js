@@ -4,8 +4,8 @@
 // Checkout & render grid/keranjang MASIH inline di index.html (dipakai
 // init() saat parse); facade ini dipakai dispatcher app.js + validasi
 // inline checkout — SATU jalur gerbang, bukan dua.
-export { lineTotal, hitungTotalCart, bisaDijual, validasiTambah, validasiCheckout, gerbangCheckout } from './pos.logic.js';
-export { saveCart, loadCart, clearCartStorage, listHeld, tahanOrder, bukaHeld, hapusHeld, selesaikanHeld } from './pos.sync.js';
+export { lineTotal, hitungTotalCart, bisaDijual, validasiTambah, validasiCheckout, gerbangCheckout, infoPembayaranOrder, hitungPembayaran } from './pos.logic.js';
+export { saveCart, loadCart, clearCartStorage, listHeld, tahanOrder, bukaHeld, hapusHeld, selesaikanHeld, lupakanHeldAktif, saringBarisHantu } from './pos.sync.js';
 export { renderHeldBar, openHeldListModal, buktiFieldHtml, buktiDetailRow } from './pos.ui.js';
 
 import { validasiCheckout, gerbangCheckout } from './pos.logic.js';
@@ -27,7 +27,7 @@ function _toast(msg) {
  * @returns {Promise<{ok, gate, message}>} — panggil SEBELUM tulis order.
  * Urutan gerbang (pola _simpanPenjualanCore kaki5): kuota → kas → stok.
  */
-export async function cekGerbangCheckout({ lines, statusBayar, metode, buktiRef }) {
+export async function cekGerbangCheckout({ lines, statusBayar, metode, buktiRef, dibayar }) {
   const db = _db();
   const products = db ? (db.products || []) : [];
   // 1) Kuota lisensi (modul kaki5 via LicenseAPI; gagal baca = fail-open,
@@ -49,7 +49,7 @@ export async function cekGerbangCheckout({ lines, statusBayar, metode, buktiRef 
     }
   } catch (_) {}
   // 3) Stok + bukti non-tunai (murni, pos.logic.js).
-  const stokCheck = validasiCheckout({ lines, products, statusBayar, metode, buktiRef });
+  const stokCheck = validasiCheckout({ lines, products, statusBayar, metode, buktiRef, dibayar });
   const g = gerbangCheckout({ kuotaOk, fiturKasAktif: fiturKas, shiftTerbuka, stokCheck });
   if (!g.ok) {
     if (g.gate === 'kuota' && typeof window.openPurchaseSheetSafe === 'function') window.openPurchaseSheetSafe();

@@ -62,8 +62,10 @@ export function openHeldListModal() {
 // Selalu dirender (di bawah pilihan metode); wajib diisi bila metode bukan
 // Tunai dan status bayar bukan 'belum' — divalidasi pos.logic.js.
 export function buktiFieldHtml() {
-  return '<label>Bukti Bayar / Referensi <span class="muted" style="font-weight:400;">(wajib bila Transfer/QRIS &amp; sudah bayar/DP)</span></label>' +
-    '<input type="text" id="cartBuktiRef" placeholder="cth: BCA 123456 / a.n. Budi / ref QRIS" autocomplete="off">';
+  // Dibungkus #payBuktiWrap: modal order menampilkannya hanya bila
+  // Transfer/QRIS dan sudah ada nominal dibayar (DP/lunas).
+  return '<div id="payBuktiWrap"><label for="cartBuktiRef" id="cartBuktiLabel">Bukti Bayar / Referensi (wajib)</label>' +
+    '<input type="text" id="cartBuktiRef" placeholder="cth: BCA 123456 / a.n. Budi / ref QRIS" autocomplete="off"></div>';
 }
 
 // ---- Baris bukti di detail order (bila ada) ----

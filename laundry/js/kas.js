@@ -92,6 +92,9 @@ export function bolehJualan() {
 // ---- Aksi (dipakai dispatcher; renderer modal tetap inline) ----
 export function openBukaKasModal(pesan) {
   if (!fiturKasAktif()) { _toast('Fitur buka/tutup kas sedang dimatikan di Pengaturan ⚙️'); return; }
+  // Kas yang sudah dibuka dan belum ditutup TETAP terbuka — modal buka
+  // tidak muncul lagi dan shift tidak dobel (perintah pemilik 19 Des 2026).
+  if (getActiveShift()) { _toast('Kas sudah terbuka — tutup dulu sebelum membuka shift baru'); return; }
   if (typeof window.openBukaKas === 'function') window.openBukaKas(pesan || '');
 }
 
@@ -140,9 +143,14 @@ export function tutupKas() {
   const fmt = (typeof window.fmtRp === 'function') ? window.fmtRp : (n => 'Rp' + Math.round(n || 0).toLocaleString('id-ID'));
   const msg = 'Modal ' + fmt(r.modalAwal) + ' · Masuk order ' + fmt(r.masukOrder) + ' · Masuk manual ' + fmt(r.masukManual) + ' · Keluar ' + fmt(r.keluar) + ' → Kas sistem akhir ' + fmt(r.akhir) + '. Tutup shift sekarang?';
   const doClose = () => {
-    sh.status = 'tutup';
-    sh.waktuTutup = Date.now();
-    sh.rekap = { masukOrder: r.masukOrder, masukManual: r.masukManual, keluar: r.keluar, akhir: r.akhir };
+    const db = _db();
+    const semuaBuka = db && Array.isArray(db.kasShift) ? db.kasShift.filter(k => k && k.status === 'buka') : [sh];
+    for (const s2 of semuaBuka) {
+      const r2 = rekapShift(s2, kasEntries(s2));
+      s2.status = 'tutup';
+      s2.waktuTutup = Date.now();
+      s2.rekap = { masukOrder: r2.masukOrder, masukManual: r2.masukManual, keluar: r2.keluar, akhir: r2.akhir };
+    }
     _saveDB();
     refreshShiftCache();
     if (typeof window.renderKasCard === 'function') window.renderKasCard();
@@ -211,4 +219,12 @@ export function ringkasanShift() {
   if (!sh) return null;
   const h = hitungKasSistem(sh.modalAwal, kasEntries(sh));
   return { shift: sh, ...h, durasi: durasiStr(Date.now() - (Number(sh.waktuBuka) || Date.now())) };
+}
+
+/** Riwayat shift kas (terbaru dulu) untuk kartu kas / laporan. */
+export function riwayatKas(limit) {
+  const db = _db();
+  const list = db && Array.isArray(db.kasShift) ? db.kasShift.slice() : [];
+  list.sort((a, b) => (Number(b.waktuBuka) || 0) - (Number(a.waktuBuka) || 0));
+  return list.slice(0, limit || 10).map(sh => ({ shift: sh, ...rekapShift(sh, kasEntries(sh)) }));
 }

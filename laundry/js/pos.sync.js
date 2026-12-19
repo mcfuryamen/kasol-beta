@@ -34,13 +34,31 @@ export function saveCart() {
   }
 }
 
+// Saring baris pid hantu (produk sudah dihapus): baris seperti itu
+// membuat modal keranjang error dan total tidak masuk akal. Bila daftar
+// produk belum terbaca, baris dipertahankan apa adanya (fail-open).
+export function saringBarisHantu(lines) {
+  const list = (Array.isArray(lines) ? lines : [])
+    .filter(c => c && typeof c.pid === 'string' && Number(c.qty) > 0)
+    .map(c => ({ pid: c.pid, qty: Number(c.qty) }));
+  try {
+    const c = _core();
+    const db = c && typeof c.getDB === 'function' ? c.getDB() : null;
+    if (db && Array.isArray(db.products)) {
+      const ada = new Set(db.products.map(p => p && p.id));
+      return list.filter(x => ada.has(x.pid));
+    }
+  } catch (_) {}
+  return list;
+}
+
 export function loadCart() {
   try {
     const raw = localStorage.getItem(CART_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    const lines = parsed.filter(c => c && typeof c.pid === 'string' && Number(c.qty) > 0);
+    const lines = saringBarisHantu(parsed);
     _setCart(lines);
     return lines;
   } catch (e) {
@@ -71,15 +89,33 @@ function _saveHeld(list) {
  * @param {string} label label opsional (mis. nama pelanggan)
  * @returns {Object|null} held order yang dibuat
  */
-export function tahanOrder(label) {
-  const lines = _getCart();
+export function tahanOrder(label, payment) {
+  const lines = saringBarisHantu(_getCart());
   if (!lines.length) return null;
   const list = listHeld();
+  const paymentBaru = payment && typeof payment === 'object'
+    ? { diskon: Number(payment.diskon) || 0, dibayar: Number(payment.dibayar) || 0, uangDiterima: Number(payment.uangDiterima) || 0 } : null;
+  // Tahan-ulang held yang sedang dibuka = UPDATE baris held yang sama,
+  // bukan membuat held kedua yang isinya nyaris sama.
+  const resumedId = getResumedHeldId();
+  const lama = resumedId ? list.find(h => h && h.id === resumedId) : null;
+  if (lama) {
+    lama.label = String(label || '').trim() || lama.label || '';
+    lama.waktu = Date.now();
+    lama.lines = lines;
+    lama.payment = paymentBaru;
+    _saveHeld(list);
+    _setCart([]);
+    setResumedHeldId(null);
+    try { localStorage.removeItem(CART_KEY); } catch (_) {}
+    return lama;
+  }
   const held = {
     id: 'h' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
     label: String(label || '').trim(),
     waktu: Date.now(),
-    lines: lines.map(c => ({ pid: c.pid, qty: c.qty })),
+    lines,
+    payment: paymentBaru,
   };
   list.push(held);
   _saveHeld(list);
@@ -93,11 +129,21 @@ export function tahanOrder(label) {
 export function bukaHeld(id) {
   const held = listHeld().find(h => h && h.id === id);
   if (!held) return null;
-  _setCart((held.lines || []).map(c => ({ pid: c.pid, qty: c.qty })));
+  const lines = saringBarisHantu(held.lines || []);
+  const dibuang = (held.lines || []).length - lines.length;
+  if (!lines.length) {
+    // Semua itemnya sudah dihapus dari daftar layanan: jangan kosongkan
+    // keranjang yang sedang berisi demi held yang tidak bisa dibuka.
+    return { ...held, lines: [], semuaHantu: true, dibuang };
+  }
+  _setCart(lines);
   setResumedHeldId(held.id);
   saveCart();
-  return held;
+  return { ...held, lines, dibuang };
 }
+
+/** Lupakan held yang sedang dibuka (keranjang dikosongkan manual). */
+export function lupakanHeldAktif() { setResumedHeldId(null); }
 
 /** Hapus satu held order (tanpa checkout). */
 export function hapusHeld(id) {

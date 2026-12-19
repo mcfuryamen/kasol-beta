@@ -17,16 +17,18 @@
 // Kredensial: HANYA anon key (window.KASIRSOLO_SUPABASE_ANON_KEY). Service key
 // tidak pernah ada di bundle. RPC app_* hanya grant ke `authenticated`.
 import { getSetting, setSetting } from './db.js';
+import { ACCOUNT_CACHE_KEY, ACCOUNT_OUTLET_KEY, ACCOUNT_SESSION_KEY, LICENSE_SETTINGS_KEY } from './storage-policy.js';
 
 const APP_KEY = 'laundry';
-const CACHE_KEY = 'akunKasolLaundryV1';
+const CACHE_KEY = ACCOUNT_CACHE_KEY;
 
 /** Pesan login SELALU generik — jangan bocorkan nomor terdaftar/tidak. */
 export const LOGIN_ERROR = 'Nomor WhatsApp atau PIN tidak valid.';
 
 let _client = null;
-let _access = null;   // { gid, nama, wa, role, status, member_id, outlet_id, outlet_nama, has_access, outlets, requires_outlet_pick, loginAt, apps }
+let _access = null;   // { gid, nama, wa, role, status, member_id, outlet_id, outlet_nama, has_access, outlets, requires_outlet_pick, loginAt, apps, _sessionUserId }
 let _cacheLoaded = false;
+let _sessionUserId = null;   // auth user id sesi yang sedang hidup (pengikat cache peran)
 
 /**
  * Event window: sesi dianggap MATI oleh server (token dicabut / logout dari
@@ -43,7 +45,7 @@ export const ROLE_LABEL = { owner: 'Pemilik', manajer: 'Manajer', kasir: 'Kasir'
 // Satu akun boleh punya membership aktif di beberapa outlet. Pilihan toko
 // disimpan di localStorage dan dikirim sebagai `p_outlet_id` ke RPC app_* —
 // server menolak outlet yang tidak cocok dengan membership sesi.
-const OUTLET_KEY = 'akunOutletAktifLaundryV1';
+const OUTLET_KEY = ACCOUNT_OUTLET_KEY;
 
 export function outletTerpilih() {
   try { return localStorage.getItem(OUTLET_KEY) || null; } catch { return null; }
@@ -69,6 +71,16 @@ export async function pilihOutlet(outletId) {
  */
 export async function muatAkses(outletId) {
   const sb = client(); if (!sb) return null;
+  try {
+    const { data: sess } = await sb.auth.getSession();
+    const user = sess && sess.session && sess.session.user;
+    if (user && !user.is_anonymous) {
+      if (_access && _access._sessionUserId && _access._sessionUserId !== user.id) {
+        await bersihkanCachePeran();   // cache pengguna sebelumnya
+      }
+      _sessionUserId = user.id;
+    }
+  } catch { /* sesi lokal tak terbaca — RPC di bawah yang menilai */ }
   const ambil = async (oid) => {
     const params = { p_app_key: APP_KEY };
     if (oid) params.p_outlet_id = oid;
@@ -107,6 +119,7 @@ export async function muatAkses(outletId) {
     }
     if (!data || data.ok === false) return null;
     if (data.loginAt === undefined) data.loginAt = Date.now();
+    if (_access && _access.gid && data.gid && _access.gid !== data.gid) clearOutletPilihan();
     await simpanCache(data);
     return data;
   } catch { return null; }
@@ -117,9 +130,7 @@ export async function muatAkses(outletId) {
  * (Cache + pilihan toko dihapus supaya tak ada peran basi tertinggal.)
  */
 async function tandaiSesiMati(reason) {
-  _access = null;
-  try { await setSetting(CACHE_KEY, ''); } catch { /* abaikan */ }
-  clearOutletPilihan();
+  await bersihkanCachePeran();
   if (Date.now() < _suppressSesiMatiUntil) return;   // logout disengaja → UI sudah tahu
   try {
     window.dispatchEvent(new CustomEvent(EVT_SESI_MATI, { detail: { reason } }));
@@ -159,9 +170,20 @@ function client() {
     // cache akses lokal tetap hidup dan UI menampilkan peran basi.
     try {
       _client.auth.onAuthStateChange((event, session) => {
+        const user = session && session.user;
         if (event === 'SIGNED_OUT' || (event === 'TOKEN_REFRESHED' && !session)) {
           // Jangan panggil API Supabase langsung di dalam callback (deadlock).
           setTimeout(() => { tandaiSesiMati(event); }, 0);
+          return;
+        }
+        if (user && !user.is_anonymous) {
+          // Sesi berganti akun (login lain / tab lain): cache peran akun
+          // sebelumnya tidak boleh memberi peran ke sesi baru.
+          if (_access && !cacheMatchesSession(_access, user).ok) {
+            setTimeout(() => { bersihkanCachePeran().then(() => { _sessionUserId = user.id; }); }, 0);
+          } else {
+            _sessionUserId = user.id;
+          }
         }
       });
     } catch { /* abaikan */ }
@@ -184,6 +206,37 @@ function emailForWa(wa) {
   return n ? `${n}@accounts.kasirsolo.local` : null;
 }
 
+/**
+ * Cache peran hanya sah untuk sesi/akun yang membuatnya (murni, harness):
+ *  - cache terikat _sessionUserId → wajib sama dengan user sesi;
+ *  - cache lama tanpa ikatan → WA cache wajib sama dengan WA email sesi;
+ *  - tak bisa diverifikasi → tidak sah (peran tidak diberikan dari cache).
+ */
+export function cacheMatchesSession(cache, user) {
+  if (!cache || !cache.gid) return { ok: false, reason: 'cache-kosong' };
+  if (!user || !user.id) return { ok: false, reason: 'tanpa-sesi' };
+  if (cache._sessionUserId) {
+    return cache._sessionUserId === user.id
+      ? { ok: true, reason: 'terikat-sesi' }
+      : { ok: false, reason: 'sesi-berbeda' };
+  }
+  const emailWa = normWa(String(user.email || '').split('@')[0]);
+  const cacheWa = normWa(cache.wa);
+  if (emailWa && cacheWa) {
+    return emailWa === cacheWa
+      ? { ok: true, reason: 'wa-cocok-legacy' }
+      : { ok: false, reason: 'wa-berbeda' };
+  }
+  return { ok: false, reason: 'tak-terverifikasi' };
+}
+
+async function bersihkanCachePeran() {
+  _access = null;
+  _sessionUserId = null;
+  clearOutletPilihan();
+  try { await setSetting(CACHE_KEY, ''); } catch { /* abaikan */ }
+}
+
 export function akunSiap() { return ready(); }
 export function aksesMemori() { return _access; }
 
@@ -195,18 +248,45 @@ export function aksesMemori() { return _access; }
  */
 export function akunKlien() { return client(); }
 
-/** Muat cache lokal (boot, sebelum jaringan). Idempoten per sesi halaman. */
-export async function muatCache() {
-  if (_cacheLoaded) return _access;
+/** Muat cache lokal (boot, sebelum jaringan). Cache hanya dipakai bila
+ *  terikat sesi yang sedang hidup; cache pengguna sebelumnya dibuang.
+ *  Tanpa sesi sama sekali, cache dipertahankan hanya untuk penilaian
+ *  grace offline oleh account.ui (peran() tetap memeriksa kedaluwarsa). */
+export async function muatCache(force = false) {
+  if (_cacheLoaded && !force) return _access;
   _cacheLoaded = true;
   try {
     const raw = await getSetting(CACHE_KEY, '');
-    if (raw) _access = JSON.parse(raw);
-  } catch { /* cache korup → abaikan, mulai dari kosong */ }
+    _access = raw ? JSON.parse(raw) : null;
+    if (_access && !_access.gid) _access = null;
+  } catch { _access = null; /* cache korup → mulai dari kosong */ }
+  if (_access) {
+    const s = await sesi().catch(() => null);
+    const user = s && s.user && !s.user.is_anonymous ? s.user : null;
+    if (user) {
+      if (cacheMatchesSession(_access, user).ok) {
+        _sessionUserId = user.id;
+        if (!_access._sessionUserId) {   // ikat cache legacy yang terbukti cocok
+          _access = { ..._access, _sessionUserId: user.id };
+          try { await setSetting(CACHE_KEY, JSON.stringify(_access)); } catch { /* abaikan */ }
+        }
+      } else {
+        await bersihkanCachePeran();
+        _sessionUserId = user.id;
+      }
+    }
+  }
   return _access;
 }
 
 async function simpanCache(obj) {
+  // Refresh akses (app_my_access) tidak membawa avatar_url — jangan timpa
+  // foto yang sudah tersinkron untuk akun yang sama, nanti avatar balik
+  // inisial tiap refresh. Foto akun lain (gid beda) tidak dibawa.
+  if (obj && obj.avatar_url === undefined && _access?.avatar_url && _access.gid === obj.gid) {
+    obj = { ...obj, avatar_url: _access.avatar_url };
+  }
+  if (obj && _sessionUserId) obj = { ...obj, _sessionUserId };
   _access = obj || null;
   try { await setSetting(CACHE_KEY, obj ? JSON.stringify(obj) : ''); } catch { /* abaikan */ }
 }
@@ -223,9 +303,21 @@ export async function masuk(wa, pin) {
   if (!sb) return { ok: false, reason: 'Akun belum tersedia di perangkat ini.' };
   const email = emailForWa(wa);
   if (!email) return { ok: false, reason: LOGIN_ERROR };
-  if (!/^[0-9]{6,}$/.test(String(pin || ''))) return { ok: false, reason: 'PIN minimal 6 digit angka.' };
-  const { error } = await sb.auth.signInWithPassword({ email, password: pin });
+  // Keputusan 19 Des 2026 20:11 WIB: PIN tepat 6 digit semua aplikasi.
+  // PIN lama lebih dari 6 digit tidak bisa masuk — arahkan reset PIN.
+  if (/^[0-9]{7,}$/.test(String(pin || ''))) return { ok: false, code: 'pin_lama', reason: 'PIN harus tepat 6 digit. PIN lama lebih dari 6 digit tidak bisa dipakai lagi — reset PIN lewat chat admin Kasir Solo.' };
+  if (!/^[0-9]{6}$/.test(String(pin || ''))) return { ok: false, reason: 'PIN harus tepat 6 digit angka.' };
+  const waBaru = normWa(wa);
+  const { data: signInData, error } = await sb.auth.signInWithPassword({ email, password: pin });
   if (error) return { ok: false, reason: LOGIN_ERROR };
+  // Akun berganti: peran/cache/outlet pengguna sebelumnya dibuang SEBELUM
+  // akses baru dimuat — gagal muat akses tidak boleh mewarisi peran lama.
+  const userBaru = signInData && signInData.user;
+  if (_access && (normWa(_access.wa) !== waBaru ||
+      (userBaru && _access._sessionUserId && _access._sessionUserId !== userBaru.id))) {
+    await bersihkanCachePeran();
+  }
+  if (userBaru) _sessionUserId = userBaru.id;
   const access = await muatAkses();
   // Sesi sah tapi data akses gagal dimuat (server menolak / jaringan putus).
   // Jangan LEPAS gerbang dalam keadaan ini — nanti user masuk ke aplikasi
@@ -257,7 +349,8 @@ export async function daftarAkun({ wa, pin, nama }) {
   const nm = String(nama || '').trim();
   if (nm.length < 2) return { ok: false, code: 'invalid_nama', reason: 'Nama minimal 2 huruf.' };
   const pinv = String(pin || '').trim();
-  if (!/^[0-9]{6,}$/.test(pinv)) return { ok: false, code: 'invalid_pin', reason: 'PIN minimal 6 digit angka.' };
+  // Aturan ekosistem 19 Des 2026: PIN tepat 6 digit, daftar maupun login.
+  if (!/^[0-9]{6}$/.test(pinv)) return { ok: false, code: 'invalid_pin', reason: 'PIN baru harus tepat 6 digit angka.' };
   try {
     const res = await fetch(`${String(url).replace(/\/$/, '')}/functions/v1/account-register`, {
       method: 'POST',
@@ -285,12 +378,14 @@ export async function keluar() {
   // Suppress event "sesi mati" untuk beberapa detik: logout ini disengaja,
   // UI sudah tahu (keluar() dipanggil dari tombol Keluar Akun / boot).
   _suppressSesiMatiUntil = Date.now() + 2000;
+  // Peran dicabut SEKETIKA, sebelum signOut jaringan selesai/gagal —
+  // cache lama tidak boleh memberi peran sesudah user menekan Keluar.
+  await bersihkanCachePeran();
   // scope 'local' (aturan 2026-11-11): default supabase-js = 'global' →
   // tombol "Keluar Akun" di SATU perangkat ikut mencabut refresh token di
   // perangkat lain. Keluar di sini = akhiri sesi perangkat INI saja.
   try { if (sb) await sb.auth.signOut({ scope: 'local' }); } catch { /* abaikan */ }
-  await simpanCache(null);
-  clearOutletPilihan(); // pilihan toko ikut terhapus (ganti akun ≠ pilihan lama)
+  await bersihkanCachePeran();
 }
 
 // ── Kelola pegawai (ops di server dibatasi owner-only, scope outlet aktif) ──
@@ -349,20 +444,110 @@ export async function hapusPegawai(memberId) {
  *  · null bila SUDAH login tapi belum punya akses/membership — BUKAN owner:
  *    server menolak semua operasi owner (forbidden). */
 export function peran() {
-  if (_access && _access.has_access && ROLE_RANK[_access.role]) return _access.role;
-  return null;
+  if (!_access || !_access.has_access || !ROLE_RANK[_access.role]) return null;
+  // Cache terikat sesi lain = peran pengguna sebelumnya, bukan peran ini.
+  if (_sessionUserId && _access._sessionUserId && _access._sessionUserId !== _sessionUserId) return null;
+  if (sesiKedaluwarsa()) return null;
+  return _access.role;
 }
 
 /** true bila peran sekarang >= tier. Peran null (login tanpa akses) = 0. */
 export function boleh(tier) {
-  const need = ROLE_RANK[tier] || 0;
+  // Tier tak dikenal = TIDAK boleh (fail-closed): typo data-role tidak
+  // boleh berubah jadi izin untuk semua peran.
+  const need = ROLE_RANK[tier];
+  if (!need) return false;
   return (ROLE_RANK[peran()] || 0) >= need;
 }
 
 export function sudahLogin() {
-  return !!(_access && _access.gid);
+  if (!(_access && _access.gid)) return false;
+  if (_sessionUserId && _access._sessionUserId && _access._sessionUserId !== _sessionUserId) return false;
+  return true;
 }
 
 export function infoAkun() {
   return _access ? { ..._access } : null;
+}
+
+/**
+ * Foto profil Akun Kasol: sumber kebenaran `global_identities.avatar_url`
+ * (bucket storage `avatars`), dibaca lewat RPC `account_my_avatar`
+ * dengan sesi akun ini (anon key + JWT). Hasil disimpan ke cache akses
+ * supaya render berikutnya langsung menampilkan foto; null = belum ada
+ * foto / gagal baca (UI jatuh ke inisial).
+ */
+let _fotoPromise = null;
+export async function muatFotoAkun() {
+  const sb = client();
+  if (!sb || !_access?.gid) return null;
+  if (_fotoPromise) return _fotoPromise;
+  _fotoPromise = (async () => {
+    try {
+      const { data, error } = await sb.rpc('account_my_avatar');
+      if (error) {
+        console.warn('[AKUN] foto profil gagal dibaca di tahap RPC account_my_avatar:', error.code || '', error.message || error);
+        return null;
+      }
+      if (!data?.ok) {
+        console.warn('[AKUN] foto profil tidak terbaca: server menjawab', data?.code || 'tanpa kode');
+        return null;
+      }
+      const url = typeof data.avatar_url === 'string' && /^https:\/\//.test(data.avatar_url)
+        ? data.avatar_url : null;
+      if (!url) console.info('[AKUN] akun ini belum punya foto profil — avatar inisial dipakai.');
+      if (_access && _access.avatar_url !== url) {
+        _access = { ..._access, avatar_url: url };
+        try { await setSetting(CACHE_KEY, JSON.stringify(_access)); } catch { /* abaikan */ }
+      }
+      return url;
+    } catch (e) {
+      console.warn('[AKUN] foto profil gagal dibaca di tahap jaringan:', e?.message || e);
+      return null;
+    }
+    finally { _fotoPromise = null; }
+  })();
+  return _fotoPromise;
+}
+
+// ── Tab lain logout / ganti akun → peran tab ini ikut dicabut ─────────────
+// Sesi Supabase & cache peran hidup di localStorage bersama; tanpa listener
+// ini tab lama tetap menampilkan peran pengguna sebelumnya.
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener('storage', (event) => {
+    try {
+      if (!event) return;
+      if (event.key === ACCOUNT_SESSION_KEY) {
+        if (!event.newValue) { tandaiSesiMati('logout-tab-lain'); return; }
+        let user = null;
+        try {
+          const parsed = JSON.parse(event.newValue);
+          user = parsed && (parsed.user || (parsed.currentSession && parsed.currentSession.user));
+        } catch { /* format sesi tak dikenal — muatCache yang menilai */ }
+        if (user && user.id && _access && !cacheMatchesSession(_access, user).ok) {
+          bersihkanCachePeran().then(() => { _sessionUserId = user.id; });
+        } else if (user && user.id) {
+          _sessionUserId = user.id;
+        }
+        return;
+      }
+      if (event.key === LICENSE_SETTINGS_KEY) {
+        // Cache peran dibersihkan/diisi akun lain di tab lain.
+        let cacheLain = null;
+        try {
+          const store = JSON.parse(event.newValue || '{}') || {};
+          cacheLain = store[CACHE_KEY] ? JSON.parse(store[CACHE_KEY]) : null;
+        } catch { cacheLain = null; }
+        if (!cacheLain || !cacheLain.gid) {
+          if (_access) { _access = null; clearOutletPilihan(); }
+        } else if (_access && cacheLain.gid !== _access.gid) {
+          _access = null;
+          clearOutletPilihan();
+          muatCache(true).catch(() => {});
+        } else if (JSON.stringify(cacheLain) !== JSON.stringify(_access)) {
+          muatCache(true).catch(() => {});   // peran disegarkan tab lain
+        }
+      }
+    } catch { /* abaikan */ }
+  });
 }

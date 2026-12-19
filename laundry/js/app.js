@@ -31,6 +31,7 @@ import { renderKasMasuk, renderAging } from './laporan.js';
 import { ensureProdukAktifDefaults, toggleProdukAktif, hapusProduk, validateProduk } from './menu.js';
 import * as posMod from './pos.js';
 import { installPWA } from './pwa.js';
+import { renderKatalogPengaturan } from './katalog-pengaturan.js';
 
 // ---- Jembatan window.* untuk modul Item 5 (pola wire-map kaki5) ----
 window._ksr_kas = {
@@ -40,7 +41,7 @@ window._ksr_kas = {
   kasEntries: kasMod.kasEntries, kasSistem: kasMod.kasSistem,
   openBukaKasModal: kasMod.openBukaKasModal, bukaKas: kasMod.bukaKas,
   catatKas: kasMod.catatKas, tutupKas: kasMod.tutupKas, saveFiturKas: kasMod.saveFiturKas,
-  ringkasanShift: kasMod.ringkasanShift,
+  ringkasanShift: kasMod.ringkasanShift, riwayatKas: kasMod.riwayatKas,
 };
 window._ksr_nomor = { nextOrderNumber: nextOrderNumberMod, ensureNomorBackfill };
 window._ksr_laporan = { renderKasMasuk, renderAging };
@@ -48,7 +49,8 @@ window._ksr_menu = { ensureProdukAktifDefaults, toggleProdukAktif, hapusProduk, 
 window._ksr_pos = {
   cekGerbangCheckout: posMod.cekGerbangCheckout, heldAktifId: posMod.heldAktifId,
   tahanOrder: posMod.tahanOrder, bukaHeld: posMod.bukaHeld, hapusHeld: posMod.hapusHeld,
-  selesaikanHeld: posMod.selesaikanHeld,
+  selesaikanHeld: posMod.selesaikanHeld, lupakanHeldAktif: posMod.lupakanHeldAktif,
+  clearCartStorage: posMod.clearCartStorage, saringBarisHantu: posMod.saringBarisHantu,
   listHeld: posMod.listHeld, renderHeldBar: posMod.renderHeldBar,
   openHeldListModal: posMod.openHeldListModal, buktiFieldHtml: posMod.buktiFieldHtml,
   buktiDetailRow: posMod.buktiDetailRow,
@@ -56,6 +58,7 @@ window._ksr_pos = {
   validasiCheckout: posMod.validasiCheckout, gerbangCheckout: posMod.gerbangCheckout,
 };
 window._ksr_bantuan = { switchBantuanTab, openSyaratSheet, closeSyaratSheet, openChangelog };
+window._ksr_renderKatalogPengaturan = renderKatalogPengaturan;
 window._ksr_confirmShow = (t, m, ok) => showConfirm(t, m, ok);
 // Kompatibilitas: nama lama inline tetap hidup lewat modul.
 window.bantuanTab = switchBantuanTab;
@@ -121,7 +124,6 @@ function _handleDataActionInner(action, el, event) {
 
   const W = window;
   const go = (view) => {
-    if (typeof W.closeMoreSheet === 'function') W.closeMoreSheet();
     if (typeof W.go === 'function') W.go(view);
     setCurrentPage(view);
   };
@@ -129,12 +131,14 @@ function _handleDataActionInner(action, el, event) {
     // Navigasi
     case 'go': go(el.dataset.view || 'dashboard'); break;
     case 'open-order-form': if (typeof W.openOrderForm === 'function') W.openOrderForm(); break;
-    case 'open-more-sheet': if (typeof W.openMoreSheet === 'function') W.openMoreSheet(); break;
-    case 'close-more-sheet': if (typeof W.closeMoreSheet === 'function') W.closeMoreSheet(); break;
     case 'go-back': if (typeof W.goBack === 'function') W.goBack(); break;
 
     // Lisensi / akun (aksi lisensi modul ditangani laundry-license.js)
-    case 'open-license-sheet': if (typeof W.openLicenseSheetSafe === 'function') W.openLicenseSheetSafe(); break;
+    case 'open-license-sheet': // alias lama → modal lisensi bersama yang sama
+      if (typeof W.openLicenseModal === 'function') W.openLicenseModal();
+      else if (typeof W.openLicenseSheetSafe === 'function') W.openLicenseSheetSafe();
+      break;
+    case 'select-license-package': import('./purchase.js').then(m => m.selectLicensePackage(el)).catch(() => {}); break;
     case 'open-purchase-sheet-safe': if (typeof W.openPurchaseSheetSafe === 'function') W.openPurchaseSheetSafe(); break;
     case 'dismiss-quota-banner': if (typeof W.dismissQuotaBanner === 'function') W.dismissQuotaBanner(); break;
     case 'contact-wa': if (typeof W.contactWA === 'function') W.contactWA(); break;
@@ -146,6 +150,18 @@ function _handleDataActionInner(action, el, event) {
     case 'akun-logout': if (typeof W._ksr_akunLogout === 'function') W._ksr_akunLogout(); break;
     case 'open-akun-modal': if (typeof W._ksr_openAkunModal === 'function') W._ksr_openAkunModal(); break;
     case 'open-staff-modal': if (typeof W._ksr_openStaffModal === 'function') W._ksr_openStaffModal(); break;
+    // Modal lisensi bersama: data-action ini bisa dipasang di tombol mana
+    // pun; padanannya di JS window.openLicenseModal() / closeLicenseModal().
+    case 'open-license-modal':
+    case 'open-license-account-modal':
+      if (typeof W.openLicenseModal === 'function') W.openLicenseModal();
+      else import('./account.ui.js').then(m => m.openLicenseModal()).catch(() => {});
+      break;
+    case 'close-license-modal':
+    case 'close-license-account-modal':
+      if (typeof W.closeLicenseModal === 'function') W.closeLicenseModal();
+      else import('./account.ui.js').then(m => m.closeLicenseModal()).catch(() => {});
+      break;
     case 'close-staff-modal': if (typeof W._ksr_closeStaffModal === 'function') W._ksr_closeStaffModal(); break;
     case 'staff-tab': if (typeof W._ksr_staffTab === 'function') W._ksr_staffTab(el.dataset.tab === 'tambah' ? 'tambah' : 'daftar'); break;
     case 'tambah-staff': if (typeof W._ksr_tambahStaff === 'function') W._ksr_tambahStaff(); break;
@@ -167,6 +183,33 @@ function _handleDataActionInner(action, el, event) {
 
     // POS / keranjang
     case 'set-pos-cat': setPosCat(el.dataset.cat || 'all'); if (typeof W.setPosCat === 'function') W.setPosCat(el.dataset.cat || 'all'); break;
+    case 'go-riwayat':
+    case 'pos-tab': {
+      // Tab bar Order: panel berganti di tempat di bawah bar yang sama.
+      const tab = el.dataset.tab || 'riwayat';
+      window._ksrPosTab = tab;
+      if (tab === 'order') {
+        // Tab Order = katalog order. Kas shift belum dibuka → modal Buka
+        // Kas existing (modul kas, tanpa logika baru) muncul di atas
+        // katalog; kas sudah terbuka / fitur kas mati → langsung katalog.
+        go('kasir');
+        if (kasMod.fiturKasAktif() && !kasMod.getActiveShift()) {
+          kasMod.openBukaKasModal('Buka kas dulu sebelum menerima order.');
+        }
+      } else if (tab === 'riwayat') {
+        // Tidak ada view riwayat terpisah: riwayat order = Antrian tab Selesai.
+        go('antrian');
+        setOrderTab('selesai');
+        if (typeof W.setOrderTab === 'function') W.setOrderTab('selesai');
+      } else if (tab === 'antrian') {
+        go('antrian');
+        setOrderTab('aktif');
+        if (typeof W.setOrderTab === 'function') W.setOrderTab('aktif');
+      } else {
+        go(tab);
+      }
+      break;
+    }
     case 'pos-search': if (typeof W.renderPosProducts === 'function') W.renderPosProducts(); break;
     case 'add-to-cart': if (typeof W.addToCart === 'function') W.addToCart(el.dataset.id); break;
     case 'open-weight-prompt': if (typeof W.openWeightPrompt === 'function') W.openWeightPrompt(el.dataset.id); break;
@@ -176,9 +219,18 @@ function _handleDataActionInner(action, el, event) {
     case 'open-cart-modal': if (typeof W.openCartModal === 'function') W.openCartModal(); break;
     case 'select-chip': if (typeof W.selectChip === 'function') W.selectChip(el, el.dataset.group); break;
     case 'checkout': if (typeof W.checkout === 'function') W.checkout(); break;
+    case 'order-next': if (typeof W.setOrderStep === 'function') W.setOrderStep((window._orderStep || 1) + 1); break;
+    case 'order-back': if (typeof W.setOrderStep === 'function') W.setOrderStep((window._orderStep || 1) - 1); break;
+    case 'order-step': if (typeof W.setOrderStep === 'function') W.setOrderStep(Number(el.dataset.step) || 1); break;
     case 'tahan-order': {
       const labelEl = document.getElementById('cartNamaBaru');
-      const held = posMod.tahanOrder(labelEl ? labelEl.value : '');
+      const disEl = document.getElementById('cartDiskon');
+      const bayEl = document.getElementById('cartDibayar');
+      const held = posMod.tahanOrder(labelEl ? labelEl.value : '', {
+        diskon: disEl ? Number(String(disEl.value).replace(/[^0-9]/g, '')) || 0 : 0,
+        dibayar: bayEl ? Number(String(bayEl.value).replace(/[^0-9]/g, '')) || 0 : 0,
+        uangDiterima: (() => { const u = document.getElementById('cartUangDiterima'); return u ? Number(String(u.value).replace(/[^0-9]/g, '')) || 0 : 0; })(),
+      });
       if (held) {
         if (typeof W.closeModal === 'function') W.closeModal();
         if (typeof W.renderCartBar === 'function') W.renderCartBar();
@@ -189,12 +241,34 @@ function _handleDataActionInner(action, el, event) {
     }
     case 'open-held-list': posMod.openHeldListModal(); break;
     case 'resume-held': {
-      const held = posMod.bukaHeld(el.dataset.id);
-      if (held) {
+      const buka = () => {
+        const held = posMod.bukaHeld(el.dataset.id);
+        if (!held) { _toast('Order ditahan tidak ditemukan — daftar tahanan sudah berubah'); return; }
+        if (held.semuaHantu) {
+          _toast('Order ditahan ini tidak bisa dibuka — semua layanannya sudah dihapus dari daftar. Hapus tahanannya saja.');
+          return;
+        }
+        window._ksrHeldPayment = held.payment || null;
+        window._ksrOrderDraft = null;
         if (typeof W.closeModal === 'function') W.closeModal();
         if (typeof W.renderCartBar === 'function') W.renderCartBar();
         if (typeof W.openCartModal === 'function') W.openCartModal();
-      }
+        if (held.dibuang) _toast(held.dibuang + ' item di tahanan sudah dihapus dari daftar layanan dan tidak ikut dibuka');
+      };
+      // Keranjang berisi akan DIGANTI isi tahanan — minta konfirmasi
+      // dulu supaya order yang sedang disusun tidak hilang diam-diam.
+      // Membuka ulang held yang sama dengan yang sedang terbuka bebas.
+      let isiKeranjang = 0;
+      try {
+        const c = window.LaundryCore && window.LaundryCore.getCart ? window.LaundryCore.getCart() : [];
+        isiKeranjang = Array.isArray(c) ? c.length : 0;
+      } catch (_) {}
+      if (isiKeranjang && posMod.heldAktifId() !== el.dataset.id
+          && typeof W.confirmDialog === 'function') {
+        W.confirmDialog('Ganti Isi Keranjang?',
+          'Keranjang sekarang berisi ' + isiKeranjang + ' item dan akan diganti isi order ditahan ini. Item keranjang sekarang yang belum ditahan akan hilang. Lanjut?',
+          'Ya, Ganti', buka);
+      } else buka();
       break;
     }
     case 'delete-held': {
@@ -205,10 +279,13 @@ function _handleDataActionInner(action, el, event) {
     }
 
     // Antrian / detail order
+    case 'antrian-search':
+    case 'riwayat-search': if (typeof W.renderOrderList === 'function') W.renderOrderList(); break;
     case 'set-order-tab': setOrderTab(el.dataset.s || 'aktif'); if (typeof W.setOrderTab === 'function') W.setOrderTab(el.dataset.s || 'aktif'); break;
     case 'open-order-detail': if (typeof W.openOrderDetail === 'function') W.openOrderDetail(el.dataset.id); break;
     case 'print-nota': if (typeof W.printNotaOrder === 'function') W.printNotaOrder(el.dataset.id); break;
     case 'set-pay-status': if (typeof W.setPayStatus === 'function') W.setPayStatus(el.dataset.p); break;
+    case 'save-pay-detail': if (typeof W.savePayDetail === 'function') W.savePayDetail(); break;
     case 'set-order-status': if (typeof W.setOrderStatus === 'function') W.setOrderStatus(el.dataset.s); break;
 
     // Layanan & stok (menu)
@@ -227,6 +304,13 @@ function _handleDataActionInner(action, el, event) {
     case 'save-customer': if (typeof W.saveCustomer === 'function') W.saveCustomer(el.dataset.id || ''); break;
     case 'delete-customer': if (typeof W.deleteCustomer === 'function') W.deleteCustomer(el.dataset.id); break;
     case 'pelanggan-search': if (typeof W.renderPelangganList === 'function') W.renderPelangganList(); break;
+    case 'buy-tab': {
+      // Tab bar Pembelian: panel berganti di tempat di bawah bar yang sama.
+      go(el.dataset.tab === 'supplier' ? 'supplier' : 'pembelian');
+      break;
+    }
+    case 'pembelian-search': if (typeof W.renderPembelianList === 'function') W.renderPembelianList(); break;
+    case 'supplier-search': if (typeof W.renderSupplierList === 'function') W.renderSupplierList(); break;
     case 'open-supplier-form': if (typeof W.openSupplierForm === 'function') W.openSupplierForm(el.dataset.id || ''); break;
     case 'save-supplier': if (typeof W.saveSupplier === 'function') W.saveSupplier(el.dataset.id || ''); break;
     case 'delete-supplier': if (typeof W.deleteSupplier === 'function') W.deleteSupplier(el.dataset.id); break;
@@ -242,6 +326,8 @@ function _handleDataActionInner(action, el, event) {
     case 'lap-pick-week': if (typeof W.lapPickWeek === 'function') W.lapPickWeek(el.dataset.start); break;
     case 'lap-pick-month': if (typeof W.lapPickMonth === 'function') W.lapPickMonth(el.dataset.ds); break;
     case 'lap-pick-custom': if (typeof W.lapPickCustom === 'function') W.lapPickCustom(el.dataset.side, el.dataset.ds); break;
+    case 'lap-apply-numeric': if (typeof W.lapApplyNumeric === 'function') W.lapApplyNumeric(); break;
+    case 'lap-shift-month': if (typeof W.lapShiftMonth === 'function') W.lapShiftMonth(Number(el.dataset.dir) || 0); break;
     case 'lap-shift-cal': if (typeof W.lapShiftCal === 'function') W.lapShiftCal(el.dataset.side, Number(el.dataset.dir) || 0); break;
 
     // Kas
@@ -298,10 +384,6 @@ function initDispatcher() {
       if (typeof window.closeModal === 'function') window.closeModal();
       return;
     }
-    if (t instanceof Element && t.id === 'moreBackdrop') {
-      if (typeof window.closeMoreSheet === 'function') window.closeMoreSheet();
-      return;
-    }
     // Klik backdrop sheet S&K → tutup sheet.
     if (t instanceof Element && t.classList && t.classList.contains('syarat-sheet-backdrop')) {
       closeSyaratSheet();
@@ -312,7 +394,6 @@ function initDispatcher() {
       // HARD_GATE_OVERLAYS dikecualikan di dalam closeModal modul; modal
       // generik inline tidak kenal daftar itu — tutup manual di sini.
       if (typeof window.closeModal === 'function') window.closeModal();
-      if (typeof window.closeMoreSheet === 'function') window.closeMoreSheet();
     }
     const actionEl = (t && t.closest) ? t.closest('[data-action]') : null;
     if (actionEl) handleDataAction(actionEl.dataset.action, actionEl, e);
@@ -335,6 +416,20 @@ function initDispatcher() {
   // memicu click (pencarian, saklar, upload file).
   const dispatchDataAction = (e) => {
     if (!(e.target instanceof Element)) return;
+    if (e.type === 'input' && (e.target.id === 'cartDiskon' || e.target.id === 'cartDibayar' || e.target.id === 'cartUangDiterima')) {
+      if (typeof window.updateOrderPaySummary === 'function')
+        window.updateOrderPaySummary(e.target.id === 'cartDiskon' ? 'diskon' : undefined);
+      return;
+    }
+    if (e.type === 'input' && e.target.classList && e.target.classList.contains('lap-num-input')) {
+      e.target.value = e.target.value.replace(/[^0-9]/g, '');
+      if (typeof window.lapNumPreview === 'function') window.lapNumPreview();
+      return;
+    }
+    if (e.type === 'input' && (e.target.id === 'detailDiskon' || e.target.id === 'detailDibayar' || e.target.id === 'detailUangDiterima' || e.target.id === 'detailBuktiRef')) {
+      if (typeof window.updateDetailPaySummary === 'function') window.updateDetailPaySummary();
+      return;
+    }
     const actionEl = e.target.closest ? e.target.closest('[data-action]') : null;
     if (actionEl) handleDataAction(actionEl.dataset.action, actionEl, e);
   };

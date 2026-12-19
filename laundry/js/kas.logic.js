@@ -10,20 +10,33 @@
 //     (addKasEntry idempoten via refOrderId); QRIS/Transfer TIDAK masuk laci.
 //   • kas sistem = modal awal + kas masuk − kas keluar (dalam satu shift).
 
+/**
+ * Parser rupiah kas — SAMA dengan parseRpInput inline: semua karakter
+ * selain digit dibuang, jadi format ribuan Indonesia terbaca benar
+ * ("50.000" = 50000, bukan 50; "Rp50.000" = 50000). Teks tanpa digit
+ * sama sekali = tidak valid (bukan diam-diam jadi 0).
+ */
+export function parseKasRp(raw) {
+  const t = String(raw == null ? '' : raw).replace(/[^0-9]/g, '');
+  if (t === '') return null;
+  const v = Number(t);
+  return Number.isFinite(v) ? Math.floor(v) : null;
+}
+
 /** Validasi modal awal. Kosong ≠ 0 (pola kaki5 v170): laci nol harus diketik. */
 export function validateModalAwal(raw) {
   const s = String(raw == null ? '' : raw).trim();
   if (s === '') return { ok: false, value: null, message: 'Isi modal awal dulu (ketik 0 kalau laci kosong).' };
-  const v = Number(s);
-  if (!Number.isFinite(v) || v < 0) return { ok: false, value: null, message: 'Modal awal tidak valid.' };
-  return { ok: true, value: Math.floor(v), message: '' };
+  const v = parseKasRp(s);
+  if (v === null) return { ok: false, value: null, message: 'Modal awal tidak terbaca — isi angka rupiah, cth: 50.000 (ketik 0 kalau laci kosong).' };
+  return { ok: true, value: v, message: '' };
 }
 
 /** Validasi nominal catat-kas manual (harus > 0). */
 export function validateKasNominal(raw) {
-  const v = Number(String(raw == null ? '' : raw).trim());
-  if (!Number.isFinite(v) || v <= 0) return { ok: false, value: null, message: 'Nominal harus lebih dari 0.' };
-  return { ok: true, value: Math.floor(v), message: '' };
+  const v = parseKasRp(raw);
+  if (v === null || v <= 0) return { ok: false, value: null, message: 'Nominal kas harus lebih dari 0 — isi angka rupiah, cth: 20.000.' };
+  return { ok: true, value: v, message: '' };
 }
 
 /**
